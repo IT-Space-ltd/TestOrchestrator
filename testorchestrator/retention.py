@@ -7,8 +7,9 @@ Three independent domains — each has its own clock and policy:
   execution summary stays available.
 - **Execution data** — the Execution row + cascaded parsed results,
   artifact rows and reservations (metadata + summaries).
-- **Operational logs** — the existing separate
-  ``logs_retention_days`` + ``logs.prune()``; untouched here.
+- **Operational logs** — the separate administrator-managed
+  per-category archive-first retention in ``op_log_retention``;
+  project artifact/metadata cleanup never removes operational-log evidence.
 
 Clock: ``Execution.finished_at`` — retention never starts before an
 execution reaches a terminal state, so active executions,

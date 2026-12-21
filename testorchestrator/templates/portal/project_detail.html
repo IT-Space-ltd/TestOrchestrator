@@ -1327,11 +1327,11 @@
   <h3>Retention</h3>
   <p class="muted">Artifact files and execution metadata have
   <strong>separate</strong> retention policies. Operational logs use
-  their own setting ({{ retention_eff.logs_days }} days) — untouched
-  here. The clock starts when an execution reaches a terminal
-  state; active runs, in-flight transfers, and unverified
-  staged-only files are never deleted by cleanup. Policy changes
-  apply to existing eligible records, not only new runs.</p>
+  administrator-managed per-category archive-first retention and are
+  not affected by project cleanup. The clock starts when an execution
+  reaches a terminal state; active runs, in-flight transfers, and
+  unverified staged-only files are never deleted by cleanup. Policy
+  changes apply to existing eligible records, not only new runs.</p>
   <table>
     <tr><th>Domain</th><th>Keep for</th><th>Source</th></tr>
     <tr><td>Artifact files</td>

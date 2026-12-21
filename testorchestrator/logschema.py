@@ -211,6 +211,7 @@ def audit_event(row) -> dict:
 
 def operational_event(row) -> dict:
     """Map an ``operational_logs`` row onto the schema."""
+    from .logs import operational_event_id
     details = {
         "raw_details": row.details or "",
         "legacy_pre_chain": getattr(row, "sequence_no", None) is None,
@@ -221,8 +222,7 @@ def operational_event(row) -> dict:
     }
     return event(
         log_type="operational",
-        event_id=(f"op-{row.sequence_no}" if getattr(row, "sequence_no", None) is not None
-                  else f"op-legacy-{row.id}"),
+        event_id=operational_event_id(row),
         occurred_at=row.occurred_at, severity=row.severity,
         category=row.category, component=row.component or row.source,
         event_name=getattr(row, "event_code", "") or "",

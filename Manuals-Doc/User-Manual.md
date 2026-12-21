@@ -153,6 +153,13 @@ The left sidebar is the whole application:
   Backup & restore) plus Audit, Operational Logs, Third-party
   notices & licences, Changelog, and Licence directly beneath it.
 
+Operational Logs are administrator-only, read-only evidence records.
+Security-category and critical entries participate in a per-category hash
+chain that starts with a documented chain-start record; administrator-controlled
+retention is archive-first and legal-hold aware. The Administrator Manual
+describes the chain verification, residual anchoring limits and retention
+controls in detail.
+
 ![Dashboard](Screenshot-Doc/user/dashboard.png)
 
 ---

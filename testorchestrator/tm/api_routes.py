@@ -6101,6 +6101,7 @@ def openapi_document():
                     "type": "object",
                     "properties": {
                         "id": {"type": "integer"},
+                        "event_id": {"type": "string"},
                         "sequence_no": {"type": "integer", "nullable": True},
                         "occurred_at": {"type": "string", "format": "date-time"},
                         "severity": {"type": "string", "enum": ["debug", "info", "warning", "error", "critical"]},

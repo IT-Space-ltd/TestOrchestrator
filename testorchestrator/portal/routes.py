@@ -5085,7 +5085,6 @@ def _retention_context(project) -> dict:
         "global_metadata_days": int(_s.get(
             "retention_metadata_days", 0) or 0),
         "project_raw": raw,
-        "logs_days": int(_s.get("logs_retention_days", 30) or 30),
     }
 
 

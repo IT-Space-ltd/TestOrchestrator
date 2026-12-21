@@ -10,7 +10,7 @@ Queue rows: T78–T88 in `.devin/TestOrchestrator-Task.md`. Every requirement is
 | T80 | GX-TIM | UTC discipline, local-time display with zone, clock drift monitoring | done |
 | T81 | GX-LOG chain start | Documented operational chain-start bootstrap for fresh, upgrade and runtime-created chains plus zero-link migration backfill | done |
 | T87 | GX-INT-06/07, GX-MIG-02 | Operational chain verification hardening: documented chain-start enforcement, ordinary zero-link rejection, archive/live legacy reconstruction and tamper/deletion detection | done |
-| T88 | GX-LOG final slice | Operational-log acceptance closeout: regression sweep against final chain design plus documentation honesty pass | pending |
+| T88 | GX-LOG final slice | Operational-log acceptance closeout: regression sweep against final chain design plus documentation honesty pass | done |
 | T82 | GX-ALM | Alarm conditions, health page + banner, audited acknowledgement | pending |
 | T83 | GX-SIG | Electronic signatures with fresh re-authentication | pending |
 | T84 | GX-REV | Audit review, exceptions, coverage, record history tabs, search, exports | pending |

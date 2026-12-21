@@ -830,9 +830,18 @@ def query(filters: dict):
                       OperationalLog.id.desc())
 
 
+def operational_event_id(row: OperationalLog) -> str:
+    """Stable event id shared by REST/archive serialization and output."""
+    sequence_no = getattr(row, "sequence_no", None)
+    if sequence_no is not None:
+        return f"op-{sequence_no}"
+    return f"op-legacy-{row.id}"
+
+
 def serialize_row(row: OperationalLog) -> dict:
     return {
         "id": row.id,
+        "event_id": operational_event_id(row),
         "sequence_no": row.sequence_no,
         "occurred_at": _canonical_datetime(row.occurred_at),
         "severity": row.severity,

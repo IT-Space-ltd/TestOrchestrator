@@ -1391,6 +1391,47 @@ background exports follow the same rule; the exported rows themselves remain
 a bounded snapshot and do not include the completion event written after the
 file is produced.
 
+**Operational evidence log integrity and retention (2.9.0)** — operational
+entries carry stable sequence numbers, product instance/version identity,
+fixed event codes, outcome, actor and request correlation, truncation markers
+and full-message hashes. Authentication, configuration, storage and
+audit-system entries, plus critical entries in any other operational category,
+form independent per-category SHA-256 chains. Every chain begins with the
+documented `operational.chain_started` event. That starting record is evidence:
+its details record the chain scope, bootstrap reason, pre-chain row count and
+legacy-range hash. Verification requires it and refuses to treat an ordinary
+zero-linked row as a chain head. Live rows and verified open archives are
+recomputed together; structurally unchained pre-chain rows must reproduce the
+starting record's legacy-range hash and count, while sequence- or hash-bearing
+rows can never be laundered into that legacy range.
+
+Operational seals and verification follow the same background model as the
+audit chain. The retention page can write seals and start verification without
+blocking users. A verified result means the reconstructed chain and seals
+matched; a failure reports the exact first failing sequence and its nature.
+When **external anchoring not configured** is shown, internal inconsistencies
+are still detected but wholesale replacement of both chain and seal evidence
+cannot be proven. One residual boundary is explicit: complete destruction of
+an ordinary-category chain before any seal or surviving archive evidence
+exists is indistinguishable from that category never having seen a critical
+chained event. The four fixed security categories fail closed because their
+documented heads are required even when empty. Use the shared external seal
+anchor and periodic seals where total-loss detection is required.
+
+Operational-log retention is configured per category on the operational-log
+retention page, independently of project artifact cleanup. New installations
+default to 365 days; authentication, configuration, storage and audit-system
+retention cannot be lowered below 365 days or below configured finite
+audit-trail retention, while the audit trail itself defaults to no automatic
+removal. Upgraded installations keep the old value as a reviewed-pending
+migration input until an administrator confirms the posture with a reason.
+Removal is archive-first: expired operational or audit rows are written as
+open JSON Lines with a manifest, exact row inventory and SHA-256 checksum
+sidecars, read back and verified, and only then removed with the count,
+sequence range and archive reference recorded in the audit trail. A legal
+hold blocks all operational-log and audit-trail removal. Archive failures
+leave the original rows in place.
+
 ### Fixed audit-event catalogue
 
 The event code is stable integration and validation evidence; legacy event
@@ -2407,7 +2448,7 @@ plain words and shows a real example.
 | `buildbot_credential_ref` / `buildbot_username` | Which stored credential the portal uses for the job runner. The secret value itself lives in **Credentials**, never here | `buildbot-api` / `to-api` | written at install |
 | `buildbot_pb_port` | The port workers use to collect their jobs | `9989` | written at install |
 | `reportinglabs_enabled` | Whether executions produce the enhanced report format | `true` | **Reporting** |
-| `logs_retention_days` / `logs_max_rows` | How long operational logs are kept and how many rows at most | `30` days / `20000` rows | **Reporting** / logs |
+| `logs_retention_days` | Legacy pre-2.9 operational-log retention input, retained so upgrades can carry and review the old value. It no longer removes rows by itself; current evidence retention is per category and archive-first | legacy `30` days | migrated value; current controls at **Operational Logs → Retention, archive and legal hold** |
 | `logs_export_inline_max` / `logs_export_max_rows` / `logs_export_ttl_minutes` | CSV log exports: small ones download at once (up to 10000 rows), big ones become a background job (hard limit 250000), and the file is kept for 60 minutes | `10000` / `250000` / `60` | **System** / logs |
 | `logs_json_enabled` / `logs_json_dir` / `logs_json_max_bytes` / `logs_json_max_files` / `logs_stdout_enabled` | Optional structured NDJSON output for external collectors — off until configured | `false` / `""` / `10485760` / `5` / `false` | env `TO_LOGS_JSON_*` / settings |
 | `git_export_repo` / `git_export_credential_ref` / `git_export_ref` | Optional evidence-export target repo + credential ref + branch | `""` / `""` / `main` | **Reporting** |
@@ -2553,10 +2594,10 @@ temporary. This table tells you which is which, in plain words.
 | `buildbot/` | the job runner's own bookkeeping | no — managed by the job runner itself | managed by master |
 | `workspaces/` (on worker) | scratch folders for runs in progress — temporary | yes, but only folders of runs that already stopped | worker-side housekeeping |
 | `payload/reporting-labs/gen-*/` | regenerated report output — a new folder per regeneration | old generations only | automatic pruning, see §9 |
-| service logs (`journald`, `data/*.log`) | diagnostic logs — what the services did | rotate, don't delete the active one | journald rotation; `logs_retention_days`/`logs_max_rows` bound the in-app log |
+| service logs (`journald`, `data/*.log`) | diagnostic logs — what the services did | rotate, don't delete the active one | journald rotation; the in-app operational evidence log uses per-category archive-first retention |
 
-Automatic: operational-log bounds (`logs_retention_days`,
-`logs_max_rows`), report-generation pruning, import-staging expiry.
+Automatic: archive-first operational-log retention after administrator
+review, report-generation pruning, import-staging expiry.
 **Manual**: evidence orphans (`toctl evidence-prune` — dry-run
 first), worker workspaces, OS log rotation.
 
@@ -2914,13 +2955,30 @@ the pre-restore state is itself backed up automatically first.
 *Common mistake:* restoring onto a running system — stop the
 services first (§8), restore, then start.
 
-### 25.3 Operational logs and log export
+### 25.3 Operational logs, evidence retention and log export
 
-The operational logs page filters the service logs by `severity`
-(info / warning / error) and `category` (web, dispatch, buildbot,
-storage, auth). The log export page downloads a diagnostics bundle —
-logs, configuration with secrets redacted, versions — for support.
-The bundle never contains secret values.
+The operational logs page is the administrator-only read-only view of
+structured component events. It filters by every severity (`debug`, `info`,
+`warning`, `error`, `critical`), component, category (`system`, `dispatch`,
+`execution`, `report`, `worker`, `auth`, `config`, `storage`, `audit-system`),
+message text and date range. Rows show the local time with zone plus sequence
+number, fixed event code and correlation context; rows predating the evidence
+chain are visibly marked **legacy, pre-chain**. Live tail is optional and the
+CSV/JSONL export actions cover all rows matching the current filters, never
+only the rendered page.
+
+**Retention, archive and legal hold** opens the evidence-log control page.
+Use it to configure per-category retention and the archive destination,
+confirm upgrade-carried retention with a reason, enable or disable legal
+hold, inspect verified archive batches and failures, write chain seals, start
+background integrity verification, and inspect structured-output buffering,
+last success and delivery errors. The chain-start and verification rules —
+including the documented `operational.chain_started` head and the external
+anchoring limitation — are described in §7.5 and `docs/external-logging.md`.
+
+The separate log export page downloads a diagnostics bundle — logs,
+configuration with secrets redacted, versions — for support. The bundle
+never contains secret values.
 
 ### 25.4 Reporting and retention settings
 

@@ -137,7 +137,8 @@ events in reverse time order with normal pagination and supports text search
 `q`, date bounds `from`/`to`, and equality filters for `severity`,
 `component`, `category`, `project_id`, `execution_id`, `worker_id`,
 `correlation_id` or `request_id`, `event_code` and `outcome`. Responses expose
-the nullable `sequence_no` (pre-chain legacy rows deliberately have none),
+the deterministic `event_id` (`op-<sequence>` or `op-legacy-<id>`), nullable
+`sequence_no` (pre-chain legacy rows deliberately have none),
 instance/product version, actor user id when known, request/correlation ids,
 event code, outcome, truncation marker/full-text hash, chain hashes and complete
 redacted detail payload. Operational rows are read-only through the API. The
@@ -163,7 +164,14 @@ first failing sequence plus failure nature. Verification requires the documented
 security category even when otherwise empty, and does not accept an ordinary
 zero-linked row as a chain head. It recomputes live or archived chain-scope
 structurally unchained legacy rows against the starting record's legacy-range
-hash and count; sequence- or hash-bearing rows are never legacy evidence.
+hash and count; sequence- or hash-bearing rows are never legacy evidence. When
+**external anchoring not configured** is reported, verification still detects
+internal inconsistency but cannot prove wholesale replacement of both chain and
+seal evidence; complete destruction of an ordinary-category chain before any
+seal or surviving archive evidence exists is likewise indistinguishable from
+that category never having seen a critical chained event. The fixed security
+categories fail closed because their documented heads are required even when
+otherwise empty.
 
 `GET /operational-log/retention` returns per-category policy, effective floor,
 review state, legal-hold summary, archive destination/counts and latest

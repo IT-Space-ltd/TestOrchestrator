@@ -78,6 +78,9 @@ DEFAULTS = {
     # Reporting settings (Admin -> Reporting page). reporting-labs is
     # the sole enhanced backend in 2.0; native-KRE reporting always on.
     "reportinglabs_enabled": True,
+    # Legacy pre-2.9 operational-log retention input. It is retained only
+    # so upgrades can carry and review old values; current removal policy is
+    # the per-category archive-first configuration in op_log_retention.
     "logs_retention_days": 30,
     # Operational-log archive destination and stable product-instance identity.
     # Empty archive path selects the instance-local log-archives directory;

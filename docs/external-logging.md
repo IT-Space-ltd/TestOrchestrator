@@ -56,10 +56,21 @@ chain must have its documented head even when the category is otherwise empty;
 archive evidence can supply that head after legitimate archive-first removal.
 Verification recomputes every chain-scope structurally unchained pre-chain row,
 whether still live or already archived, against the starting record's count and
-range hash. Rows carrying a sequence number or chain-hash metadata are never
-eligible as unchained legacy evidence. Forward the starting record like any
-other event and deduplicate it by `event_id`; legacy rows before the chain
+legacy-range hash. Rows carrying a sequence number or chain-hash metadata are
+never eligible as unchained legacy evidence. Forward the starting record like
+any other event and deduplicate it by `event_id`; legacy rows before the chain
 remain explicitly marked pre-chain.
+
+Two integrity limits are deliberate and must remain visible to operators. If
+**external anchoring not configured** is shown, database-only verification still
+detects internal inconsistency but cannot prove a wholesale replacement of both
+chain and seal evidence. Also, complete destruction of an ordinary-category
+chain before any seal or surviving archive evidence exists is indistinguishable
+from that category never having seen a critical chained event; the four fixed
+security categories do not have this gap because verification requires their
+documented heads even when they are otherwise empty. Configure the external
+seal anchor and write periodic seals when wholesale-replacement or total-loss
+detection is required.
 
 ## 2. Optional JSON output
 
