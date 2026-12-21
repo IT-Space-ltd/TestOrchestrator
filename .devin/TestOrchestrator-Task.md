@@ -89,7 +89,9 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T78 | GX: audit record foundation — rich schema, event catalogue, identity table, mandatory reasons, atomic concurrent-safe writes | done | 12 | Done: additive migration a81f3c5d7e92 plus structured audit foundation implemented transaction-allocated gap-free sequence numbers, fixed catalogue codes, stable actor ids with separate identity snapshots, object/project/outcome/source/request/session/token correlation, mandatory non-reducible reasons with administrator additions, secret redaction, untruncated detail and hash-linked oversize values, read-only rows, legacy pre-chain marking and T79 hash columns. Caller-owned audit transactions and ORM change correlation now cover ordinary mutations, deletes, compare-and-set transitions and composite bookkeeping; audit-write failure rolls back, refuses the action and raises the alarm condition. Browser and REST/OpenAPI parity cover audit reads/detail, catalogue, reason policies and lawful-erasure pseudonymisation. Legacy automation API and ingestion rows record token id plus the stable owning individual when the token has one, without misattributing ownerless api actors. External heavyweight verification passed 2026-12-20T08:02:24+01:00 before the finalize parity additions: py_compile of 127 changed Python files, Jinja parse, fresh-SQLite migration chain, TM/module/workspace regression core 826 passed in 597.22s, SonarLint 469 files with 0 diagnostics/file errors/gate findings. Post-change focused verification passed py_compile plus memory-capped tests/test_tm_audit_foundation.py + tests/test_api_ci.py + tests/test_ingest_api.py 88 passed in 44.15s and tests/test_tm_api.py 7 passed in 5.08s. Heavyweight suite, migration chain and Sonar were not rerun after the localized finalize additions. Caveats: threaded-SQLite rather than live-PostgreSQL concurrency evidence, fresh-SQLite migration evidence, T79 chain/T82 alarm boundaries, filesystem running-copy cancellation coordination, and documented separate XML-import/backup terminal bookkeeping. |
 | T79 | GX: integrity chain — SHA-256 hash chain, seals with external anchoring, database barriers, verification engine | done | 4 | Done: audit integrity chain, seals, database barriers and verification implemented. Migration b92d4e6f8a10 creates immutable audit_seals/audit_integrity_runs tables, SQLite/PostgreSQL mutation-rejecting triggers and the documented chain-start record sealing the pre-chain legacy range; new records are SHA-256 chained over canonical stable-id/event content plus the previous hash. Daily/on-demand seals persist in DB and the permitted administrator-configured separate JSON-lines file anchor, with unconfigured anchoring honestly shown on health. Verification runs daily/on demand/after restore/upgrade without blocking users, reports verified or exact first-failing sequence+nature and raises a critical operational-log alarm; restore continuation, clock-never-backwards anomaly events, export file hashes/integrity state, browser administration and administrator REST/OpenAPI parity are implemented. External verification 2026-12-20 passed: py_compile of changed Python files, Jinja parse, fresh-SQLite alembic migration chain, TM/module/workspace regression core 839 passed in 603.72s (545 warnings only), and SonarLint scanned 471 files with 0 diagnostics, 0 file errors and 0 findings in the 13-file changed-Python gate scope. Finalize added only administrator/REST API documentation and tracking state after that verification; no post-verification code change. Caveats: concurrency evidence is threaded SQLite and migration evidence fresh SQLite rather than live PostgreSQL; object-locking/immutable retention of the file anchor is a deployment control and object-storage/external-receiver integrations are not claimed; PostgreSQL triggers plus nominal PUBLIC revocation exist, but actual application-role privilege separation is customer-role dependent and not live-verified; the migration intentionally reuses runtime canonicalization helpers for format consistency. No further in-scope functional gap is known beyond these evidence/deployment caveats. |
 | T80 | GX: time handling — UTC discipline, local-time display with zone, clock drift monitoring | done | 4 | Done: UTC/server-clock discipline, dual timestamp presentation and configurable NTP drift monitoring finalized. External verification passed 2026-12-20T13:07:27+01:00 after the final repair round: py_compile of 25 changed Python files, Jinja parse, fresh-SQLite alembic migration chain, memory-capped TM/module/workspace regression core 853 passed in 784.65s (55 warnings only), and SonarLint scanned 473 files with 0 diagnostics, 0 file errors and 0 findings in the 25-file changed-Python gate scope. Implementation added migration c03d4e5f6a71/time_drift_checks, protected server-assigned recorded_at while preserving source executed_at evidence, dual local-zone-plus-UTC rendering across shared screens and printouts, local/UTC/zone export fields, requester-zone capture for background documents, audited source/threshold settings, worker and on-demand checks, persisted source errors/signed drift, transition-only critical operational-log entry on over-threshold drift, and administrator REST/OpenAPI parity. Caveats: periodic checks depend on the worker; plaintext NTP is the specified configurable source and is not authenticated; NTP network evidence uses controlled/mocked exchanges rather than a live external clock service; display-sweep evidence is automated template/export inspection rather than a manual browser pass; acknowledgement/banner alarm lifecycle remains T82 scope; migration evidence is fresh SQLite rather than live PostgreSQL; canonical XML/machine exchange intentionally preserves source evidence timestamps while server ingestion time remains authoritative. No known in-scope functional gap. |
-| T81 | GX: operational log — enriched entries, category chaining, retention floors, verified archive-before-removal, legal hold, store-and-forward | in_progress | 10 | Reopened during finalize semantic review. External verification passed 2026-12-20T18:22:15+01:00: py_compile of 23 changed Python files, Jinja parse, fresh-SQLite alembic chain, memory-capped regression core 869 passed in 799.67s (56 warnings only), and SonarLint scanned 477 files with 8 minor/low diagnostics, 0 file errors and 0 Major-or-higher findings. Substantive GX-LOG-02/GX-MIG-02 gaps remain: a first post-upgrade or new-install chained operational row is emitted directly with previous_hash ZERO because logs._apply_chain_hash falls back to ZERO and migration d14e5f6a7b82 creates operational.chain_started rows only for legacy-affected categories; the focused test explicitly asserts that first-row ZERO behavior. Under the T79 rules the first record must be a documented starting record, including chains that begin after upgrade with no legacy rows and ordinary-category chains first entered by a later critical event. Verification also treats any first ZERO-link row as valid rather than requiring operational.chain_started, and op_log_integrity evidence reconstruction drops rows without record_hash/sequence_no, so live or archived unchained legacy rows are never recomputed against the starting record legacy-range hash. Direct alteration or deletion of a live pre-chain operational row can therefore remain undetected, unlike the audit-chain implementation. Implementation must design the runtime/bootstrap chain-start behavior and legacy-evidence verification coherently (while preserving archive continuity), add focused tamper/deletion tests, update docs honestly, and then return to verify. Do not lose the already implemented enrichment, retention, audit-archive, legal-hold, sealing, REST and forwarding work. |
+| T81 | GX: operational-log chain-start bootstrap — documented chain_started starting records for every chained category in all scenarios (fresh install, post-upgrade no-legacy, category-first-entry), migration backfill for ZERO-link chain heads | in_progress | 11 | Re-scoped 2026-12-21 after 3 finalize bounces: the monolithic operational-log row passed external verification 3x but finalize repeatedly found chain-start design gaps. Scope narrowed to the design core; verification hardening moved to T87, acceptance closeout to T88. The already-built enrichment/retention/archive/legal-hold/store-and-forward/REST work is DONE and must be preserved. Uncommitted round-4 work exists in the working tree — inspect and continue it, do not restart. Remaining defect evidence: logs._apply_chain_hash falls back to ZERO for first rows instead of emitting operational.chain_started; migration d14e5f6a7b82 creates chain_started rows only for legacy-affected categories; focused tests assert the wrong ZERO behavior. Design the bootstrap coherently: fresh install, post-upgrade without legacy rows, and ordinary-category chains first entered by a later critical event must all begin with a documented chain_started record. |
+| T87 | GX: operational-log chain verification hardening — require documented chain-start records, reject ordinary ZERO-link heads, legacy-evidence reconstruction for unchained rows, tamper/deletion detection tests | pending | 0 |  |
+| T88 | GX: operational-log acceptance closeout — regression sweep of enrichment/retention/archive/legal-hold/store-and-forward/REST against final chain design, docs honesty pass | pending | 0 |  |
 | T82 | GX: alarms — condition detection, health page + admin banner, audited acknowledgement with re-raise | pending | 0 |  |
 | T83 | GX: electronic signatures — fresh re-authentication, bound signature records, per-action project options, printout display | pending | 0 |  |
 | T84 | GX: audit review — scoped reviews, exceptions register, coverage tracking, record history tabs, fast audit search, exports | pending | 0 |  |
@@ -1696,27 +1698,73 @@ configurable time source, default alarm threshold 5 seconds adjustable,
 honest "time not monitored" state when unconfigured (GX-TIM-03, alarm
 wiring shared with T82).
 
-### T81 — GX: operational log (GX-LOG)
+### T81 — GX: operational-log chain-start bootstrap (GX-LOG-02, GX-INT-01)
 
-Per spec section 7: enriched entries (instance id, product version,
-event code, outcome, request id, actor user id; 4,000-char messages
-with truncation marker + full-text hash). Categories auth/config/
-storage/audit-system plus every critical entry join a hash chain under
-the T79 rules. Per-category retention: new-install default 365 days;
-security categories floored at 365 days, never below audit retention;
-audit trail itself defaults to no automatic removal (GX-LOG-03).
-Upgrade continuity: existing retention kept, health warning until an
-administrator reviews+confirms with audited reason (GX-LOG-04).
-Archive-before-removal: export to configured archive destination with
-checksum, VERIFY BY READING BACK, only then remove; removal records
-counts/sequence range/archive reference in the audit trail; legal hold
-flag (admin, with reason) blocks all removal (GX-LOG-05). Open archive
-format: JSON lines + manifest + checksums, readable without the product
-(GX-LOG-06). External structured output carries sequence numbers for
-gap detection (GX-LOG-07); store-and-forward buffer with retry,
-undeliverable counts + last-success on health page (GX-LOG-08). Stable
-event-code catalogue for both logs (GX-LOG-09, shared with T78's
-catalogue — coordinate, one catalogue). REST parity + OpenAPI.
+Design core split from the original monolithic operational-log row after
+three finalize bounces. The enrichment, retention floors, verified
+archive-before-removal, legal hold, store-and-forward and REST parity
+work is already implemented and verified — do not regress it.
+
+Remaining defect: chained operational categories must begin with a
+documented `operational.chain_started` starting record (the GX-INT-01
+rule as applied by GX-LOG-02). Today `logs._apply_chain_hash` falls back
+to previous_hash ZERO for the first row, and migration d14e5f6a7b82
+creates starting records only for legacy-affected categories. Required
+scenarios, each with a focused test:
+
+- fresh install: first chained entry in any chained category is preceded
+  by a documented starting record;
+- post-upgrade with no legacy rows in a category: same requirement;
+- ordinary (unchained) category first entered by a later critical-severity
+  event: the chain for critical entries begins with a starting record;
+- existing databases whose chain head is a ZERO-link ordinary row need a
+  migration backfill or an honest documented treatment.
+
+The starting record content and emission rules must match what T79 built
+for the audit chain wherever the spec applies the same rules. Update the
+focused tests that currently assert the ZERO-fallback behavior — they
+encode the defect. Coordinate with T87: the verifier hardening lands
+there, so this row only needs the bootstrap emission plus focused
+emission tests, not the verifier rejection logic.
+
+### T87 — GX: operational-log chain verification hardening (GX-INT-06/07, GX-MIG-02)
+
+Depends on T81's chain-start bootstrap. Harden the operational-log
+integrity verification so tampering cannot hide:
+
+- the verifier must require a documented `operational.chain_started`
+  record at the head of every chained category and must treat an
+  ordinary ZERO-link head row as a verification failure, not a valid
+  chain start;
+- evidence reconstruction must not silently drop rows without
+  record_hash/sequence_no: live or archived unchained legacy rows are
+  recomputed against the starting record's legacy-range hash, matching
+  what the audit-chain implementation already proves;
+- focused tamper tests: direct alteration of a live pre-chain
+  operational row is detected; deletion of one is detected; a replaced
+  chain segment is detected at the exact first failing sequence number;
+- archive continuity must be preserved: rows already exported and
+  removed under GX-LOG-05 verify against their archive references.
+
+Preserve the audit-chain verifier semantics from T79; extend rather than
+fork where sharing is coherent.
+
+### T88 — GX: operational-log acceptance closeout (GX-LOG-01..09)
+
+Final sweep once T81+T87 land. Prove the complete operational-log
+feature set coherently against the final chain design:
+
+- regression evidence that enrichment (GX-LOG-01), category chaining
+  (GX-LOG-02), retention floors and upgrade continuity (GX-LOG-03/04),
+  verified archive-before-removal and legal hold (GX-LOG-05), open
+  archive format (GX-LOG-06), sequence-carrying external output and
+  store-and-forward (GX-LOG-07/08), and the shared event-code catalogue
+  (GX-LOG-09) all still hold;
+- REST parity and OpenAPI completeness for the log surface;
+- documentation honesty pass: docs/external-logging.md, manuals and the
+  trackers describe the final chain-start and verification behavior as
+  it actually is, including any deliberate residual limitations;
+- CHANGELOG entry consolidation for the operational-log feature area.
 
 ### T82 — GX: alarms (GX-ALM)
 
