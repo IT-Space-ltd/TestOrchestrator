@@ -1,0 +1,730 @@
+"""Operational-log category-chain sealing and verification.
+
+The operational log has independent hash chains per category while sharing one
+installation-wide sequence series. Seal rows anchor the exact category tip;
+verification reconstructs chained rows from the live database plus verified
+open archives, because archive-first retention is a legitimate removal path.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import threading
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+from .audit_integrity import (CHANGED_CONTENT_FAILURE, EXTERNAL_FAILED,
+                              EXTERNAL_NOT_CONFIGURED, EXTERNAL_WRITTEN,
+                              _write_file_anchor, canonical_datetime,
+                              canonical_json, external_anchor_path,
+                              sha256_text)
+from .extensions import db
+from .logs import (OperationalLog, OperationalLogArchive,
+                   OperationalLogIntegrityRun, OperationalLogSeal, ZERO_HASH,
+                   compute_record_hash, write_emitting_row)
+
+SEAL_FORMAT = "operational-log-seal-sha256-v1"
+CHAIN_OBJECT_TYPE = "operational_log_chain"
+
+
+@dataclass(frozen=True)
+class OperationalIntegrityEvaluation:
+    status: str
+    first_failing_sequence: int | None = None
+    failure_nature: str = ""
+    failure_message: str = ""
+    checked_count: int = 0
+    last_sequence: int | None = None
+    last_hash: str = ""
+    seal_count: int = 0
+    external_status: str = EXTERNAL_NOT_CONFIGURED
+
+
+class OperationalEvidenceError(Exception):
+    """Archive/live chain evidence cannot be reconstructed."""
+
+    def __init__(self, sequence: int | None, nature: str, message: str):
+        super().__init__(message)
+        self.sequence = sequence
+        self.nature = nature
+        self.message = message
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _evaluation(status: str, sequence=None, nature="", message="", checked=0,
+                last_sequence=None, last_hash="", seal_count=0,
+                external_status=EXTERNAL_NOT_CONFIGURED):
+    return OperationalIntegrityEvaluation(
+        status=status, first_failing_sequence=sequence,
+        failure_nature=nature, failure_message=message,
+        checked_count=checked, last_sequence=last_sequence,
+        last_hash=last_hash or "", seal_count=seal_count,
+        external_status=external_status)
+
+
+def _archive_namespace(payload: dict) -> SimpleNamespace:
+    keys = ("sequence_no", "occurred_at", "severity", "component", "category",
+            "project_id", "execution_id", "worker_id", "correlation_id",
+            "source", "instance_id", "product_version", "event_code", "outcome",
+            "actor_user_id", "message", "message_truncated", "message_full_hash",
+            "details", "previous_hash", "record_hash")
+    return SimpleNamespace(**{key: payload.get(key) for key in keys})
+
+
+def _evidence_error(archive: OperationalLogArchive, nature: str,
+                    message: str) -> OperationalEvidenceError:
+    sequence = archive.last_sequence or archive.first_sequence or 0
+    return OperationalEvidenceError(
+        sequence, nature, f"archive {archive.id}: {message}")
+
+
+def _read_verified_archive(archive: OperationalLogArchive) -> list[SimpleNamespace]:
+    try:
+        data = Path(archive.data_path).read_bytes()
+        manifest_bytes = Path(archive.manifest_path).read_bytes()
+    except (OSError, TypeError) as exc:
+        raise _evidence_error(
+            archive, "missing record",
+            f"archive evidence cannot be read: {exc}") from exc
+    if _sha256_bytes(data) != archive.data_sha256:
+        raise _evidence_error(
+            archive, CHANGED_CONTENT_FAILURE, "archive data checksum does not match")
+    if _sha256_bytes(manifest_bytes) != archive.manifest_sha256:
+        raise _evidence_error(
+            archive, CHANGED_CONTENT_FAILURE, "archive manifest checksum does not match")
+    try:
+        manifest = json.loads(manifest_bytes.decode("utf-8"))
+        lines = data.splitlines()
+        payloads = [json.loads(line.decode("utf-8")) for line in lines]
+    except ValueError as exc:
+        raise _evidence_error(
+            archive, CHANGED_CONTENT_FAILURE, "archive JSON is unreadable") from exc
+    if (manifest.get("format_version") != archive.format_version or
+            manifest.get("row_count") != archive.row_count or
+            manifest.get("data_sha256") != archive.data_sha256 or
+            len(payloads) != archive.row_count):
+        raise _evidence_error(
+            archive, CHANGED_CONTENT_FAILURE, "archive manifest content does not match")
+    ids_csv = ",".join(str(int(payload.get("id"))) for payload in payloads)
+    if archive.row_ids_csv and (ids_csv != archive.row_ids_csv or
+                                manifest.get("row_ids_csv") != archive.row_ids_csv):
+        raise _evidence_error(
+            archive, CHANGED_CONTENT_FAILURE,
+            "archive row identity inventory does not match database evidence")
+    rows = []
+    for payload in payloads:
+        if payload.get("category") != archive.category:
+            raise _evidence_error(
+                archive, CHANGED_CONTENT_FAILURE, "archive row category does not match")
+        if payload.get("record_hash"):
+            rows.append(_archive_namespace(payload))
+    return rows
+
+
+def _add_evidence_row(rows: dict[int, object], row) -> None:
+    if row.sequence_no is None:
+        return
+    sequence = int(row.sequence_no)
+    existing = rows.get(sequence)
+    if existing is not None and existing.record_hash != row.record_hash:
+        raise OperationalEvidenceError(
+            sequence, CHANGED_CONTENT_FAILURE,
+            "conflicting live/archive evidence exists for one sequence number")
+    rows[sequence] = row
+
+
+def chain_rows_by_category() -> dict[str, list[object]]:
+    """Reconstruct chained rows from verified archives plus live rows."""
+    evidence: dict[str, dict[int, object]] = {}
+    archives = (OperationalLogArchive.query
+                .filter(OperationalLogArchive.status == "verified",
+                        OperationalLogArchive.category != "audit-trail")
+                .order_by(OperationalLogArchive.created_at.asc(),
+                          OperationalLogArchive.id.asc())
+                .all())
+    for archive in archives:
+        category_rows = evidence.setdefault(archive.category, {})
+        for row in _read_verified_archive(archive):
+            _add_evidence_row(category_rows, row)
+    live_rows = (OperationalLog.query
+                 .filter(OperationalLog.record_hash != "")
+                 .order_by(OperationalLog.sequence_no.asc())
+                 .all())
+    for row in live_rows:
+        _add_evidence_row(evidence.setdefault(row.category or "system", {}), row)
+    return {category: [rows[key] for key in sorted(rows)]
+            for category, rows in evidence.items()}
+
+
+def _chain_row_failure(row, previous_hash: str,
+                       category: str) -> tuple[str, str] | None:
+    if not row.previous_hash or not row.record_hash:
+        return (CHANGED_CONTENT_FAILURE,
+                "record does not carry complete hash-chain fields")
+    if row.previous_hash != previous_hash:
+        message = (f"category {category} previous hash does not match "
+                   "the preceding chained record")
+        return "broken link", message
+    if compute_record_hash(row, row.previous_hash) != row.record_hash:
+        return (CHANGED_CONTENT_FAILURE,
+                "stored record hash does not match canonical content")
+    return None
+
+
+def _scan_category_rows(category: str, rows: list[object]):
+    """Validate one category and return failure plus successfully scanned state."""
+    previous_hash = ZERO_HASH
+    checked = 0
+    last_sequence = None
+    last_hash = ""
+    for row in rows:
+        sequence = int(row.sequence_no)
+        failure = _chain_row_failure(row, previous_hash, category)
+        if failure is not None:
+            return (sequence,) + failure, checked, last_sequence, last_hash
+        previous_hash = row.record_hash
+        checked += 1
+        if last_sequence is None or sequence > last_sequence:
+            last_sequence = sequence
+            last_hash = row.record_hash
+    return None, checked, last_sequence, last_hash
+
+
+def _merge_latest(sequence, hash_value, last_sequence, last_hash):
+    if sequence is not None and (last_sequence is None or sequence > last_sequence):
+        return sequence, hash_value
+    return last_sequence, last_hash
+
+
+def _category_tip(rows: list[object]) -> dict:
+    tip = rows[-1]
+    return {
+        "first_sequence": int(rows[0].sequence_no),
+        "last_sequence": int(tip.sequence_no),
+        "last_hash": tip.record_hash,
+        "record_count": len(rows),
+    }
+
+
+def _evaluate_chain_rows(categories: dict[str, list[object]],
+                         external_status: str):
+    checked = 0
+    last_sequence = None
+    last_hash = ""
+    tips = {}
+    for category in sorted(categories):
+        rows = categories[category]
+        failure, category_checked, category_sequence, category_hash = (
+            _scan_category_rows(category, rows))
+        checked += category_checked
+        last_sequence, last_hash = _merge_latest(
+            category_sequence, category_hash, last_sequence, last_hash)
+        if failure is not None:
+            sequence, nature, message = failure
+            return (_evaluation("failed", sequence, nature, message, checked,
+                                external_status=external_status),
+                    tips, checked, last_sequence, last_hash)
+        if rows:
+            tips[category] = _category_tip(rows)
+    return None, tips, checked, last_sequence, last_hash
+
+
+def operational_seal_payload(seal_type: str, category: str, first_sequence: int,
+                             last_sequence: int, last_hash: str,
+                             record_count: int, sealed_at: datetime,
+                             external_status: str, external_reference: str,
+                             created_by_user_id, created_by_key: str) -> dict:
+    return {
+        "format": SEAL_FORMAT,
+        "seal_type": seal_type,
+        "category": category,
+        "first_sequence": first_sequence,
+        "last_sequence": last_sequence,
+        "last_hash": last_hash,
+        "record_count": record_count,
+        "sealed_at": canonical_datetime(sealed_at),
+        "external_status": external_status,
+        "external_reference": external_reference,
+        "created_by_user_id": created_by_user_id,
+        "created_by_key": created_by_key or "system",
+    }
+
+
+def compute_operational_seal_hash(payload: dict) -> str:
+    return sha256_text(canonical_json(payload))
+
+
+def _payload_and_anchor(path_text: str, payload_args: dict) -> tuple[dict, str, str, str, str]:
+    """Write the external representation first; return payload/hash/status/ref/error."""
+    if not path_text:
+        payload = operational_seal_payload(
+            **payload_args, external_status=EXTERNAL_NOT_CONFIGURED,
+            external_reference="")
+        return payload, compute_operational_seal_hash(payload), EXTERNAL_NOT_CONFIGURED, "", ""
+    reference = f"file:{path_text}"
+    payload = operational_seal_payload(
+        **payload_args, external_status=EXTERNAL_WRITTEN,
+        external_reference=reference)
+    digest = compute_operational_seal_hash(payload)
+    status, written_reference, error = _write_file_anchor(
+        path_text, dict(payload, seal_hash=digest))
+    if status != EXTERNAL_FAILED:
+        return payload, digest, status, written_reference, error
+    payload = operational_seal_payload(
+        **payload_args, external_status=EXTERNAL_FAILED,
+        external_reference="")
+    return payload, compute_operational_seal_hash(payload), EXTERNAL_FAILED, "", error
+
+
+def _create_one_seal(category: str, tip: dict, seal_type: str, sealed_at,
+                     actor_user, actor_key: str) -> OperationalLogSeal:
+    payload_args = {
+        "seal_type": seal_type,
+        "category": category,
+        "first_sequence": tip["first_sequence"],
+        "last_sequence": tip["last_sequence"],
+        "last_hash": tip["last_hash"],
+        "record_count": tip["record_count"],
+        "sealed_at": sealed_at,
+        "created_by_user_id": getattr(actor_user, "id", None),
+        "created_by_key": actor_key or "system",
+    }
+    payload, digest, status, reference, error = _payload_and_anchor(
+        external_anchor_path(), payload_args)
+    # ``payload`` is the canonical database representation. The external line
+    # is identical except for its trailing self-hash field.
+    del payload
+    return OperationalLogSeal(
+        category=category, seal_type=seal_type[:16],
+        first_sequence=tip["first_sequence"], last_sequence=tip["last_sequence"],
+        last_hash=tip["last_hash"], record_count=tip["record_count"],
+        sealed_at=sealed_at, external_status=status,
+        external_reference=reference if status == EXTERNAL_WRITTEN else "",
+        external_error=error, seal_hash=digest,
+        created_by_user_id=getattr(actor_user, "id", None),
+        created_by_key=(actor_key or "system")[:64])
+
+
+def create_operational_log_seals(*, seal_type: str = "on_demand", actor_user=None,
+                                 actor_key: str = "system", source: str = "system",
+                                 commit: bool = False) -> list[OperationalLogSeal]:
+    """Write one database/external seal for every operational category chain.
+
+    Tips are captured before the sealing event itself is chained, matching the
+    audit-chain rule that seal evidence refers to the pre-seal chain tip.
+    """
+    from .audit_foundation import write_audit_record
+
+    try:
+        categories = chain_rows_by_category()
+    except OperationalEvidenceError as exc:
+        raise ValueError(f"operational chain evidence is unavailable: {exc}") from exc
+    failure, tips, _checked, _last_sequence, _last_hash = _evaluate_chain_rows(
+        categories, operational_external_anchor_status()["status"])
+    if failure is not None:
+        raise ValueError(
+            f"refusing to seal a broken operational chain at sequence "
+            f"{failure.first_failing_sequence}: {failure.failure_message}")
+    if not tips:
+        return []
+
+    sealed_at = utcnow()
+    rows = [_create_one_seal(category, tips[category], seal_type, sealed_at,
+                             actor_user, actor_key)
+            for category in sorted(tips)]
+    for row in rows:
+        db.session.add(row)
+    db.session.flush()
+
+    categories_text = ",".join(sorted(tips))
+    external_failed = any(row.external_status == EXTERNAL_FAILED for row in rows)
+    outcome = "failed" if external_failed else "success"
+    detail = (f"{seal_type} operational-log seal(s) written for "
+              f"{categories_text}: {outcome}")
+    content_hash = canonical_json({
+        category: row.seal_hash for category, row in zip(sorted(tips), rows)
+    })
+    write_audit_record(
+        actor_key or "system", "audit.sealed", detail,
+        actor_user=actor_user, event_code="audit.sealed",
+        object_type=CHAIN_OBJECT_TYPE, object_id=categories_text[:128],
+        outcome=outcome, source=source,
+        changes={"categories": {"old": None, "new": sorted(tips)},
+                 "external_status": {"old": None, "new": outcome}},
+        content_reference="operational-log-seals:" + ",".join(
+            str(row.id) for row in rows),
+        content_hash=sha256_text(content_hash))
+    write_emitting_row(OperationalLog(
+        component="operational-log", message=detail,
+        severity="critical" if external_failed else "info",
+        category="audit-system", source=source,
+        event_code="operational.sealed", outcome=outcome,
+        actor_user_id=getattr(actor_user, "id", None),
+        details=canonical_json({"seal_type": seal_type,
+                                "categories": sorted(tips),
+                                "external_status": outcome})))
+    if commit:
+        db.session.commit()
+    return rows
+
+
+def operational_external_anchor_status() -> dict:
+    path = external_anchor_path()
+    latest = OperationalLogSeal.query.order_by(OperationalLogSeal.id.desc()).first()
+    if not path:
+        return {"configured": False, "status": EXTERNAL_NOT_CONFIGURED,
+                "message": "external anchoring not configured",
+                "path": "", "latest_seal": latest}
+    if latest is not None and latest.external_status == EXTERNAL_FAILED:
+        return {"configured": True, "status": EXTERNAL_FAILED,
+                "message": latest.external_error or "external seal write failed",
+                "path": path, "latest_seal": latest}
+    return {"configured": True, "status": "configured",
+            "message": "external anchoring configured",
+            "path": path, "latest_seal": latest}
+
+
+def _read_external_operational_seal_hashes(path_text: str) -> tuple[set[str], str]:
+    hashes = set()
+    if not path_text:
+        return hashes, ""
+    try:
+        with open(Path(path_text), encoding="utf-8") as handle:
+            for line in handle:
+                try:
+                    payload = json.loads(line)
+                except ValueError:
+                    continue
+                if payload.get("format") != SEAL_FORMAT:
+                    continue
+                digest = payload.get("seal_hash")
+                core = {key: value for key, value in payload.items()
+                        if key != "seal_hash"}
+                if isinstance(digest, str) and compute_operational_seal_hash(core) == digest:
+                    hashes.add(digest)
+        return hashes, ""
+    except Exception as exc:
+        return hashes, str(exc)[:500]
+
+
+def _seal_validation_failure(seal: OperationalLogSeal, rows: list[object],
+                             external_hashes: set[str], external_error: str) -> str:
+    by_sequence = {int(row.sequence_no): row for row in rows}
+    covered = by_sequence.get(int(seal.last_sequence))
+    if covered is None or covered.record_hash != seal.last_hash:
+        return "seal tip hash does not match the reconstructed chain"
+    covered_rows = [row for row in rows if int(row.sequence_no) <= int(seal.last_sequence)]
+    if len(covered_rows) != int(seal.record_count):
+        return "seal record count does not match the reconstructed chain"
+    if not covered_rows or int(covered_rows[0].sequence_no) != int(seal.first_sequence):
+        return "seal first sequence does not match the reconstructed chain"
+    payload = operational_seal_payload(
+        seal.seal_type, seal.category, int(seal.first_sequence),
+        int(seal.last_sequence), seal.last_hash, int(seal.record_count),
+        seal.sealed_at, seal.external_status, seal.external_reference,
+        seal.created_by_user_id, seal.created_by_key)
+    if compute_operational_seal_hash(payload) != seal.seal_hash:
+        return "recomputed seal hash does not match the stored seal"
+    if seal.external_status == EXTERNAL_WRITTEN:
+        if external_error:
+            return f"external seal destination cannot be read: {external_error}"
+        if seal.seal_hash not in external_hashes:
+            return "the external anchor does not contain this database seal"
+    return ""
+
+
+def evaluate_operational_integrity() -> OperationalIntegrityEvaluation:
+    """Reconstruct chains from archive+live evidence and validate all seals."""
+    external_state = operational_external_anchor_status()["status"]
+    try:
+        categories = chain_rows_by_category()
+    except OperationalEvidenceError as exc:
+        return _evaluation("failed", exc.sequence, exc.nature, exc.message,
+                           external_status=external_state)
+    failure, _tips, checked, last_sequence, last_hash = _evaluate_chain_rows(
+        categories, external_state)
+    seal_count = OperationalLogSeal.query.count()
+    if failure is not None:
+        return _evaluation(
+            "failed", failure.first_failing_sequence, failure.failure_nature,
+            failure.failure_message, checked, last_sequence, last_hash,
+            seal_count, external_state)
+    path_text = external_anchor_path()
+    external_hashes, external_error = _read_external_operational_seal_hashes(path_text)
+    seals = OperationalLogSeal.query.order_by(OperationalLogSeal.id.asc()).all()
+    for seal in seals:
+        failure_text = _seal_validation_failure(
+            seal, categories.get(seal.category, []), external_hashes, external_error)
+        if failure_text:
+            return _evaluation(
+                "failed", int(seal.last_sequence), "seal mismatch", failure_text,
+                checked, last_sequence, last_hash, seal_count, external_state)
+    return _evaluation("verified", checked=checked, last_sequence=last_sequence,
+                       last_hash=last_hash, seal_count=seal_count,
+                       external_status=external_state)
+
+
+def _verification_operational_event(evaluation, trigger_source: str,
+                                    actor_user) -> OperationalLog:
+    failed = evaluation.status != "verified"
+    detail = (f"{trigger_source} operational-log verification {evaluation.status}; "
+              f"checked {evaluation.checked_count} chained record(s)")
+    if failed:
+        detail += (f"; first failing sequence "
+                   f"{evaluation.first_failing_sequence}: "
+                   f"{evaluation.failure_nature} — {evaluation.failure_message}")
+    return OperationalLog(
+        component="operational-log", message=detail,
+        severity="critical" if failed else "info", category="audit-system",
+        source="system", event_code=("operational.integrity_failure" if failed
+                                     else "operational.integrity_verified"),
+        outcome="failed" if failed else "success",
+        actor_user_id=getattr(actor_user, "id", None),
+        details="integrity_failure" if failed else "")
+
+
+def perform_operational_integrity_verification(
+        *, trigger_source: str = "manual", actor_user=None,
+        actor_key: str = "system", run_id: str | None = None) -> OperationalLogIntegrityRun:
+    """Run verification synchronously and persist one terminal immutable report."""
+    from .audit_foundation import write_audit_record
+
+    started = utcnow()
+    try:
+        evaluation = evaluate_operational_integrity()
+    except Exception as exc:
+        evaluation = _evaluation(
+            "error", nature="verification error", message=str(exc)[:1000],
+            external_status=operational_external_anchor_status().get(
+                "status", EXTERNAL_NOT_CONFIGURED))
+    finished = utcnow()
+    row = OperationalLogIntegrityRun(
+        id=run_id or uuid.uuid4().hex, trigger_source=trigger_source[:16],
+        started_at=started, finished_at=finished, status=evaluation.status,
+        first_failing_sequence=evaluation.first_failing_sequence,
+        failure_nature=evaluation.failure_nature,
+        failure_message=evaluation.failure_message,
+        checked_count=evaluation.checked_count,
+        last_sequence=evaluation.last_sequence,
+        last_hash=evaluation.last_hash or "", seal_count=evaluation.seal_count,
+        external_status=evaluation.external_status,
+        created_by_user_id=getattr(actor_user, "id", None),
+        created_by_key=(actor_key or "system")[:64])
+    db.session.add(row)
+    db.session.flush()
+    detail = (f"{trigger_source} operational-log integrity verification "
+              f"{evaluation.status}; checked {evaluation.checked_count} chained record(s)")
+    if evaluation.status != "verified":
+        detail += (f"; first failing sequence "
+                   f"{evaluation.first_failing_sequence}: "
+                   f"{evaluation.failure_nature} — {evaluation.failure_message}")
+    try:
+        write_audit_record(
+            actor_key or "system", "audit.integrity", detail,
+            actor_user=actor_user, event_code="audit.integrity_verified",
+            object_type=CHAIN_OBJECT_TYPE, object_id="integrity",
+            outcome="success" if evaluation.status == "verified" else "failed",
+            source="system", content_reference=f"operational-verification:{row.id}",
+            content_hash=evaluation.last_hash or "")
+        write_emitting_row(_verification_operational_event(
+            evaluation, trigger_source, actor_user))
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        try:
+            from .audit_integrity import _raise_integrity_alarm
+            _raise_integrity_alarm(
+                "audit_write_failure",
+                "Operational-log verification result could not itself be audited: "
+                f"{type(exc).__name__}")
+        except Exception:
+            pass
+    return row
+
+
+_RUNNING_LOCK = threading.Lock()
+_RUNNING: dict[str, dict] = {}
+
+
+def start_operational_integrity_verification(
+        app, *, trigger_source="manual", actor_user_id=None,
+        actor_key="system") -> tuple[str, bool]:
+    """Start one non-blocking verification; returns (run id, started-new)."""
+    run_id = uuid.uuid4().hex
+    with _RUNNING_LOCK:
+        for existing, state in _RUNNING.items():
+            if state.get("status") == "running":
+                return existing, False
+        _RUNNING[run_id] = {"status": "running", "started_at": utcnow().isoformat()}
+
+    def work():
+        status = "error"
+        try:
+            with app.app_context():
+                try:
+                    user = None
+                    if actor_user_id:
+                        from .models import User
+                        user = db.session.get(User, actor_user_id)
+                    perform_operational_integrity_verification(
+                        trigger_source=trigger_source, actor_user=user,
+                        actor_key=actor_key, run_id=run_id)
+                    status = "finished"
+                finally:
+                    db.session.remove()
+        except Exception as exc:
+            with _RUNNING_LOCK:
+                _RUNNING[run_id]["error"] = str(exc)[:500]
+        finally:
+            with _RUNNING_LOCK:
+                if run_id in _RUNNING:
+                    _RUNNING[run_id]["status"] = status
+                    _RUNNING[run_id]["finished_at"] = utcnow().isoformat()
+
+    threading.Thread(target=work, name=f"op-log-verify-{run_id[:8]}",
+                     daemon=True).start()
+    return run_id, True
+
+
+def running_verification(run_id: str) -> dict | None:
+    with _RUNNING_LOCK:
+        state = _RUNNING.get(run_id)
+        return dict(state) if state is not None else None
+
+
+def latest_verification() -> OperationalLogIntegrityRun | None:
+    return (OperationalLogIntegrityRun.query
+            .order_by(OperationalLogIntegrityRun.finished_at.desc(),
+                      OperationalLogIntegrityRun.id.desc())
+            .first())
+
+
+def verification_json(row: OperationalLogIntegrityRun) -> dict:
+    return {
+        "id": row.id,
+        "trigger_source": row.trigger_source,
+        "started_at": row.started_at.isoformat() if row.started_at else None,
+        "finished_at": row.finished_at.isoformat() if row.finished_at else None,
+        "status": row.status,
+        "first_failing_sequence": row.first_failing_sequence,
+        "failure_nature": row.failure_nature,
+        "failure_message": row.failure_message,
+        "checked_count": row.checked_count,
+        "last_sequence": row.last_sequence,
+        "last_hash": row.last_hash,
+        "seal_count": row.seal_count,
+        "external_status": row.external_status,
+        "created_by_user_id": row.created_by_user_id,
+        "created_by_key": row.created_by_key,
+    }
+
+
+def seal_json(row: OperationalLogSeal) -> dict:
+    return {
+        "id": row.id,
+        "category": row.category,
+        "seal_type": row.seal_type,
+        "first_sequence": row.first_sequence,
+        "last_sequence": row.last_sequence,
+        "last_hash": row.last_hash,
+        "record_count": row.record_count,
+        "sealed_at": row.sealed_at.isoformat() if row.sealed_at else None,
+        "external_status": row.external_status,
+        "external_reference": row.external_reference,
+        "external_error": row.external_error,
+        "seal_hash": row.seal_hash,
+        "created_by_user_id": row.created_by_user_id,
+        "created_by_key": row.created_by_key,
+    }
+
+
+def _parse_iso_datetime(value):
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def operational_integrity_status() -> dict:
+    """Latest persisted integrity posture without running a new verification."""
+    latest_run = latest_verification()
+    latest_seals = (OperationalLogSeal.query
+                    .order_by(OperationalLogSeal.id.desc())
+                    .limit(50).all())
+    anchor = operational_external_anchor_status()
+    run_payload = (verification_json(latest_run)
+                   if latest_run is not None else None)
+    status = run_payload["status"] if run_payload else "unverified"
+    return {
+        "status": status,
+        "first_failing_sequence": (run_payload or {}).get("first_failing_sequence"),
+        "failure_nature": (run_payload or {}).get("failure_nature", ""),
+        "failure_message": (run_payload or {}).get("failure_message", ""),
+        "checked_count": (run_payload or {}).get("checked_count", 0),
+        "last_sequence": (run_payload or {}).get("last_sequence"),
+        "last_hash": (run_payload or {}).get("last_hash", ""),
+        "seal_count": OperationalLogSeal.query.count(),
+        "latest_verification": run_payload,
+        "latest_seals": [seal_json(row) for row in latest_seals],
+        "external_anchoring": {
+            "configured": bool(anchor["configured"]),
+            "status": anchor["status"],
+            "message": anchor["message"],
+        },
+    }
+
+
+def operational_integrity_display_status() -> dict:
+    status = operational_integrity_status()
+    latest = status.get("latest_verification")
+    if latest:
+        for field in ("started_at", "finished_at"):
+            latest[field] = _parse_iso_datetime(latest.get(field))
+    for row in status.get("latest_seals", []):
+        row["sealed_at"] = _parse_iso_datetime(row.get("sealed_at"))
+    return status
+
+
+def process_due_operational_integrity(*, run_restore: bool = False,
+                                      run_upgrade: bool = False) -> int:
+    """Worker-tick daily/on-event operational-chain maintenance."""
+    from . import settings as settings_mod
+
+    actions = 0
+    today = utcnow().date().isoformat()
+    if run_restore:
+        perform_operational_integrity_verification(trigger_source="restore")
+        actions += 1
+    if run_upgrade:
+        perform_operational_integrity_verification(trigger_source="upgrade")
+        actions += 1
+    if settings_mod.get("operational_log_last_daily_seal_date", "") != today:
+        try:
+            seals = create_operational_log_seals(
+                seal_type="daily", actor_key="scheduler", source="scheduler",
+                commit=True)
+        except Exception:
+            db.session.rollback()
+            seals = []
+        if seals:
+            settings_mod.set("operational_log_last_daily_seal_date", today)
+            db.session.commit()
+            actions += len(seals)
+    if settings_mod.get("operational_log_last_scheduled_verification_date", "") != today:
+        perform_operational_integrity_verification(trigger_source="scheduled")
+        settings_mod.set("operational_log_last_scheduled_verification_date", today)
+        db.session.commit()
+        actions += 1
+    return actions

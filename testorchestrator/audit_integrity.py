@@ -20,7 +20,10 @@ from pathlib import Path
 
 from sqlalchemy import text
 
+from .audit_archive_format import (AUDIT_ARCHIVE_FORMAT,
+                                   audit_archive_namespace)
 from .extensions import db
+from .logs import OperationalLogArchive
 from .models import (AuditActorIdentity, AuditEvent, AuditIntegrityRun,
                      AuditSeal)
 
@@ -147,11 +150,21 @@ def legacy_range_hash(rows) -> str:
     }))
 
 
-def chain_start() -> AuditEvent | None:
-    return (AuditEvent.query
+def chain_start():
+    """Return the chain start from live rows or verified archive evidence."""
+    live = (AuditEvent.query
             .filter_by(event_code=CHAIN_START_EVENT_CODE)
             .order_by(AuditEvent.sequence_no.asc(), AuditEvent.id.asc())
             .first())
+    if live is not None:
+        return live
+    candidates = [row for row in audit_evidence_rows()
+                  if (row.event_code or "") == CHAIN_START_EVENT_CODE]
+    if not candidates:
+        return None
+    return min(candidates,
+               key=lambda row: (row.sequence_no is None,
+                                row.sequence_no or 0, int(row.id)))
 
 
 def pre_chain_rows(start: AuditEvent) -> list[AuditEvent]:
@@ -249,17 +262,42 @@ def previous_hash_for(sequence: int) -> str:
                    AuditEvent.record_hash != "")
            .order_by(AuditEvent.sequence_no.desc())
            .first())
-    return row.record_hash if row is not None else ""
+    if row is not None:
+        return row.record_hash
+    # Archive-first retention can remove the immediate live predecessor. The
+    # immutable verified archive row is database evidence of the chain tip it
+    # retained; full file reconstruction is separately enforced by integrity
+    # verification before any further removal.
+    archive = (OperationalLogArchive.query
+               .filter(OperationalLogArchive.category == "audit-trail",
+                       OperationalLogArchive.status == "verified",
+                       OperationalLogArchive.last_sequence.isnot(None),
+                       OperationalLogArchive.last_sequence < sequence,
+                       OperationalLogArchive.last_chain_hash != "")
+               .order_by(OperationalLogArchive.last_sequence.desc(),
+                         OperationalLogArchive.created_at.desc())
+               .first())
+    if archive is not None and int(archive.last_sequence) == int(sequence) - 1:
+        return archive.last_chain_hash
+    return ""
 
 
-def chain_tip() -> AuditEvent | None:
+def chain_tip():
     start = chain_start()
     if start is None or start.sequence_no is None:
         return None
-    return (AuditEvent.query
+    live = (AuditEvent.query
             .filter(AuditEvent.sequence_no >= start.sequence_no)
             .order_by(AuditEvent.sequence_no.desc())
             .first())
+    if live is not None:
+        return live
+    rows = [row for row in audit_evidence_rows()
+            if row.sequence_no is not None and
+            int(row.sequence_no) >= int(start.sequence_no)]
+    if not rows:
+        return None
+    return max(rows, key=lambda row: (int(row.sequence_no), int(row.id)))
 
 
 def chain_rows(start: AuditEvent | None = None) -> list[AuditEvent]:
@@ -278,6 +316,12 @@ def latest_chain_occurred_at() -> datetime | None:
         return None
     value = db.session.query(db.func.max(AuditEvent.occurred_at)).filter(
         AuditEvent.sequence_no >= start.sequence_no).scalar()
+    archive_value = db.session.query(
+        db.func.max(OperationalLogArchive.last_occurred_at)).filter(
+        OperationalLogArchive.category == "audit-trail",
+        OperationalLogArchive.status == "verified").scalar()
+    if archive_value is not None and (value is None or archive_value > value):
+        value = archive_value
     if value is not None and value.tzinfo is None:
         value = value.replace(tzinfo=timezone.utc)
     return value
@@ -442,15 +486,112 @@ def _raise_integrity_alarm(condition: str, message: str) -> None:
             pass
 
 
-def _evaluate_rows() -> tuple[ChainEvaluation | None, list[AuditEvent], AuditEvent | None]:
-    start = chain_start()
-    if start is None or start.sequence_no is None:
-        return ChainEvaluation(
-            status="failed", first_failing_sequence=0,
-            failure_nature=MISSING_RECORD_FAILURE,
-            failure_message="the documented audit chain starting record is missing",
-            external_status=external_anchor_status()["status"]), [], None
-    rows = chain_rows(start)
+class AuditArchiveEvidenceError(Exception):
+    """Verified-archive audit evidence cannot be reconstructed."""
+
+    def __init__(self, sequence: int | None, nature: str, message: str):
+        super().__init__(message)
+        self.sequence = sequence
+        self.nature = nature
+        self.message = message
+
+
+def _archive_error(archive: OperationalLogArchive, nature: str,
+                   message: str) -> AuditArchiveEvidenceError:
+    sequence = archive.last_sequence or archive.first_sequence or 0
+    return AuditArchiveEvidenceError(
+        sequence, nature, f"audit archive {archive.id}: {message}")
+
+
+def _read_verified_audit_archive(archive: OperationalLogArchive) -> list:
+    """Read/check one open audit archive and return hash-input namespaces."""
+    try:
+        manifest = json.loads(Path(archive.manifest_path).read_text(
+            encoding="utf-8"))
+        row_hashes = manifest.get("row_sha256")
+        if not isinstance(row_hashes, list):
+            raise ValueError("manifest does not contain row checksums")
+        from .op_log_retention import verify_archive_files
+        verify_archive_files(
+            Path(archive.data_path), Path(archive.manifest_path),
+            int(archive.row_count), archive.first_sequence,
+            archive.last_sequence, archive.data_sha256,
+            archive.manifest_sha256, row_hashes,
+            expected_format=AUDIT_ARCHIVE_FORMAT)
+        lines = Path(archive.data_path).read_bytes().splitlines()
+        payloads = [json.loads(line.decode("utf-8")) for line in lines]
+    except Exception as exc:
+        nature = (MISSING_RECORD_FAILURE if isinstance(exc, OSError) or
+                  "read-back failed" in str(exc) else CHANGED_CONTENT_FAILURE)
+        raise _archive_error(
+            archive, nature,
+            f"archive evidence cannot be read or verified: {exc}") from exc
+    ids = [int(payload.get("id")) for payload in payloads]
+    if ",".join(str(value) for value in ids) != (archive.row_ids_csv or ""):
+        raise _archive_error(
+            archive, CHANGED_CONTENT_FAILURE,
+            "archive row identity list does not match database evidence")
+    if (manifest.get("format_version") != AUDIT_ARCHIVE_FORMAT or
+            manifest.get("row_count") != int(archive.row_count) or
+            manifest.get("row_ids_csv") != archive.row_ids_csv):
+        raise _archive_error(
+            archive, CHANGED_CONTENT_FAILURE,
+            "archive manifest content does not match database evidence")
+    return [audit_archive_namespace(payload) for payload in payloads]
+
+
+def _add_audit_evidence(rows_by_id: dict[int, object],
+                        sequences: dict[int, str], row) -> None:
+    rows_by_id[int(row.id)] = row
+    if row.sequence_no is None:
+        return
+    sequence = int(row.sequence_no)
+    existing_hash = sequences.get(sequence)
+    if existing_hash is not None and existing_hash != (row.record_hash or ""):
+        raise AuditArchiveEvidenceError(
+            sequence, CHANGED_CONTENT_FAILURE,
+            "conflicting live/archive evidence exists for one audit sequence")
+    sequences[sequence] = row.record_hash or ""
+
+
+def audit_evidence_rows() -> list:
+    """Reconstruct audit rows from verified open archives plus live rows."""
+    rows_by_id: dict[int, object] = {}
+    sequences: dict[int, str] = {}
+    archives = (OperationalLogArchive.query
+                .filter_by(category="audit-trail", status="verified")
+                .order_by(OperationalLogArchive.created_at.asc(),
+                          OperationalLogArchive.id.asc())
+                .all())
+    for archive in archives:
+        for row in _read_verified_audit_archive(archive):
+            _add_audit_evidence(rows_by_id, sequences, row)
+    for row in AuditEvent.query.order_by(AuditEvent.id.asc()).all():
+        _add_audit_evidence(rows_by_id, sequences, row)
+    return sorted(rows_by_id.values(), key=lambda row: (
+        row.sequence_no is None, row.sequence_no or 0, int(row.id)))
+
+
+def _pre_chain_evidence(rows: list, start) -> list:
+    return [row for row in rows if int(row.id) != int(start.id) and (
+        row.sequence_no is None or int(row.sequence_no) < int(start.sequence_no))]
+
+
+def _chain_link_failure(row, previous_hash: str):
+    if not row.previous_hash or not row.record_hash:
+        return (CHANGED_CONTENT_FAILURE,
+                "record does not carry the complete hash-chain fields")
+    if row.previous_hash != previous_hash:
+        return ("broken link",
+                f"record previous hash {row.previous_hash} does not match "
+                f"the preceding record hash {previous_hash}")
+    if compute_record_hash(row) != row.record_hash:
+        return (CHANGED_CONTENT_FAILURE,
+                "recomputed record hash does not match the stored hash")
+    return None
+
+
+def _evaluate_chain_links(rows, start) -> tuple[ChainEvaluation | None, int]:
     expected_sequence = int(start.sequence_no)
     previous_hash = ZERO_HASH
     checked = 0
@@ -462,35 +603,65 @@ def _evaluate_rows() -> tuple[ChainEvaluation | None, list[AuditEvent], AuditEve
                 failure_nature=MISSING_RECORD_FAILURE,
                 failure_message=(f"expected sequence {expected_sequence} but found "
                                  f"sequence {sequence}"),
-                checked_count=checked, external_status=external_anchor_status()["status"]), rows, start
-        if not row.previous_hash or not row.record_hash:
-            nature = CHANGED_CONTENT_FAILURE
-            message = "record does not carry the complete hash-chain fields"
-        elif row.previous_hash != previous_hash:
-            nature = "broken link"
-            message = (f"record previous hash {row.previous_hash} does not match "
-                       f"the preceding record hash {previous_hash}")
-        elif compute_record_hash(row) != row.record_hash:
-            nature = CHANGED_CONTENT_FAILURE
-            message = "recomputed record hash does not match the stored hash"
-        else:
+                checked_count=checked,
+                external_status=external_anchor_status()["status"]), checked
+        failure = _chain_link_failure(row, previous_hash)
+        if failure is None:
             previous_hash = row.record_hash
             expected_sequence += 1
             checked += 1
             continue
+        nature, message = failure
         return ChainEvaluation(
             status="failed", first_failing_sequence=sequence,
             failure_nature=nature, failure_message=message,
-            checked_count=checked, external_status=external_anchor_status()["status"]), rows, start
+            checked_count=checked,
+            external_status=external_anchor_status()["status"]), checked
+    return None, checked
+
+
+def _evaluate_rows() -> tuple[ChainEvaluation | None, list, object | None]:
+    try:
+        evidence = audit_evidence_rows()
+    except AuditArchiveEvidenceError as exc:
+        return ChainEvaluation(
+            status="failed", first_failing_sequence=exc.sequence,
+            failure_nature=exc.nature, failure_message=exc.message,
+            external_status=external_anchor_status()["status"]), [], None
+    starts = [row for row in evidence
+              if (row.event_code or "") == CHAIN_START_EVENT_CODE]
+    if not starts:
+        return ChainEvaluation(
+            status="failed", first_failing_sequence=0,
+            failure_nature=MISSING_RECORD_FAILURE,
+            failure_message="the documented audit chain starting record is missing",
+            external_status=external_anchor_status()["status"]), [], None
+    start = min(starts, key=lambda row: int(row.sequence_no or 0))
+    if start.sequence_no is None:
+        return ChainEvaluation(
+            status="failed", first_failing_sequence=0,
+            failure_nature=MISSING_RECORD_FAILURE,
+            failure_message="the documented audit chain starting record has no sequence",
+            external_status=external_anchor_status()["status"]), [], start
+    rows = sorted(
+        [row for row in evidence if row.sequence_no is not None and
+         int(row.sequence_no) >= int(start.sequence_no)],
+        key=lambda row: int(row.sequence_no))
+    chain_failure, checked = _evaluate_chain_links(rows, start)
+    if chain_failure is not None:
+        return chain_failure, rows, start
 
     # The starting record additionally seals the pre-chain migration range.
-    expected_legacy_hash = legacy_range_hash(pre_chain_rows(start))
+    # Archive-first retention is legitimate only when every archived legacy row
+    # is reconstructed here; a direct unarchived deletion changes this hash.
+    expected_legacy_hash = legacy_range_hash(_pre_chain_evidence(evidence, start))
     if start.content_hash != expected_legacy_hash:
         return ChainEvaluation(
             status="failed", first_failing_sequence=int(start.sequence_no),
             failure_nature=CHANGED_CONTENT_FAILURE,
             failure_message="the starting record's legacy-range hash no longer matches",
-            checked_count=checked, external_status=external_anchor_status()["status"]), rows, start
+            checked_count=checked,
+            external_status=external_anchor_status()["status"]), rows, start
     return None, rows, start
 
 
@@ -803,13 +974,18 @@ def process_due_audit_integrity() -> int:
     actions = 0
     today = utcnow().date().isoformat()
     try:
-        if settings_mod.get("audit_verify_after_restore_pending", False):
+        restore_pending = bool(settings_mod.get(
+            "audit_verify_after_restore_pending", False))
+        if restore_pending:
             perform_integrity_verification(trigger_source="restore")
             settings_mod.set("audit_verify_after_restore_pending", False)
             db.session.commit()
             actions += 1
         versions = _schema_versions()
-        if versions and settings_mod.get("audit_integrity_schema_version", "") != versions:
+        upgrade_pending = bool(
+            versions and
+            settings_mod.get("audit_integrity_schema_version", "") != versions)
+        if upgrade_pending:
             perform_integrity_verification(trigger_source="upgrade")
             settings_mod.set("audit_integrity_schema_version", versions)
             db.session.commit()
@@ -824,6 +1000,9 @@ def process_due_audit_integrity() -> int:
             settings_mod.set("audit_last_scheduled_verification_date", today)
             db.session.commit()
             actions += 1
+        from .op_log_integrity import process_due_operational_integrity
+        actions += process_due_operational_integrity(
+            run_restore=restore_pending, run_upgrade=upgrade_pending)
     except Exception:
         db.session.rollback()
         raise

@@ -11,9 +11,9 @@ Structured application events
 ```
 
 The database remains the **authoritative** store. JSON output is an
-opt-in copy; a sink failure is counted and stdlib-logged, never raised
-into `emit()` and never allowed to weaken audit persistence or test
-dispatch.
+opt-in copy; a sink failure is counted, persisted in the store-and-forward
+retry buffer and stdlib-logged, never raised into `emit()` and never allowed
+to weaken audit persistence or test dispatch.
 
 ## 1. Event schema — `to.log.event/1.0`
 
@@ -22,15 +22,16 @@ One line = one event = one JSON object (`logschema.py`).
 | Field | Meaning |
 |---|---|
 | `schema_version` | `to.log.event/1.0`. Additive fields may appear in patch releases — ignore unknown keys. Removing/retyping a field bumps the version. |
-| `event_id` | Unique per event (uuid4 hex; `audit-<id>`/`op-<id>` for DB rows). Preserved end-to-end — **deduplicate on this**. |
+| `event_id` | Unique per event. Chained database rows use `audit-<sequence>`/`op-<sequence>`; pre-chain rows use `audit-legacy-<id>`/`op-legacy-<id>`. Preserved end-to-end — **deduplicate on this**. |
 | `timestamp_utc` | Event time, ISO-8601, explicit `Z`. |
+| `sequence_no` | Stable database sequence number for post-upgrade rows, when one exists. Receivers can use per-type ordering gaps as loss/replay detection hints; legacy pre-chain rows deliberately have no sequence number. |
 | `timestamp_local`, `timezone` | Additive export convenience fields: compact local time with numeric offset plus the requester's selected zone name. Canonical filtering/parsing remains `timestamp_utc`. |
 | `log_type` | `audit` \| `operational` — always distinguishable. |
 | `severity` | `debug` `info` `warning` `error` `critical` (audit = `info`). |
-| `category` | Category within the type's vocabulary (operational: system/dispatch/execution/report/worker/auth/config/storage; audit: `audit`). |
-| `event_name` | Dotted action name (audit rows) or `""`. |
+| `category` | Category within the type's vocabulary (operational: system/dispatch/execution/report/worker/auth/config/storage/audit-system; audit: `audit`). |
+| `event_name` | Fixed catalogue event code (audit rows and enriched operational rows) or `""` for unmodelled compatibility events. |
 | `message` | Human summary — redacted before persistence. |
-| `outcome` | `success`/`failure`/`denied`/`""` — blank when not modelled. |
+| `outcome` | `success`/`failed`/`denied`/`""` — blank when not modelled. |
 | `component` | Emitting component (portal, scheduler, dispatch, …). |
 | `host`, `instance`, `revision` | Hostname, instance-dir name, deployed git head / build stamp. |
 | `actor_id`, `actor_name` | Accountable actor when the source row has one. |
@@ -41,6 +42,15 @@ One line = one event = one JSON object (`logschema.py`).
 The shape is straightforward to map to OpenTelemetry (timestamp,
 severity, attributes, trace/span). It is **not** OTLP — do not feed it
 to an OTLP parser.
+
+Operational hash chains begin with the fixed catalogue event
+`operational.chain_started`. That event is chain evidence, not an error or
+operator action: it precedes the first chained row in the authentication,
+configuration, storage and audit-system categories, and the first
+critical-severity chained row in any other operational category. Its raw
+details JSON records the chain scope, bootstrap reason, legacy-row count and
+legacy-range hash. Forward it like any other event and deduplicate it by
+`event_id`; legacy rows before the chain remain explicitly marked pre-chain.
 
 ## 2. Optional JSON output
 
@@ -63,22 +73,24 @@ Disabled until configured. Enable via Admin-managed settings or env:
 - **Per-file bound**: a file rotates once it reaches `max_bytes`; a
   single event larger than the cap is still written whole, so a file
   may exceed `max_bytes` by at most one record.
-- **Health**: `log_output.status()` reports `written`, `dropped`,
-  `rotated`, `last_error`, `last_write_at` — **per-process counters**
-  (not aggregated). The Operational Logs page footer shows the serving
-  process's counters when a sink is enabled; each process's own values
-  also appear in its stderr on failure — never through `emit()`, which
-  is what prevents recursive logging-failure loops.
-- **Delivery guarantees — precisely**: best-effort, at-least-once
-  *while the file exists*. Lost events: (a) a sink write failure —
-  detectable via the `dropped` counter; (b) a file rotated/deleted
-  before the collector read it — **not detectable downstream**; bound
-  retention generously or accept the gap (the database is
-  authoritative — CSV export can always recover history). Duplicate
-  events: possible when the collector loses its checkpoint and
-  re-tails a file — **the filelog receiver does not deduplicate**;
-  consumers must deduplicate on `event_id` (preserved as a log
-  attribute). Our example config does not add a dedup stage.
+- **Store-and-forward/health**: an ordinary sink failure stores the complete
+  NDJSON payload in the database-backed retry buffer with exponential backoff;
+  the worker retries it and removes it only after delivery. Retried delivery is
+  at-least-once because a sink may have partially written before failing —
+  consumers deduplicate on `event_id`. `log_output.status()` reports the current
+  buffered count, process `written`/`forwarded`/`dropped`/`rotated` counters,
+  the durable last-success time/sink and the persistent last error. The health
+  page shows buffer count, last success and delivery errors. Only failure of the
+  durable buffer itself is counted as `dropped`; ordinary sink outages are not
+  silent evidence loss. Delivery failures go to the stdlib logger — never
+  through `emit()`, which is what prevents recursive logging-failure loops.
+- **Delivery guarantees — precisely**: best-effort, at-least-once. Sink write
+  failures are buffered and retried; duplicates are possible after partial sink
+  writes or collector checkpoint loss, so downstream consumers must deduplicate
+  on `event_id`. A file rotated/deleted before the collector read it is still
+  not detectable downstream by itself; bound rotation generously and use
+  `sequence_no` ordering plus the authoritative database/archive recovery path.
+  Our example config does not add a dedup stage.
 - **Raw framework stdout/stderr is not forwarded** here. Execution
   output stays in the run's evidence download; enabling `logs_stdout_*`
   forwards only the structured schema events. Forwarding raw test
@@ -167,9 +179,19 @@ representation.
   caught. Do not log credential values at all where avoidable —
   redaction is a safety net, not a substitute.
 - Personal data: audit rows carry `actor_name`; operational rows carry
-  project/execution identifiers. Retention is `logs_retention_days`
-  (30 d) + `logs_max_rows` (20 000) for operational logs; audit rows
-  are retained with the database. Exported CSVs expire per
+  project/execution identifiers and, when known, the actor user id.
+  Operational-log retention is configured per category. New installations
+  default to 365 days; authentication, configuration, storage and audit-system
+  categories cannot be lowered below 365 days and cannot be shorter than
+  configured finite audit-trail retention. The audit trail itself defaults to
+  no automatic removal but can be given a finite retention by an administrator.
+  Removal is archive-first for operational rows and audit rows alike: rows are
+  written to the configured open JSON-lines archive with a manifest and SHA-256
+  checksums, verified by reading the archive back, and only then deleted through
+  the database-mediated archive-permit path; an administrator legal hold blocks
+  all removal. The former `logs_max_rows` count-based hard cap is intentionally
+  retired rather than carried forward: count-based deletion could not satisfy
+  archive-first, per-category evidence retention. Exported CSVs expire per
   `logs_export_ttl_minutes`; forwarded copies follow the customer's
   log-server retention, administered separately.
 - Global Audit Trail / Operational Logs views and exports are

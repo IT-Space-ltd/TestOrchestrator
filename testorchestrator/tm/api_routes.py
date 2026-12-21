@@ -148,6 +148,13 @@ EXECUTION_NOT_FOUND_MESSAGE = "execution not found"
 ERROR_RESPONSE_REF = "#/components/responses/Error"
 PLAN_READ_ONLY_MESSAGE = "completed and archived plans are read-only"
 JSON_MEDIA_TYPE = "application/json"
+OPERATIONAL_LOG_BASE_PATH = "/operational-log"
+OPERATIONAL_LOG_EVENTS_PATH = OPERATIONAL_LOG_BASE_PATH + "/events"
+OPERATIONAL_LOG_RETENTION_PATH = OPERATIONAL_LOG_BASE_PATH + "/retention"
+OPERATIONAL_LOG_RETENTION_REVIEW_PATH = OPERATIONAL_LOG_RETENTION_PATH + "/review"
+OPERATIONAL_LOG_RETENTION_RUN_PATH = OPERATIONAL_LOG_RETENTION_PATH + "/run"
+OPERATIONAL_LOG_LEGAL_HOLD_PATH = OPERATIONAL_LOG_BASE_PATH + "/legal-hold"
+OPERATIONAL_LOG_ARCHIVES_PATH = OPERATIONAL_LOG_BASE_PATH + "/archives"
 EXECUTION_SCHEMA_REF = "#/components/schemas/Execution"
 AUDIT_REASON_POLICIES_PATH = "/audit/reason-policies"
 AUDIT_EVENT_SCHEMA_REF = "#/components/schemas/AuditEvent"
@@ -155,6 +162,12 @@ AUDIT_SEAL_SCHEMA_REF = "#/components/schemas/AuditSeal"
 AUDIT_INTEGRITY_RUN_SCHEMA_REF = "#/components/schemas/AuditIntegrityRun"
 AUDIT_INTEGRITY_STATUS_SCHEMA_REF = "#/components/schemas/AuditIntegrityStatus"
 TIME_DRIFT_CHECK_SCHEMA_REF = "#/components/schemas/TimeDriftCheck"
+OPERATIONAL_EVENT_SCHEMA_REF = "#/components/schemas/OperationalLogEvent"
+OPERATIONAL_ARCHIVE_SCHEMA_REF = "#/components/schemas/OperationalLogArchive"
+OPERATIONAL_RETENTION_SCHEMA_REF = "#/components/schemas/OperationalLogRetentionStatus"
+OPERATIONAL_INTEGRITY_SCHEMA_REF = "#/components/schemas/OperationalLogIntegrity"
+OPERATIONAL_SEAL_SCHEMA_REF = "#/components/schemas/OperationalLogSeal"
+OPERATIONAL_INTEGRITY_RUN_SCHEMA_REF = "#/components/schemas/OperationalLogIntegrityRun"
 TEMPLATES_PATH = "/templates"
 SCRIPT_LINKS_OPENAPI_PATH = "/cases/{case_id}/versions/{version_number}/script-links"
 ADMIN_PERMISSION_REQUIRED_MESSAGE = "administrator permission required"
@@ -1065,6 +1078,338 @@ def api_audit_integrity_config_save():
     db.session.commit()
     from ..audit_integrity import integrity_status
     return jsonify(integrity_status())
+
+
+# ---------- operational log (Delta-3 GX-LOG) ----------
+
+
+def _operational_log_read(filters_description=""):
+    detail = "operational log read through REST"
+    if filters_description:
+        detail += f"; filters: {filters_description}"[:180]
+    record_audit(current_api_user().username, "page.logs", detail,
+                 actor_user=current_api_user(), object_type="operational_log")
+
+
+def _filtered_operational_log_query():
+    from .. import logs
+    filters = {
+        "severity": request.args.get("severity") or None,
+        "component": request.args.get("component") or None,
+        "category": request.args.get("category") or None,
+        "project_id": request.args.get("project_id") or None,
+        "execution_id": request.args.get("execution_id") or None,
+        "worker_id": request.args.get("worker_id") or None,
+        "correlation_id": (request.args.get("correlation_id") or
+                           request.args.get("request_id") or None),
+        "event_code": request.args.get("event_code") or None,
+        "outcome": request.args.get("outcome") or None,
+        "q": request.args.get("q") or None,
+    }
+    start = _audit_date_bound((request.args.get("from") or "").strip())
+    end = _audit_date_bound((request.args.get("to") or "").strip(), end=True)
+    if start is not None:
+        filters["since"] = start
+    if end is not None:
+        filters["until"] = end
+    return logs.query(filters)
+
+
+def _operational_archive_json(row):
+    return {
+        "id": row.id,
+        "created_at": iso(row.created_at),
+        "category": row.category,
+        "format_version": row.format_version,
+        "first_sequence": row.first_sequence,
+        "last_sequence": row.last_sequence,
+        "first_row_id": row.first_row_id,
+        "last_row_id": row.last_row_id,
+        "row_ids_csv": row.row_ids_csv,
+        "row_count": row.row_count,
+        "first_occurred_at": iso(row.first_occurred_at),
+        "last_occurred_at": iso(row.last_occurred_at),
+        "first_chain_hash": row.first_chain_hash,
+        "last_chain_hash": row.last_chain_hash,
+        "data_path": row.data_path,
+        "manifest_path": row.manifest_path,
+        "data_sha256": row.data_sha256,
+        "manifest_sha256": row.manifest_sha256,
+        "status": row.status,
+        "verification_error": row.verification_error,
+    }
+
+
+def _operational_retention_json():
+    from ..op_log_retention import retention_status
+    state = retention_status()
+    policies = {}
+    for category, row in state["policies"].items():
+        policies[category] = {
+            "retention_days": row["retention_days"],
+            "floor_days": row["floor_days"],
+            "effective_retention_days": row["effective_retention_days"],
+            "reviewed": row["reviewed"],
+            "updated_at": iso(row["updated_at"]),
+            "updated_by_key": row["updated_by_key"],
+        }
+    payload = {
+        "policies": policies,
+        "review_pending": state["review_pending"],
+        "legal_hold_enabled": state["legal_hold_enabled"],
+        "archive_root": state["archive_root"],
+        "archive_path_configured": state["archive_path_configured"],
+        "archive_count": state["archive_count"],
+        "failure_count": state["failure_count"],
+        "latest_archive": (_operational_archive_json(state["latest_archive"])
+                           if state["latest_archive"] is not None else None),
+        "latest_failure": (_operational_archive_json(state["latest_failure"])
+                           if state["latest_failure"] is not None else None),
+    }
+    hold = state["legal_hold"]
+    payload["legal_hold"] = None if hold is None else {
+        "enabled": bool(hold.enabled), "updated_at": iso(hold.updated_at),
+        "updated_by_user_id": hold.updated_by_user_id,
+        "updated_by_key": hold.updated_by_key,
+        "reason": hold.reason,
+    }
+    return payload
+
+
+def _emit_operational_config_event(message: str, code: str,
+                                   severity: str = "info") -> None:
+    try:
+        from .. import logs
+        logs.emit("system", message, severity=severity, category="config",
+                  source="api", event_code=code)
+    except Exception:
+        pass
+
+
+@tm_api_bp.get(OPERATIONAL_LOG_EVENTS_PATH)
+@tm_api_required
+def api_operational_log_events():
+    """Read enriched operational-log events with administrator-only parity."""
+    _require_audit_admin()
+    from ..logs import serialize_row
+    query = _filtered_operational_log_query()
+    response = paginated(query, serialize_row)
+    filter_bits = ",".join(sorted(
+        key for key in ("q", "severity", "component", "category", "project_id",
+                        "execution_id", "worker_id", "correlation_id",
+                        "request_id", "event_code", "outcome", "from", "to")
+        if request.args.get(key)))
+    _operational_log_read(filter_bits)
+    return response
+
+
+@tm_api_bp.get("/operational-log/integrity")
+@tm_api_required
+def api_operational_log_integrity():
+    """Latest persisted operational-chain verification, seals and anchoring."""
+    _require_audit_admin()
+    from ..op_log_integrity import operational_integrity_status
+    _operational_log_read("integrity-status")
+    return jsonify(operational_integrity_status())
+
+
+@tm_api_bp.get("/operational-log/integrity/seals")
+@tm_api_required
+def api_operational_log_integrity_seals():
+    """List immutable operational category-chain seals."""
+    _require_audit_admin()
+    from ..logs import OperationalLogSeal
+    from ..op_log_integrity import seal_json
+    query = OperationalLogSeal.query.order_by(OperationalLogSeal.id.desc())
+    response = paginated(query, seal_json)
+    _operational_log_read("integrity-seals")
+    return response
+
+
+@tm_api_bp.post("/operational-log/integrity/seals")
+@tm_api_required
+def api_operational_log_integrity_seal_create():
+    """Write on-demand seals for every operational category chain."""
+    _require_audit_admin()
+    from ..op_log_integrity import create_operational_log_seals, seal_json
+    try:
+        rows = create_operational_log_seals(
+            seal_type="on_demand", actor_user=current_api_user(),
+            actor_key=current_api_user().username, source="api", commit=True)
+    except Exception as exc:
+        db.session.rollback()
+        raise APIError(500, "seal_failed",
+                       f"operational-log seal could not be written: {exc}") from exc
+    if not rows:
+        raise APIError(409, "no_chain_records",
+                       "no operational-log chain records exist to seal yet")
+    return jsonify({"items": [seal_json(row) for row in rows]}), 201
+
+
+@tm_api_bp.get("/operational-log/integrity/verifications")
+@tm_api_required
+def api_operational_log_integrity_verifications():
+    """List completed operational-chain verification reports."""
+    _require_audit_admin()
+    from ..logs import OperationalLogIntegrityRun
+    from ..op_log_integrity import verification_json
+    query = OperationalLogIntegrityRun.query.order_by(
+        OperationalLogIntegrityRun.finished_at.desc(),
+        OperationalLogIntegrityRun.id.desc())
+    response = paginated(query, verification_json)
+    _operational_log_read("integrity-verifications")
+    return response
+
+
+@tm_api_bp.post("/operational-log/integrity/verifications")
+@tm_api_required
+def api_operational_log_integrity_verify_start():
+    """Start a non-blocking on-demand operational-chain verification."""
+    _require_audit_admin()
+    from ..op_log_integrity import start_operational_integrity_verification
+    run_id, started = start_operational_integrity_verification(
+        current_app._get_current_object(), trigger_source="manual",
+        actor_user_id=current_api_user().id,
+        actor_key=current_api_user().username)
+    return jsonify({"id": run_id, "status": "running",
+                    "started": bool(started)}), 202
+
+
+@tm_api_bp.get("/operational-log/integrity/verifications/<run_id>")
+@tm_api_required
+def api_operational_log_integrity_verification_get(run_id):
+    """Read one running or completed operational-chain verification report."""
+    _require_audit_admin()
+    from ..logs import OperationalLogIntegrityRun
+    from ..op_log_integrity import running_verification, verification_json
+    row = db.session.get(OperationalLogIntegrityRun, run_id)
+    if row is not None:
+        _operational_log_read(f"integrity-verification:{run_id}")
+        return jsonify(verification_json(row))
+    state = running_verification(run_id)
+    if state is not None:
+        return jsonify({"id": run_id, **state})
+    raise APIError(404, "not_found",
+                   "operational-log integrity verification not found")
+
+
+@tm_api_bp.route(OPERATIONAL_LOG_RETENTION_PATH, methods=["GET", "POST", "PUT"])
+@tm_api_required
+def api_operational_log_retention():
+    """Read or save operational-log per-category retention configuration."""
+    _require_audit_admin()
+    if request.method == "GET":
+        return jsonify(_operational_retention_json())
+    from ..op_log_retention import (RetentionConfigError,
+                                    save_retention_configuration)
+    data = json_body()
+    raw_policies = data.get("policies", data.get("retention_days", {}))
+    if not isinstance(raw_policies, dict):
+        raise APIError(400, "validation", "policies must be an object")
+    values = {}
+    for category, value in raw_policies.items():
+        if isinstance(value, dict):
+            value = value.get("retention_days")
+        values[category] = value
+    try:
+        save_retention_configuration(
+            values, data.get("archive_path", ""),
+            actor_key=current_api_user().username,
+            actor_user=current_api_user(), reason=data.get("reason", ""),
+            source="api")
+        db.session.commit()
+    except (RetentionConfigError, ValueError) as exc:
+        db.session.rollback()
+        raise APIError(400, "validation", str(exc)) from exc
+    _emit_operational_config_event(
+        "Operational-log retention configuration saved through REST",
+        "operational.config_event")
+    return jsonify(_operational_retention_json())
+
+
+@tm_api_bp.post(OPERATIONAL_LOG_RETENTION_REVIEW_PATH)
+@tm_api_required
+def api_operational_log_retention_review():
+    """Confirm upgrade-carried operational-log retention configuration."""
+    _require_audit_admin()
+    from ..op_log_retention import (RetentionConfigError,
+                                    confirm_retention_review)
+    data = json_body()
+    try:
+        confirm_retention_review(
+            actor_key=current_api_user().username,
+            actor_user=current_api_user(), reason=data.get("reason", ""),
+            source="api")
+        db.session.commit()
+    except (RetentionConfigError, ValueError) as exc:
+        db.session.rollback()
+        raise APIError(400, "validation", str(exc)) from exc
+    _emit_operational_config_event(
+        "Operational-log retention configuration reviewed through REST",
+        "operational.config_event")
+    return jsonify(_operational_retention_json())
+
+
+@tm_api_bp.post(OPERATIONAL_LOG_RETENTION_RUN_PATH)
+@tm_api_required
+def api_operational_log_retention_run():
+    """Run one bounded archive-before-removal retention pass."""
+    _require_audit_admin()
+    from ..op_log_retention import run_retention_once
+    summary = run_retention_once(trigger="manual-api")
+    return jsonify(summary)
+
+
+@tm_api_bp.route(OPERATIONAL_LOG_LEGAL_HOLD_PATH, methods=["GET", "POST", "PUT"])
+@tm_api_required
+def api_operational_log_legal_hold():
+    """Read or change the operational-log legal-hold switch."""
+    _require_audit_admin()
+    if request.method == "GET":
+        return jsonify(_operational_retention_json()["legal_hold"] or
+                       {"enabled": False})
+    from ..op_log_retention import RetentionConfigError, set_legal_hold
+    data = json_body()
+    if "enabled" not in data or not isinstance(data.get("enabled"), bool):
+        raise APIError(400, "validation", "enabled must be a boolean")
+    try:
+        set_legal_hold(data["enabled"],
+                       actor_key=current_api_user().username,
+                       actor_user=current_api_user(),
+                       reason=data.get("reason", ""), source="api")
+        db.session.commit()
+    except (RetentionConfigError, ValueError) as exc:
+        db.session.rollback()
+        raise APIError(400, "validation", str(exc)) from exc
+    _emit_operational_config_event(
+        f"Operational-log legal hold {'enabled' if data['enabled'] else 'disabled'} through REST",
+        "operational.legal_hold_changed",
+        severity="warning" if data["enabled"] else "info")
+    return jsonify(_operational_retention_json()["legal_hold"])
+
+
+@tm_api_bp.get(OPERATIONAL_LOG_ARCHIVES_PATH)
+@tm_api_required
+def api_operational_log_archives():
+    """List verified and failed operational/audit archive batches."""
+    _require_audit_admin()
+    from ..logs import OperationalLogArchive
+    query = OperationalLogArchive.query.order_by(
+        OperationalLogArchive.created_at.desc(), OperationalLogArchive.id.desc())
+    response = paginated(query, _operational_archive_json)
+    _operational_log_read("archives")
+    return response
+
+
+@tm_api_bp.get("/operational-log/external-output")
+@tm_api_required
+def api_operational_log_external_output():
+    """Structured-output store-and-forward state and delivery counters."""
+    _require_audit_admin()
+    from .. import log_output
+    state = log_output.status()
+    state["last_success_at"] = iso(state.get("last_success_at"))
+    return jsonify(state)
 
 
 @tm_api_bp.get("/time/status")
@@ -5653,8 +5998,10 @@ def openapi_document():
                     "type": "object",
                     "properties": {
                         "code": {"type": "string"},
+                        "log_type": {"type": "string", "enum": ["audit", "operational"]},
                         "category": {"type": "string"},
                         "description": {"type": "string"},
+                        "severity_guidance": {"type": "string"},
                         "mandatory_reason": {"type": "boolean"},
                         "base_mandatory": {"type": "boolean"},
                         "custom_mandatory": {"type": "boolean"},
@@ -5748,6 +6095,144 @@ def openapi_document():
                         "time_source": {"type": "string", "maxLength": 255},
                         "drift_threshold_seconds": {"type": "number", "minimum": 0.1, "maximum": 86400, "default": 5.0},
                         "reason": {"type": "string", "minLength": 10, "maxLength": 500},
+                    },
+                },
+                "OperationalLogEvent": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "integer"},
+                        "sequence_no": {"type": "integer", "nullable": True},
+                        "occurred_at": {"type": "string", "format": "date-time"},
+                        "severity": {"type": "string", "enum": ["debug", "info", "warning", "error", "critical"]},
+                        "component": {"type": "string"},
+                        "category": {"type": "string"},
+                        "project_id": {"type": "string"},
+                        "execution_id": {"type": "string"},
+                        "worker_id": {"type": "string"},
+                        "correlation_id": {"type": "string"},
+                        "request_id": {"type": "string"},
+                        "source": {"type": "string"},
+                        "instance_id": {"type": "string"},
+                        "product_version": {"type": "string"},
+                        "event_code": {"type": "string"},
+                        "outcome": {"type": "string", "enum": ["success", "denied", "failed"]},
+                        "actor_user_id": {"type": "integer", "nullable": True},
+                        "message": {"type": "string", "maxLength": 4000},
+                        "message_truncated": {"type": "boolean"},
+                        "message_full_hash": {"type": "string"},
+                        "details": {"type": "string"},
+                        "previous_hash": {"type": "string"},
+                        "record_hash": {"type": "string"},
+                    },
+                },
+                "OperationalLogArchive": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"},
+                        "created_at": {"type": "string", "format": "date-time"},
+                        "category": {"type": "string"},
+                        "format_version": {"type": "string"},
+                        "first_sequence": {"type": "integer", "nullable": True},
+                        "last_sequence": {"type": "integer", "nullable": True},
+                        "first_row_id": {"type": "integer", "nullable": True},
+                        "last_row_id": {"type": "integer", "nullable": True},
+                        "row_ids_csv": {"type": "string"},
+                        "row_count": {"type": "integer"},
+                        "first_chain_hash": {"type": "string"},
+                        "last_chain_hash": {"type": "string"},
+                        "data_path": {"type": "string"},
+                        "manifest_path": {"type": "string"},
+                        "data_sha256": {"type": "string"},
+                        "manifest_sha256": {"type": "string"},
+                        "status": {"type": "string", "enum": ["verified", "failed"]},
+                        "verification_error": {"type": "string"},
+                    },
+                },
+                "OperationalLogRetentionStatus": {
+                    "type": "object",
+                    "properties": {
+                        "policies": {"type": "object"},
+                        "review_pending": {"type": "boolean"},
+                        "legal_hold_enabled": {"type": "boolean"},
+                        "legal_hold": {"type": "object", "nullable": True},
+                        "archive_root": {"type": "string"},
+                        "archive_path_configured": {"type": "boolean"},
+                        "archive_count": {"type": "integer"},
+                        "failure_count": {"type": "integer"},
+                        "latest_archive": {"$ref": OPERATIONAL_ARCHIVE_SCHEMA_REF},
+                        "latest_failure": {"$ref": OPERATIONAL_ARCHIVE_SCHEMA_REF},
+                    },
+                },
+                "OperationalLogRetentionConfig": {
+                    "type": "object",
+                    "required": ["reason"],
+                    "properties": {
+                        "policies": {"type": "object"},
+                        "archive_path": {"type": "string", "maxLength": 900},
+                        "reason": {"type": "string", "minLength": 10, "maxLength": 500},
+                    },
+                },
+                "OperationalLogLegalHoldConfig": {
+                    "type": "object",
+                    "required": ["enabled", "reason"],
+                    "properties": {
+                        "enabled": {"type": "boolean"},
+                        "reason": {"type": "string", "minLength": 10, "maxLength": 500},
+                    },
+                },
+                "OperationalLogSeal": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "integer"},
+                        "category": {"type": "string"},
+                        "seal_type": {"type": "string", "enum": ["daily", "on_demand"]},
+                        "first_sequence": {"type": "integer"},
+                        "last_sequence": {"type": "integer"},
+                        "last_hash": {"type": "string"},
+                        "record_count": {"type": "integer"},
+                        "sealed_at": {"type": "string", "format": "date-time"},
+                        "external_status": {"type": "string", "enum": ["written", "not_configured", "failed"]},
+                        "external_reference": {"type": "string"},
+                        "external_error": {"type": "string"},
+                        "seal_hash": {"type": "string"},
+                        "created_by_user_id": {"type": "integer", "nullable": True},
+                        "created_by_key": {"type": "string"},
+                    },
+                },
+                "OperationalLogIntegrityRun": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"},
+                        "trigger_source": {"type": "string", "enum": ["manual", "scheduled", "restore", "upgrade"]},
+                        "started_at": {"type": "string", "format": "date-time"},
+                        "finished_at": {"type": "string", "format": "date-time"},
+                        "status": {"type": "string", "enum": ["verified", "failed", "error", "running"]},
+                        "first_failing_sequence": {"type": "integer", "nullable": True},
+                        "failure_nature": {"type": "string"},
+                        "failure_message": {"type": "string"},
+                        "checked_count": {"type": "integer"},
+                        "last_sequence": {"type": "integer", "nullable": True},
+                        "last_hash": {"type": "string"},
+                        "seal_count": {"type": "integer"},
+                        "external_status": {"type": "string"},
+                        "created_by_user_id": {"type": "integer", "nullable": True},
+                        "created_by_key": {"type": "string"},
+                    },
+                },
+                "OperationalLogIntegrity": {
+                    "type": "object",
+                    "properties": {
+                        "status": {"type": "string", "enum": ["verified", "failed", "error", "unverified"]},
+                        "first_failing_sequence": {"type": "integer", "nullable": True},
+                        "failure_nature": {"type": "string"},
+                        "failure_message": {"type": "string"},
+                        "checked_count": {"type": "integer"},
+                        "last_sequence": {"type": "integer", "nullable": True},
+                        "last_hash": {"type": "string"},
+                        "seal_count": {"type": "integer"},
+                        "latest_verification": {"$ref": OPERATIONAL_INTEGRITY_RUN_SCHEMA_REF},
+                        "latest_seals": {"type": "array", "items": {"$ref": OPERATIONAL_SEAL_SCHEMA_REF}},
+                        "external_anchoring": {"type": "object"},
                     },
                 },
                 "CaseRelationInput": {
@@ -5924,6 +6409,17 @@ def _openapi_write_schemas():
             {"$ref": "#/components/schemas/CaseRelationInput"},
         ("POST", "/audit/integrity/config"):
             {"$ref": "#/components/schemas/AuditIntegrityConfig"},
+        ("POST", OPERATIONAL_LOG_RETENTION_PATH):
+            {"$ref": "#/components/schemas/OperationalLogRetentionConfig"},
+        ("PUT", OPERATIONAL_LOG_RETENTION_PATH):
+            {"$ref": "#/components/schemas/OperationalLogRetentionConfig"},
+        ("POST", OPERATIONAL_LOG_RETENTION_REVIEW_PATH):
+            {"type": "object", "required": ["reason"], "properties": {
+                "reason": {"type": "string", "minLength": 10, "maxLength": 500}}},
+        ("POST", OPERATIONAL_LOG_LEGAL_HOLD_PATH):
+            {"$ref": "#/components/schemas/OperationalLogLegalHoldConfig"},
+        ("PUT", OPERATIONAL_LOG_LEGAL_HOLD_PATH):
+            {"$ref": "#/components/schemas/OperationalLogLegalHoldConfig"},
         ("POST", "/time/config"):
             {"$ref": "#/components/schemas/TimeDriftConfig"},
         ("POST", "/plans/{plan_id}/adopt-versions"): {
@@ -6221,7 +6717,7 @@ def _audit_event_detail_openapi_response():
 
 
 def _audit_catalogue_openapi_schema():
-    return _audit_openapi_response("Fixed audit-event catalogue", {
+    return _audit_openapi_response("Fixed audit and operational event catalogue", {
         "type": "object",
         "properties": {
             "items": {"type": "array", "items": {
@@ -6317,6 +6813,147 @@ def _audit_pseudonymise_openapi_response():
             }})
 
 
+def _operational_events_openapi_response():
+    return _audit_openapi_page_response(
+        "Paginated enriched operational-log events",
+        {"$ref": OPERATIONAL_EVENT_SCHEMA_REF})
+
+
+def _operational_retention_openapi_response():
+    return _audit_openapi_response(
+        "Operational-log retention, legal-hold and archive status",
+        {"$ref": OPERATIONAL_RETENTION_SCHEMA_REF})
+
+
+def _operational_integrity_openapi_response():
+    return _audit_openapi_response(
+        "Operational-log integrity status, latest seals and anchoring",
+        {"$ref": OPERATIONAL_INTEGRITY_SCHEMA_REF})
+
+
+def _operational_seals_page_openapi_response():
+    return _audit_openapi_page_response(
+        "Paginated immutable operational-log seals",
+        {"$ref": OPERATIONAL_SEAL_SCHEMA_REF})
+
+
+def _operational_seals_created_openapi_response():
+    return _audit_openapi_response(
+        "On-demand operational-log category seals written", {
+            "type": "object",
+            "properties": {
+                "items": {"type": "array",
+                          "items": {"$ref": OPERATIONAL_SEAL_SCHEMA_REF}},
+            }})
+
+
+def _operational_verifications_page_openapi_response():
+    return _audit_openapi_page_response(
+        "Paginated completed operational-log verification reports",
+        {"$ref": OPERATIONAL_INTEGRITY_RUN_SCHEMA_REF})
+
+
+def _operational_verification_started_openapi_response():
+    return _audit_openapi_response(
+        "Background operational-log verification started or already running", {
+            "type": "object",
+            "properties": {
+                "id": {"type": "string"},
+                "status": {"type": "string", "enum": ["running"]},
+                "started": {"type": "boolean"},
+            }})
+
+
+def _operational_verification_detail_openapi_response():
+    return _audit_openapi_response(
+        "Running or completed operational-log verification report",
+        {"$ref": OPERATIONAL_INTEGRITY_RUN_SCHEMA_REF})
+
+
+def _operational_archives_openapi_response():
+    return _audit_openapi_page_response(
+        "Paginated operational-log archive batches",
+        {"$ref": OPERATIONAL_ARCHIVE_SCHEMA_REF})
+
+
+def _operational_output_openapi_response():
+    return _audit_openapi_response(
+        "Structured-output store-and-forward delivery status", {
+            "type": "object",
+            "properties": {
+                "buffered": {"type": "integer"},
+                "forwarded": {"type": "integer"},
+                "written": {"type": "integer"},
+                "dropped": {"type": "integer"},
+                "last_success_at": {"type": "string", "format": "date-time", "nullable": True},
+                "last_error": {"type": "string"},
+                "persistent_last_error": {"type": "string"},
+            }})
+
+
+def _operational_legal_hold_openapi_response():
+    return _audit_openapi_response("Operational-log legal-hold state", {
+        "type": "object",
+        "properties": {
+            "enabled": {"type": "boolean"},
+            "updated_at": {"type": "string", "format": "date-time"},
+            "updated_by_key": {"type": "string"},
+            "reason": {"type": "string"},
+        }})
+
+
+def _operational_retention_run_openapi_response():
+    return _audit_openapi_response("Bounded retention-pass summary", {
+        "type": "object",
+        "properties": {
+            "trigger": {"type": "string"},
+            "legal_hold": {"type": "boolean"},
+            "archived_rows": {"type": "integer"},
+            "removed_rows": {"type": "integer"},
+            "batches": {"type": "integer"},
+            "errors": {"type": "array", "items": {"type": "string"}},
+        }})
+
+
+def _operational_openapi_response_builders():
+    return {
+        ("GET", OPERATIONAL_LOG_EVENTS_PATH):
+            ("200", _operational_events_openapi_response),
+        ("GET", "/operational-log/integrity"):
+            ("200", _operational_integrity_openapi_response),
+        ("GET", "/operational-log/integrity/seals"):
+            ("200", _operational_seals_page_openapi_response),
+        ("POST", "/operational-log/integrity/seals"):
+            ("201", _operational_seals_created_openapi_response),
+        ("GET", "/operational-log/integrity/verifications"):
+            ("200", _operational_verifications_page_openapi_response),
+        ("POST", "/operational-log/integrity/verifications"):
+            ("202", _operational_verification_started_openapi_response),
+        ("GET", "/operational-log/integrity/verifications/{run_id}"):
+            ("200", _operational_verification_detail_openapi_response),
+        ("GET", OPERATIONAL_LOG_RETENTION_PATH):
+            ("200", _operational_retention_openapi_response),
+        ("POST", OPERATIONAL_LOG_RETENTION_PATH):
+            ("200", _operational_retention_openapi_response),
+        ("PUT", OPERATIONAL_LOG_RETENTION_PATH):
+            ("200", _operational_retention_openapi_response),
+        ("POST", OPERATIONAL_LOG_RETENTION_REVIEW_PATH):
+            ("200", _operational_retention_openapi_response),
+        ("POST", OPERATIONAL_LOG_RETENTION_RUN_PATH):
+            ("200", _operational_retention_run_openapi_response),
+        ("GET", OPERATIONAL_LOG_LEGAL_HOLD_PATH):
+            ("200", _operational_legal_hold_openapi_response),
+        ("POST", OPERATIONAL_LOG_LEGAL_HOLD_PATH):
+            ("200", _operational_legal_hold_openapi_response),
+        ("PUT", OPERATIONAL_LOG_LEGAL_HOLD_PATH):
+            ("200", _operational_legal_hold_openapi_response),
+        ("GET", OPERATIONAL_LOG_ARCHIVES_PATH):
+            ("200", _operational_archives_openapi_response),
+        ("GET", "/operational-log/external-output"):
+            ("200", _operational_output_openapi_response),
+    }
+
+
 def _audit_openapi_response_builders():
     return {
         ("GET", "/audit/events"):
@@ -6358,6 +6995,8 @@ def _audit_openapi_response_builders():
 
 def _apply_audit_openapi_success_schemas(operation, method, path):
     selected = _audit_openapi_response_builders().get((method, path))
+    if selected is None:
+        selected = _operational_openapi_response_builders().get((method, path))
     if selected is None:
         return
     status, build_response = selected
@@ -6507,8 +7146,26 @@ def _apply_audit_events_openapi_parameters(operation, method, path):
     _extend_query_parameters(operation, _pagination_parameters())
 
 
+def _apply_operational_log_openapi_parameters(operation, method, path):
+    if method != "GET" or path != OPERATIONAL_LOG_EVENTS_PATH:
+        return
+    query_schema = {"type": "string"}
+    _extend_query_parameters(operation, [
+        {"name": key, "in": "query", "required": False, "schema": dict(query_schema)}
+        for key in ("q", "severity", "component", "category", "project_id",
+                    "execution_id", "worker_id", "correlation_id", "request_id",
+                    "event_code", "outcome")
+    ] + [
+        {"name": "from", "in": "query", "required": False,
+         "schema": {"type": "string", "format": "date"}},
+        {"name": "to", "in": "query", "required": False,
+         "schema": {"type": "string", "format": "date"}},
+    ])
+
+
 def _apply_generic_pagination_openapi_parameter(operation, method, path):
-    paginated = _openapi_paginated_path(path) or path == TEMPLATES_PATH
+    paginated = (_openapi_paginated_path(path) or path == TEMPLATES_PATH or
+                 path in {OPERATIONAL_LOG_EVENTS_PATH, OPERATIONAL_LOG_ARCHIVES_PATH})
     non_paginated = {
         "/cases/{case_id}/relations",
         "/projects/{project_id}/baseline-comparisons",
@@ -6533,6 +7190,7 @@ def _apply_openapi_parameter_shape(operation, method, path, path_params):
     _apply_template_openapi_parameters(operation, method, path)
     _apply_watch_openapi_parameters(operation, method, path)
     _apply_audit_events_openapi_parameters(operation, method, path)
+    _apply_operational_log_openapi_parameters(operation, method, path)
     _apply_generic_pagination_openapi_parameter(operation, method, path)
 
 

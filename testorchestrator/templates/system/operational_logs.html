@@ -10,7 +10,8 @@
   <h1>Operational Logs</h1>
   <p class="muted"><small>Component events — separate from the
   <a href="{{ url_for('main.audit') }}">Audit trail</a>.
-  Remote worker logs are not collected and appear unavailable.</small></p>
+  Remote worker logs are not collected and appear unavailable.
+  <a href="{{ url_for('system.operational_log_retention') }}">Retention, archive and legal hold</a>.</small></p>
 
   <form method="get" class="filter-bar log-filter-bar" id="log-filters">
     <div class="filter-group">
@@ -97,6 +98,8 @@
           {% else %}{{ r.message }}{% endif %}
         </td>
         <td class="log-ctx"><small class="muted">
+          {% if r.sequence_no is not none %}#{{ r.sequence_no }}{% else %}<span class="badge warn">legacy, pre-chain</span>{% endif %}
+          {{ r.event_code or "" }}
           {{ r.project_id or "" }} {{ r.execution_id or "" }}
           {{ r.worker_id or "" }} {{ r.correlation_id or "" }}
         </small></td>
@@ -129,8 +132,9 @@
       <code>{{ sink_status.last_error }}</code>{% endif %}
     {% if sink_status.last_write_at %}· last write
       {{ sink_status.last_write_at|localtime }}{% endif %}
-    — counters are per-process; file delivery is best-effort, the
-    database is authoritative.</small></p>
+    {% if sink_status.buffered is defined %}· {{ sink_status.buffered }} buffered for retry{% endif %}
+    — counters are per-process except the durable store-and-forward count;
+    the database is authoritative.</small></p>
 </div>
 {% endif %}
 

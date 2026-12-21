@@ -135,8 +135,9 @@
   capturing the last chained sequence, hash, timestamp and record count are
   written daily and on demand into the database and, when an administrator
   configures one, an external file anchor; the health page honestly reports
-  when external anchoring is not configured. Database triggers reject any
-  update or deletion of audit rows on both SQLite and PostgreSQL. A
+  when external anchoring is not configured. Database triggers reject updates
+  and direct deletion of audit rows on both SQLite and PostgreSQL; the sole
+  removal route is the verified archive retention procedure. A
   verification engine recomputes the chain and checks seals on a daily
   schedule, on demand, and automatically after every restore or upgrade —
   always in the background without blocking the interface — and reports
@@ -163,6 +164,48 @@
   critical operational-log entry when drift first crosses the threshold.
   Equivalent status, history, configuration and check-now endpoints are
   exposed through the REST API and OpenAPI document.
+- **Enriched tamper-evident operational evidence log.** Operational entries now
+  carry stable sequence-backed event ids, product instance and version identity,
+  fixed event codes, outcome, actor user id when known,
+  project/execution/worker/correlation/request correlation and catalogue-driven
+  severity guidance. Messages are bounded at 4,000 characters with an explicit
+  truncation marker and full-text hash, while the log remains read-only through
+  browser and API surfaces. Authentication, configuration, storage,
+  audit-system and critical operational entries form per-category SHA-256 hash
+  chains. Every chain begins with a documented starting record: fresh and
+  upgraded installations bootstrap the security categories even when no
+  historical rows exist, critical-entry chains in ordinary categories are
+  bootstrapped before their first chained event, and pre-upgrade rows remain
+  visibly marked legacy with their historical range sealed by the starting
+  record. Daily and on-demand seals capture
+  each category chain's last sequence, hash, timestamp and record count as
+  immutable database evidence and, when configured, in the shared external
+  seal anchor. Background verification recomputes live chains together with
+  verified archive evidence, validates seals and external anchors, runs on a
+  schedule, on demand and after restore or upgrade, and reports either a
+  verified chain or the exact first failing sequence and failure nature.
+  Operational log search and filtering, catalogue, seal and verification
+  state are available in the administrator UI and with equivalent permissions
+  through the REST API and OpenAPI document.
+- **Operational and audit retention, archives, legal hold and delivery buffering.**
+  Retention is configured per category with 365-day operational defaults for
+  new installations and an audit trail that defaults to indefinite retention but
+  can be given a finite period. Authentication, configuration, storage and
+  audit-system operational categories keep a floor of at least 365 days and are
+  never shorter than configured finite audit-trail retention. Administrator
+  review and audited policy changes govern archive-first removal: expiring
+  operational or audit rows are written to an open JSON-lines archive with a
+  manifest, exact row inventory and SHA-256 checksums, read back and verified
+  before database removal, while archive failures keep the original rows.
+  Audit archives remain self-contained with actor identity snapshots and
+  oversize change values, and audit-chain verification reconstructs verified
+  archives together with live rows. An administrator legal hold blocks all
+  operational-log and audit-trail removal until released. The former row-count
+  log cap is retired because count-based deletion could not satisfy
+  archive-first per-category evidence retention. Optional JSON/stdout forwarding
+  now uses a database-backed store-and-forward buffer with exponential retry,
+  health-page visibility of buffered deliveries, last success and errors, and
+  at-least-once delivery semantics documented for collectors.
 - **Version-scoped keyword data hardening.** Obsolete case-level keyword
   assignments left by pre-versioned data or external seed scripts are copied
   onto each case's current version during upgrade, after which their invisible

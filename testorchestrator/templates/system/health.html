@@ -90,6 +90,67 @@
   <p class="muted"><a href="{{ url_for('system.audit_settings') }}">Audit settings</a></p>
   {% endif %}
 </section>
+<section class="card" aria-label="Operational log health">
+  <h2>Operational log</h2>
+  {% if operational_log_error %}
+  <p class="error">Operational-log health unavailable: {{ operational_log_error }}</p>
+  {% elif operational_log_health %}
+  {% set output = operational_log_health.output %}
+  {% set op_integrity = operational_log_health.integrity %}
+  <table class="audit-table health-table">
+    <tbody>
+      <tr><th scope="row">Retention review</th><td>
+        {% if operational_log_health.review_pending %}
+          <span class="badge warn">administrator review required</span>
+        {% else %}<span class="badge ok">reviewed</span>{% endif %}
+      </td></tr>
+      <tr><th scope="row">Legal hold</th><td>
+        {% if operational_log_health.legal_hold_enabled %}
+          <span class="badge danger">enabled — all removal blocked</span>
+        {% else %}<span class="badge ok">disabled</span>{% endif %}
+      </td></tr>
+      <tr><th scope="row">Archive before removal</th><td>
+        {{ operational_log_health.archive_count }} verified batch(es),
+        {{ operational_log_health.failure_count }} failed attempt(s)
+        {% if operational_log_health.latest_failure %}
+          <br><small class="error">latest failure: {{ operational_log_health.latest_failure.verification_error }}</small>
+        {% endif %}
+      </td></tr>
+      <tr><th scope="row">Chain verification</th><td>
+        {% if op_integrity and op_integrity.latest_verification %}
+          <span class="badge {{ 'ok' if op_integrity.latest_verification.status == 'verified' else 'danger' }}">{{ op_integrity.latest_verification.status }}</span>
+          {{ op_integrity.latest_verification.finished_at|localtime }}
+          · {{ op_integrity.latest_verification.checked_count }} chained record(s)
+          {% if op_integrity.latest_verification.status != 'verified' %}
+            <br><small class="error">first failing sequence {{ op_integrity.latest_verification.first_failing_sequence }}:
+            {{ op_integrity.latest_verification.failure_nature }}</small>
+          {% endif %}
+        {% else %}<span class="badge warn">unverified</span>{% endif %}
+      </td></tr>
+      <tr><th scope="row">Chain seal anchoring</th><td>
+        {% if op_integrity %}
+          {% if not op_integrity.external_anchoring.configured %}
+            <span class="badge warn">external anchoring not configured</span>
+          {% elif op_integrity.external_anchoring.status == 'failed' %}
+            <span class="badge danger">external anchoring failed</span>
+          {% else %}<span class="badge ok">configured</span>{% endif %}
+          · {{ op_integrity.seal_count }} operational seal(s)
+        {% else %}<span class="muted">unavailable</span>{% endif %}
+      </td></tr>
+      <tr><th scope="row">External output buffer</th><td>
+        <span class="badge {{ 'ok' if output.buffered == 0 else 'warn' }}">{{ output.buffered }} undelivered</span>
+        {% if output.last_success_at %}
+          · last successful delivery {{ output.last_success_at|localtime }}
+        {% else %} · <span class="muted">no successful delivery recorded</span>{% endif %}
+        {% if output.persistent_last_error or output.last_error %}
+          <br><small class="error">{{ output.persistent_last_error or output.last_error }}</small>
+        {% endif %}
+      </td></tr>
+    </tbody>
+  </table>
+  <p class="muted"><a href="{{ url_for('system.operational_log_retention') }}">Operational-log retention settings</a></p>
+  {% endif %}
+</section>
 <section class="card" aria-label="Server clock drift health">
   <h2>Server clock</h2>
   {% if time_monitor_error %}

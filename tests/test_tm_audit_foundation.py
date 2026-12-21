@@ -707,6 +707,9 @@ def test_audit_settings_browser_parity_adds_and_removes_custom_reason_policy(cli
     assert page.status_code == 200
     assert b"tm.object_deleted" in page.data
     assert b"fixed baseline" in page.data
+    # Operational catalogue rows are published through the shared catalogue API,
+    # but they are not audit actions and must not be offered as mandatory-reason policies.
+    assert b"operational.chain_started" not in page.data
 
     refused = client.post("/system/audit-settings/reasons", data={
         "action": "add", "event_code": "result.recorded", "reason": "short"},

@@ -1038,6 +1038,7 @@ def database_pg_abandon():
 def operational_logs():
     """Admin -> Operational Logs — structured events, filters, live
     tail, CSV export of ALL matching rows. Separate from Audit."""
+    record_page_view(current_user.username, "logs")
     from .. import logs
     filters = _op_log_filters()
     page = request.args.get("page", 1, type=int) or 1
@@ -1089,12 +1090,14 @@ def operational_logs_tail():
             pass
     from .. import usertz as _utz
     _tzv = _utz.request_tz()
-    rows = [{"id": r.id, "ts": r.occurred_at.isoformat(),
+    rows = [{"id": r.id, "sequence_no": r.sequence_no, "ts": r.occurred_at.isoformat(),
              "ts_local": _utz.fmt_instant(r.occurred_at, _tzv),
              "severity": r.severity, "component": r.component,
              "category": r.category, "project": r.project_id,
              "execution": r.execution_id, "worker": r.worker_id,
              "corr": r.correlation_id, "source": r.source,
+             "event_code": r.event_code, "outcome": r.outcome,
+             "instance_id": r.instance_id, "product_version": r.product_version,
              "message": logs.redact(r.message)}
             for r in q.limit(200)]
     return {"rows": rows,
@@ -1156,6 +1159,165 @@ def operational_logs_export():
         mimetype="text/csv; charset=utf-8",
         headers={"Content-Disposition":
                  f"attachment; filename={fname}"})
+
+
+@system_bp.route("/logs/retention")
+@role_required(Role.ADMIN)
+def operational_log_retention():
+    """Operational-log retention, legal hold, archive and forwarding state."""
+    from ..op_log_retention import retention_status
+    from .. import log_output
+    from ..op_log_integrity import operational_integrity_display_status
+    return render_template(
+        "system/operational_log_retention.html",
+        state=retention_status(), output=log_output.status(), form=ApplyForm(),
+        integrity=operational_integrity_display_status())
+
+
+def _oplog_retention_page():
+    return redirect(url_for("system.operational_log_retention"))
+
+
+def _emit_oplog_config_event(message: str, code: str, severity: str = "info",
+                             outcome: str = "success") -> None:
+    try:
+        from .. import logs
+        logs.emit("system", message, severity=severity, category="config",
+                  source="ui", event_code=code, outcome=outcome)
+    except Exception:
+        pass
+
+
+@system_bp.route("/logs/retention/save", methods=["POST"])
+@role_required(Role.ADMIN)
+def operational_log_retention_save():
+    from ..op_log_retention import (RetentionConfigError,
+                                    save_retention_configuration)
+    ApplyForm().validate_on_submit()
+    try:
+        values = {category: request.form.get(f"retention_{category}", "")
+                  for category in ("system", "dispatch", "execution", "report",
+                                   "worker", "auth", "config", "storage",
+                                   "audit-system", "audit-trail")}
+        save_retention_configuration(
+            values, request.form.get("archive_path", ""),
+            actor_key=current_user.username, actor_user=current_user,
+            reason=request.form.get("reason", ""))
+        db.session.commit()
+    except (RetentionConfigError, ValueError) as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return _oplog_retention_page()
+    except Exception as exc:
+        db.session.rollback()
+        flash(f"Operational-log retention configuration was refused: {exc}",
+              "error")
+        return _oplog_retention_page()
+    _emit_oplog_config_event(
+        "Operational-log retention configuration saved",
+        "operational.config_event")
+    flash("Operational-log retention configuration saved and reviewed.", "success")
+    return _oplog_retention_page()
+
+
+@system_bp.route("/logs/retention/review", methods=["POST"])
+@role_required(Role.ADMIN)
+def operational_log_retention_review():
+    from ..op_log_retention import (RetentionConfigError,
+                                    confirm_retention_review)
+    ApplyForm().validate_on_submit()
+    try:
+        confirm_retention_review(
+            actor_key=current_user.username, actor_user=current_user,
+            reason=request.form.get("reason", ""))
+        db.session.commit()
+    except (RetentionConfigError, ValueError) as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return _oplog_retention_page()
+    except Exception as exc:
+        db.session.rollback()
+        flash(f"Retention review confirmation was refused: {exc}", "error")
+        return _oplog_retention_page()
+    _emit_oplog_config_event(
+        "Operational-log retention configuration reviewed",
+        "operational.config_event")
+    flash("Operational-log retention review confirmed.", "success")
+    return _oplog_retention_page()
+
+
+@system_bp.route("/logs/legal-hold", methods=["POST"])
+@role_required(Role.ADMIN)
+def operational_log_legal_hold_save():
+    from ..op_log_retention import RetentionConfigError, set_legal_hold
+    ApplyForm().validate_on_submit()
+    enabled = request.form.get("enabled") == "1"
+    try:
+        set_legal_hold(enabled, actor_key=current_user.username,
+                       actor_user=current_user,
+                       reason=request.form.get("reason", ""))
+        db.session.commit()
+    except (RetentionConfigError, ValueError) as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return _oplog_retention_page()
+    except Exception as exc:
+        db.session.rollback()
+        flash(f"Legal-hold change was refused: {exc}", "error")
+        return _oplog_retention_page()
+    _emit_oplog_config_event(
+        f"Operational-log legal hold {'enabled' if enabled else 'disabled'}",
+        "operational.legal_hold_changed",
+        severity="warning" if enabled else "info")
+    flash(f"Legal hold {'enabled' if enabled else 'disabled'}; all operational-log removal is "
+          f"{'blocked' if enabled else 'governed by retention again'}.", "success")
+    return _oplog_retention_page()
+
+
+@system_bp.route("/logs/integrity/seal", methods=["POST"])
+@role_required(Role.ADMIN)
+def operational_log_integrity_seal_now():
+    """Write on-demand seals for every operational category chain."""
+    from ..op_log_integrity import create_operational_log_seals
+    ApplyForm().validate_on_submit()
+    try:
+        seals = create_operational_log_seals(
+            seal_type="on_demand", actor_user=current_user,
+            actor_key=current_user.username, source="ui", commit=True)
+    except Exception as exc:
+        db.session.rollback()
+        flash(f"Operational-log seal could not be written: {exc}", "error")
+        return _oplog_retention_page()
+    if not seals:
+        flash("No operational-log chain records exist to seal yet.", "info")
+    elif any(seal.external_status == "failed" for seal in seals):
+        errors = "; ".join(seal.external_error for seal in seals
+                           if seal.external_error)
+        flash(f"Database seals written, but external anchoring failed: {errors}",
+              "error")
+    elif any(seal.external_status == "not_configured" for seal in seals):
+        flash(f"On-demand operational-log seals written for "
+              f"{len(seals)} category chain(s). External anchoring not configured.",
+              "info")
+    else:
+        flash(f"On-demand operational-log seals written and externally anchored "
+              f"for {len(seals)} category chain(s).", "info")
+    return _oplog_retention_page()
+
+
+@system_bp.route("/logs/integrity/verify", methods=["POST"])
+@role_required(Role.ADMIN)
+def operational_log_integrity_verify_now():
+    """Start a non-blocking on-demand operational-chain verification."""
+    from ..op_log_integrity import start_operational_integrity_verification
+    ApplyForm().validate_on_submit()
+    _run_id, started = start_operational_integrity_verification(
+        current_app._get_current_object(), trigger_source="manual",
+        actor_user_id=current_user.id, actor_key=current_user.username)
+    flash("Operational-log integrity verification started in the background."
+          if started else
+          "An operational-log integrity verification is already running.", "info")
+    return _oplog_retention_page()
 
 
 @system_bp.route("/log-exports/<job_id>")
@@ -1997,6 +2159,17 @@ def system_health():
                              if time_monitoring["configured"] else None)
     except Exception as exc:
         time_monitor_error = str(exc)[:500]
+    operational_log_health = None
+    operational_log_error = ""
+    try:
+        from ..op_log_retention import retention_status
+        from ..op_log_integrity import operational_integrity_display_status
+        from .. import log_output
+        operational_log_health = retention_status()
+        operational_log_health["output"] = log_output.status()
+        operational_log_health["integrity"] = operational_integrity_display_status()
+    except Exception as exc:
+        operational_log_error = str(exc)[:500]
     return render_template(
         "system/health.html", status=status, healthy=healthy,
         active_work=_active_work_count(), last_restart=last_restart,
@@ -2008,6 +2181,8 @@ def system_health():
         time_monitoring=time_monitoring,
         time_latest_check=time_latest_check,
         time_monitor_error=time_monitor_error,
+        operational_log_health=operational_log_health,
+        operational_log_error=operational_log_error,
         time_form=ApplyForm())
 
 

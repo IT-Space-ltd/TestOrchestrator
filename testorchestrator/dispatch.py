@@ -5763,6 +5763,34 @@ def _process_due_time_monitor_safely() -> None:
         # a maintenance failure must never starve execution dispatch.
 
 
+_last_operational_log_retention_monotonic = 0.0
+
+
+def _process_operational_log_maintenance_safely() -> int:
+    """Flush structured-output retries and run periodic log retention."""
+    global _last_operational_log_retention_monotonic
+    processed = 0
+    try:
+        from . import log_output
+        processed += int(log_output.flush_buffer().get("forwarded", 0) or 0)
+    except Exception:
+        db.session.rollback()
+        # Output delivery is durably buffered; a transient failure must not
+        # starve dispatch and is retried on the next worker tick.
+    now = time.monotonic()
+    if now - _last_operational_log_retention_monotonic >= 300:
+        _last_operational_log_retention_monotonic = now
+        try:
+            from .op_log_retention import run_retention_once
+            summary = run_retention_once(trigger="scheduled")
+            processed += int(summary.get("removed_rows", 0) or 0)
+        except Exception:
+            db.session.rollback()
+            # Retention failure is alarmed by the retention engine and retried;
+            # execution dispatch remains the worker's primary duty.
+    return processed
+
+
 def worker_once() -> int:
     # Maintenance gate: a settings restore in progress must not have
     # scheduled work, dispatches, or reconciliation run against the
@@ -5860,6 +5888,7 @@ def worker_once() -> int:
         db.session.rollback()
         # Audit-chain maintenance is durable and retried on the next tick;
         # it must never starve execution dispatch.
+    n += _process_operational_log_maintenance_safely()
     _process_due_time_monitor_safely()
     return n
 

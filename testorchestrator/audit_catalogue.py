@@ -116,6 +116,63 @@ AUDIT_EVENT_CATALOGUE: dict[str, str] = {
 
 AUDIT_EVENT_CODES = frozenset(AUDIT_EVENT_CATALOGUE)
 
+# Operational-log event codes share this catalogue module with the audit
+# catalogue so both machine-consumed event vocabularies remain stable and
+# reviewable in one place. These codes classify technical events; they are
+# deliberately separate from the business/security audit-event codes above.
+OPERATIONAL_EVENT_CATALOGUE: dict[str, str] = {
+    "operational.event": "ordinary operational event",
+    "operational.warning": "operational warning",
+    "operational.failure": "operational operation failed",
+    "operational.critical": "critical operational alarm",
+    "operational.auth_event": "authentication subsystem operational event",
+    "operational.config_event": "configuration subsystem operational event",
+    "operational.storage_event": "storage subsystem operational event",
+    "operational.audit_system_event": "audit-system operational event",
+    "operational.clock_anomaly": "server-clock anomaly detected",
+    "operational.chain_started": "operational-log hash chain starting record",
+    "operational.sealed": "operational-log hash chain seal written",
+    "operational.integrity_verified": "operational-log integrity verification completed",
+    "operational.integrity_failure": "integrity verification failed",
+    "operational.retention_started": "operational-log retention archive started",
+    "operational.retention_completed": "operational-log retention removal completed",
+    "operational.retention_failed": "operational-log retention or archive failed",
+    "operational.legal_hold_changed": "operational-log legal hold changed",
+    "operational.output_delivery_failed": "structured log output delivery failed",
+    "operational.output_delivery_recovered": "structured log output delivery recovered",
+}
+OPERATIONAL_EVENT_CODES = frozenset(OPERATIONAL_EVENT_CATALOGUE)
+
+# Severity guidance is part of the validation-pack catalogue contract. It is
+# guidance rather than a hard validation rule because a subsystem may escalate
+# an otherwise ordinary event when its operational impact is worse.
+OPERATIONAL_EVENT_SEVERITY_GUIDANCE = {
+    "operational.event": "info",
+    "operational.warning": "warning",
+    "operational.failure": "error",
+    "operational.critical": "critical",
+    "operational.auth_event": "info",
+    "operational.config_event": "info",
+    "operational.storage_event": "info",
+    "operational.audit_system_event": "info",
+    "operational.clock_anomaly": "critical",
+    "operational.chain_started": "info",
+    "operational.sealed": "info",
+    "operational.integrity_verified": "info",
+    "operational.integrity_failure": "critical",
+    "operational.retention_started": "info",
+    "operational.retention_completed": "info",
+    "operational.retention_failed": "critical",
+    "operational.legal_hold_changed": "warning",
+    "operational.output_delivery_failed": "error",
+    "operational.output_delivery_recovered": "info",
+}
+
+
+def valid_operational_event_code(code: str) -> bool:
+    return (code or "").strip() in OPERATIONAL_EVENT_CODES
+
+
 # Catalogue codes for which GX-AUD-03 makes a free-text reason mandatory.
 # Administrators may add further codes in Settings; none of these can be removed.
 BASE_MANDATORY_REASON_CODES = frozenset({
@@ -472,11 +529,25 @@ def catalogue_rows() -> list[dict]:
         added = code in custom
         rows.append({
             "code": code,
+            "log_type": "audit",
             "category": code.split(".", 1)[0],
             "description": AUDIT_EVENT_CATALOGUE[code],
+            "severity_guidance": "",
             "mandatory_reason": base or added,
             "base_mandatory": base,
             "custom_mandatory": added,
             "effective_mandatory": base or added,
+        })
+    for code in sorted(OPERATIONAL_EVENT_CATALOGUE):
+        rows.append({
+            "code": code,
+            "log_type": "operational",
+            "category": code.split(".", 1)[0],
+            "description": OPERATIONAL_EVENT_CATALOGUE[code],
+            "severity_guidance": OPERATIONAL_EVENT_SEVERITY_GUIDANCE.get(code, "info"),
+            "mandatory_reason": False,
+            "base_mandatory": False,
+            "custom_mandatory": False,
+            "effective_mandatory": False,
         })
     return rows

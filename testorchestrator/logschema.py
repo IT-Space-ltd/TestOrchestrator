@@ -16,7 +16,7 @@ Field meanings:
 - ``category``        free-form category within the log_type vocabulary.
 - ``event_name``      dotted action name (audit) or "" when not modelled.
 - ``message``         human summary, redacted before it reaches here.
-- ``outcome``         success|failure|denied|"" — blank when not modelled.
+- ``outcome``         success|failed|denied|"" — blank when not modelled.
 - ``component``       emitting component (portal, scheduler, dispatch…).
 - ``host``/``instance``/``revision``  process/host identity for
                       multi-instance correlation; ``revision`` is the
@@ -42,7 +42,7 @@ LOG_TYPES = ("audit", "operational")
 _OPTIONAL_IDS = (
     "actor_id", "actor_name", "project_id", "execution_id",
     "parent_execution_id", "unit_id", "attempt_id", "target_id",
-    "buildbot_id", "request_id", "trace_id", "span_id",
+    "buildbot_id", "request_id", "trace_id", "span_id", "sequence_no",
 )
 
 # Key/identifier names whose VALUES are secrets — redacted wherever they
@@ -122,7 +122,8 @@ def _revision() -> str:
 def event(*, log_type: str, event_name: str = "", message: str = "",
           severity: str = "info", category: str = "", outcome: str = "",
           component: str = "portal", occurred_at=None, event_id: str = "",
-          details=None, **identifiers) -> dict:
+          details=None, instance: str = "",
+          product_version: str = "", **identifiers) -> dict:
     """Build one schema-conforming event dict.
 
     Unknown ``identifiers`` keys raise — typos in identifier wiring are a
@@ -133,6 +134,7 @@ def event(*, log_type: str, event_name: str = "", message: str = "",
     unknown = set(identifiers) - set(_OPTIONAL_IDS)
     if unknown:
         raise TypeError(f"unknown event identifier(s): {sorted(unknown)}")
+    sequence_no = identifiers.pop("sequence_no", None)
     ev = {
         "schema_version": SCHEMA_VERSION,
         "event_id": event_id or uuid.uuid4().hex,
@@ -146,10 +148,14 @@ def event(*, log_type: str, event_name: str = "", message: str = "",
         "outcome": outcome or "",
         "component": component or "portal",
         "host": socket.gethostname(),
-        "instance": _instance_name(),
+        "instance": instance or _instance_name(),
         "revision": _revision(),
         "details": redact_details(details),
     }
+    if sequence_no is not None:
+        ev["sequence_no"] = int(sequence_no)
+    if product_version:
+        ev["product_version"] = str(product_version)
     for key in _OPTIONAL_IDS:
         value = identifiers.get(key)
         if value not in (None, ""):
@@ -188,7 +194,7 @@ def audit_event(row) -> dict:
     }
     return event(
         log_type="audit",
-        event_id=(f"audit-{row.sequence_no}" if getattr(row, "sequence_no", None)
+        event_id=(f"audit-{row.sequence_no}" if getattr(row, "sequence_no", None) is not None
                   else f"audit-legacy-{row.id}"),
         occurred_at=row.occurred_at,
         event_name=getattr(row, "event_code", "") or row.event,
@@ -199,15 +205,33 @@ def audit_event(row) -> dict:
         request_id=getattr(row, "request_id", "") or "",
         outcome=getattr(row, "outcome", "") or "",
         message=full_detail,
+        sequence_no=getattr(row, "sequence_no", None),
         details={key: value for key, value in details.items() if value not in ("", None)})
 
 
 def operational_event(row) -> dict:
     """Map an ``operational_logs`` row onto the schema."""
+    details = {
+        "raw_details": row.details or "",
+        "legacy_pre_chain": getattr(row, "sequence_no", None) is None,
+        "message_truncated": bool(getattr(row, "message_truncated", False)),
+        "message_full_hash": getattr(row, "message_full_hash", "") or "",
+        "previous_hash": getattr(row, "previous_hash", "") or "",
+        "record_hash": getattr(row, "record_hash", "") or "",
+    }
     return event(
-        log_type="operational", event_id=f"op-{row.id}",
+        log_type="operational",
+        event_id=(f"op-{row.sequence_no}" if getattr(row, "sequence_no", None) is not None
+                  else f"op-legacy-{row.id}"),
         occurred_at=row.occurred_at, severity=row.severity,
         category=row.category, component=row.component or row.source,
+        event_name=getattr(row, "event_code", "") or "",
         project_id=row.project_id, execution_id=row.execution_id,
         target_id=row.worker_id, request_id=row.correlation_id,
-        message=row.message, details=row.details)
+        actor_id=getattr(row, "actor_user_id", "") or "",
+        outcome=getattr(row, "outcome", "") or "",
+        sequence_no=getattr(row, "sequence_no", None),
+        instance=getattr(row, "instance_id", "") or "",
+        product_version=getattr(row, "product_version", "") or "",
+        message=row.message,
+        details={key: value for key, value in details.items() if value not in ("", None, False)})

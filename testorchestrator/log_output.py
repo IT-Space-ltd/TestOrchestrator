@@ -12,28 +12,34 @@ Design rules (docs/external-logging.md):
 - Disabled until configured — ``logs_json_enabled`` / ``logs_stdout_enabled``
   (settings, or TO_LOGS_JSON_ENABLED / TO_LOGS_STDOUT env for installers).
 - Local DB storage remains authoritative; a sink failure NEVER raises back
-  into emit() and never weakens audit persistence. Failures are counted
-  (``status()``) and go to the stdlib logger — never back through emit(),
+  into emit() and never weakens audit persistence. Delivery failures are
+  persisted in the store-and-forward buffer and retried; sink outages do not
+  drop events. Failures go to the stdlib logger — never back through emit(),
   which is what prevents recursive logging-failure loops.
 - Multi-process safe: events are written with a single O_APPEND write;
   rotated names carry timestamp+pid so two portal workers cannot clobber
   each other's rotation. A contended rotation may produce an extra file —
-  bounded by max_files + purge-on-rotate.
-- Bounded: file size cap, rotated-file count cap, retention deletes the
-  oldest. Buffering is the OS page cache — one write() per line, no
-  in-process queue to grow.
+  bounded by max_files + purge-on-rotate. Retried delivery can duplicate an
+  event at a sink after a partial outage; stable ``event_id``/``sequence_no``
+  fields are the collector's deduplication and gap-detection keys.
+- Bounded active files: file size cap, rotated-file count cap, retention
+  deletes the oldest. The durable retry buffer is explicitly unbounded
+  because deleting undelivered evidence would silently lose operational
+  history; its count and last-success time are visible in health.
 """
 
+import json
 import logging
 import os
 import sys
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 _std = logging.getLogger("testorchestrator.log_output")
 
-_STATE = {"written": 0, "dropped": 0, "rotated": 0,
+_STATE = {"written": 0, "dropped": 0, "rotated": 0, "forwarded": 0,
           "last_error": "", "last_write_at": None}
 _rotate_seq = 0
 _lock = threading.Lock()
@@ -41,10 +47,19 @@ _cfg_cache = {"at": 0.0, "cfg": None}
 _CFG_TTL_S = 5.0
 
 _ACTIVE = "events.jsonl"
+_FLUSH_BATCH = 200
+
+
+class SinkDeliveryError(RuntimeError):
+    pass
 
 
 def _truthy(v) -> bool:
     return v in (True, "1", "true", "yes", "on")
+
+
+def _utcnow():
+    return datetime.now(timezone.utc)
 
 
 def _config() -> dict:
@@ -83,9 +98,87 @@ def reset_config_cache() -> None:
     _cfg_cache.update(at=0.0, cfg=None)
 
 
+def _persistent_state(create=True):
+    try:
+        from sqlalchemy.exc import IntegrityError
+        from .extensions import db
+        from .logs import OperationalLogOutputState
+        row = db.session.get(OperationalLogOutputState, 1)
+        if row is None and create:
+            try:
+                row = OperationalLogOutputState(id=1)
+                db.session.add(row)
+                db.session.flush()
+            except IntegrityError:
+                # Another portal worker created the singleton first. The row
+                # itself is the serialization point; re-read rather than
+                # turning a successful sink write into a logging failure.
+                db.session.rollback()
+                row = db.session.get(OperationalLogOutputState, 1)
+        return row
+    except Exception:
+        return None
+
+
+def _record_persistent_success(sinks) -> None:
+    try:
+        from .extensions import db
+        row = _persistent_state(create=True)
+        if row is None:
+            return
+        row.last_success_at = _utcnow()
+        row.last_success_sink = "+".join(sinks)[:32]
+        row.last_error = ""
+        row.updated_at = _utcnow()
+        db.session.commit()
+    except Exception:
+        try:
+            from .extensions import db
+            db.session.rollback()
+        except Exception:
+            pass
+
+
+def _record_persistent_error(error: str) -> None:
+    try:
+        from .extensions import db
+        row = _persistent_state(create=True)
+        if row is None:
+            return
+        row.last_error = error[:1000]
+        row.updated_at = _utcnow()
+        db.session.commit()
+    except Exception:
+        try:
+            from .extensions import db
+            db.session.rollback()
+        except Exception:
+            pass
+
+
 def status() -> dict:
-    """Output health — expose write failures + drops honestly."""
-    return dict(_STATE)
+    """Output health — process counters plus durable retry-buffer state."""
+    result = dict(_STATE)
+    result.update({
+        "buffered": 0, "buffered_total": 0, "last_success_at": None,
+        "last_success_sink": "", "persistent_last_error": "",
+        "store_forward": "unavailable",
+    })
+    try:
+        from .extensions import db
+        from .logs import (OperationalLogOutputBuffer,
+                           OperationalLogOutputState)
+        result["buffered"] = OperationalLogOutputBuffer.query.count()
+        result["buffered_total"] = result["buffered"]
+        row = db.session.get(OperationalLogOutputState, 1)
+        if row is not None:
+            result["last_success_at"] = row.last_success_at
+            result["last_success_sink"] = row.last_success_sink or ""
+            result["persistent_last_error"] = row.last_error or ""
+        result["store_forward"] = "ok" if result["buffered"] == 0 else "retrying"
+    except Exception as exc:
+        result["persistent_last_error"] = str(exc)[:256]
+    return result
 
 
 def _rotate(path: Path, cfg: dict) -> None:
@@ -138,10 +231,55 @@ def _write_file(line: str, cfg: dict) -> None:
         os.close(fd)
 
 
+def _deliver_line(line: str, cfg: dict) -> list[str]:
+    errors = []
+    sinks = []
+    if cfg["json_enabled"]:
+        try:
+            _write_file(line, cfg)
+            sinks.append("json")
+        except Exception as exc:
+            errors.append(f"json: {exc}")
+    if cfg["stdout_enabled"]:
+        try:
+            sys.stdout.write(line + "\n")
+            sys.stdout.flush()
+            sinks.append("stdout")
+        except Exception as exc:
+            errors.append(f"stdout: {exc}")
+    if errors:
+        raise SinkDeliveryError("; ".join(errors))
+    return sinks
+
+
+def _buffer_line(line: str, event_id: str) -> bool:
+    """Persist one undelivered event for retry. Returns False only when the
+    database buffer itself is unavailable (mid-migration/catastrophic DB)."""
+    try:
+        from .extensions import db
+        from .logs import OperationalLogOutputBuffer
+        existing = OperationalLogOutputBuffer.query.filter_by(
+            event_id=event_id).first()
+        if existing is None:
+            db.session.add(OperationalLogOutputBuffer(
+                event_id=event_id[:96], payload_json=line,
+                next_retry_at=_utcnow()))
+            db.session.commit()
+        return True
+    except Exception as exc:
+        try:
+            from .extensions import db
+            db.session.rollback()
+        except Exception:
+            pass
+        _std.warning("structured log output buffering failed: %s", exc)
+        return False
+
+
 def publish(ev: dict) -> None:
-    """Send one schema event to the configured sinks. Fail-open: errors
-    are counted and stdlib-logged, never raised into the caller — the DB
-    row already committed is authoritative."""
+    """Send one schema event to the configured sinks. Fail-open at the API
+    boundary: errors are buffered/counted and stdlib-logged, never raised
+    into the caller — the DB row already committed is authoritative."""
     from .logschema import to_json_line
     try:
         cfg = _config()
@@ -152,25 +290,96 @@ def publish(ev: dict) -> None:
         return
     if not cfg["json_enabled"] and not cfg["stdout_enabled"]:
         return
-    line = to_json_line(ev)
+    try:
+        line = to_json_line(ev)
+    except Exception as exc:
+        with _lock:
+            _STATE["dropped"] += 1
+            _STATE["last_error"] = f"serialize: {exc}"[:256]
+        return
     with _lock:
         try:
-            if cfg["json_enabled"]:
-                _write_file(line, cfg)
-            if cfg["stdout_enabled"]:
-                sys.stdout.write(line + "\n")
-                sys.stdout.flush()
+            sinks = _deliver_line(line, cfg)
             _STATE["written"] += 1
             _STATE["last_write_at"] = ev.get("timestamp_utc")
+            _STATE["last_error"] = ""
         except Exception as exc:
-            _STATE["dropped"] += 1
-            _STATE["last_error"] = str(exc)[:256]
-            # stdlib only — emitting an OperationalLog here would recurse.
+            error = str(exc)[:256]
+            _STATE["last_error"] = error
+            if not _buffer_line(line, str(ev.get("event_id") or "")):
+                # Only a failure of the durable buffer itself is counted as a
+                # drop; ordinary sink failures are retained and retried.
+                _STATE["dropped"] += 1
             _std.warning("structured log output failed: %s", exc)
+            _record_persistent_error(error)
+            return
+    _record_persistent_success(sinks)
+
+
+def _retry_at(attempts: int):
+    seconds = min(300, 5 * (2 ** min(max(attempts, 0), 6)))
+    return _utcnow() + timedelta(seconds=seconds)
+
+
+def flush_buffer(limit: int = _FLUSH_BATCH) -> dict:
+    """Retry due buffered events once. Successful rows are removed only
+    after delivery; failed rows stay buffered with exponential backoff."""
+    from .dbcompat import datetime_bound
+    from .extensions import db
+    from .logs import OperationalLogOutputBuffer
+    summary = {"attempted": 0, "forwarded": 0, "failed": 0, "disabled": 0}
+    try:
+        cfg = _config()
+    except Exception as exc:
+        summary["error"] = str(exc)
+        return summary
+    if not cfg["json_enabled"] and not cfg["stdout_enabled"]:
+        count = OperationalLogOutputBuffer.query.count()
+        summary["disabled"] = count
+        return summary
+    now = _utcnow()
+    rows = (OperationalLogOutputBuffer.query
+            .filter(OperationalLogOutputBuffer.next_retry_at <= datetime_bound(now))
+            .order_by(OperationalLogOutputBuffer.id.asc())
+            .limit(limit).all())
+    for row in rows:
+        summary["attempted"] += 1
+        try:
+            event = json.loads(row.payload_json)
+            sinks = _deliver_line(row.payload_json, cfg)
+            db.session.delete(row)
+            summary["forwarded"] += 1
+            with _lock:
+                _STATE["forwarded"] += 1
+                _STATE["written"] += 1
+                _STATE["last_write_at"] = event.get("timestamp_utc")
+                _STATE["last_error"] = ""
+            row.last_error = ""
+            _record_persistent_success(sinks)
+        except Exception as exc:
+            row.attempts = int(row.attempts or 0) + 1
+            row.last_attempt_at = now
+            row.next_retry_at = _retry_at(row.attempts)
+            row.last_error = str(exc)[:1000]
+            summary["failed"] += 1
+            with _lock:
+                _STATE["last_error"] = str(exc)[:256]
+    try:
+        db.session.commit()
+    except Exception as exc:
+        db.session.rollback()
+        summary["error"] = str(exc)
+        return summary
+    if summary["failed"]:
+        row = OperationalLogOutputBuffer.query.order_by(
+            OperationalLogOutputBuffer.last_attempt_at.desc()).first()
+        _record_persistent_error((row.last_error if row is not None else
+                                  "buffered event delivery failed")[:1000])
+    return summary
 
 
 def reset_stats() -> None:
     """Tests: reset health counters."""
     with _lock:
-        _STATE.update(written=0, dropped=0, rotated=0,
+        _STATE.update(written=0, dropped=0, rotated=0, forwarded=0,
                       last_error="", last_write_at=None)

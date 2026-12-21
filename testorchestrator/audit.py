@@ -11,6 +11,7 @@ import re
 
 PAGE_VIEWS = {
     "audit": ("page.audit", "viewed the audit page"),
+    "logs": ("page.logs", "viewed the operational log page"),
     "changelog": ("page.changelog", "viewed the changelog page"),
     "network": ("page.network", "opened network and certificate settings"),
     "users": ("page.users", "opened user administration"),

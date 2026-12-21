@@ -429,7 +429,9 @@ _AUDIT_TRACKING_INSTALLED = False
 _AUDIT_INTERNAL_TABLES = frozenset({
     "audit_events", "audit_event_values", "audit_actor_identities",
     "audit_reason_policies", "audit_sequence_state", "audit_seals",
-    "audit_integrity_runs", "operational_logs",
+    "audit_integrity_runs", "audit_archive_delete_permits",
+    "audit_archive_delete_permit_rows", "operational_logs",
+    "operational_log_archives",
 })
 _PROJECT_TABLES = frozenset({"projects", "tm_projects"})
 
@@ -1217,7 +1219,7 @@ def _queue_clock_anomaly(sequence: int, occurred_at, actual_now,
                          last_recorded) -> None:
     """Insert the GX-INT-09 anomaly record before the triggering event."""
     from .audit_integrity import CLOCK_ANOMALY_EVENT_CODE, canonical_json
-    from .logs import OperationalLog
+    from .logs import OperationalLog, write_emitting_row
     detail = (f"Server clock moved backwards during audit writing; server time "
               f"{actual_now.isoformat()} was earlier than the last recorded audit "
               f"timestamp {last_recorded.isoformat()}. Sequence order remains authoritative.")
@@ -1239,10 +1241,11 @@ def _queue_clock_anomaly(sequence: int, occurred_at, actual_now,
         display_name="System")
     _apply_chain_hash(row)
     db.session.add(row)
-    db.session.add(OperationalLog(
-        component="audit-trail", severity="critical", category="config",
-        source="audit-system", message=detail[:512],
-        details="clock_anomaly", correlation_id=row.request_id))
+    write_emitting_row(OperationalLog(
+        occurred_at=occurred_at, component="audit-trail", severity="critical",
+        category="audit-system", source="audit-system", message=detail,
+        details="clock_anomaly", correlation_id=row.request_id,
+        outcome="failed"))
     db.session.flush()  # the anomaly becomes the ordinary row's chain predecessor
 
 

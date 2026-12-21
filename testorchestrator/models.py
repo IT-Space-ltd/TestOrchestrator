@@ -330,6 +330,36 @@ class AuditIntegrityRun(db.Model):
     created_by_key = db.Column(db.String(64), nullable=False, default="system")
 
 
+class AuditArchiveDeletePermit(db.Model):
+    """Transaction-local authorization for one verified audit archive batch.
+
+    Permits are inserted and removed inside the archive procedure's single
+    transaction. They are control state rather than audit evidence: the
+    immutable archive row and open files are the durable evidence, while these
+    rows let database triggers distinguish that narrow procedure from direct
+    deletion without weakening ordinary UPDATE barriers.
+    """
+
+    __tablename__ = "audit_archive_delete_permits"
+
+    token = db.Column(db.String(32), primary_key=True)
+    archive_id = db.Column(db.String(32), nullable=False, index=True)
+    row_count = db.Column(db.Integer, nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+
+
+class AuditArchiveDeletePermitRow(db.Model):
+    """Exact audit-event ids covered by one transaction-local delete permit."""
+
+    __tablename__ = "audit_archive_delete_permit_rows"
+
+    token = db.Column(db.String(32), db.ForeignKey(
+        "audit_archive_delete_permits.token", ondelete="CASCADE"),
+        primary_key=True)
+    audit_event_id = db.Column(db.Integer, primary_key=True)
+
+
 class TimeDriftCheck(db.Model):
     """One server-clock comparison against the configured time source.
 
@@ -367,6 +397,22 @@ def _sqlite_barrier_ddl(table_name: str, trigger_name: str,
         " END")
 
 
+def _sqlite_archive_delete_permitted(id_expression: str) -> str:
+    """SQLite trigger predicate for the exact verified-archive removal path."""
+    return (
+        "EXISTS (SELECT 1 FROM audit_archive_delete_permit_rows permit_rows "
+        "JOIN audit_archive_delete_permits permits "
+        "ON permits.token = permit_rows.token "
+        "JOIN operational_log_archives archives "
+        "ON archives.id = permits.archive_id "
+        f"WHERE permit_rows.audit_event_id = {id_expression} "
+        "AND archives.category = 'audit-trail' "
+        "AND archives.status = 'verified' "
+        "AND archives.row_count = permits.row_count "
+        "AND (',' || archives.row_ids_csv || ',') LIKE "
+        f"('%%,' || {id_expression} || ',%%'))")
+
+
 def _install_sqlite_audit_barriers() -> None:
     immutable = (
         (AuditEvent.__table__, "audit_events"),
@@ -376,20 +422,28 @@ def _install_sqlite_audit_barriers() -> None:
     )
     for table, table_name in immutable:
         for operation in ("UPDATE", "DELETE"):
+            when = ""
+            if operation == "DELETE" and table_name == "audit_events":
+                when = "NOT " + _sqlite_archive_delete_permitted("OLD.id")
+            elif operation == "DELETE" and table_name == "audit_event_values":
+                when = "NOT " + _sqlite_archive_delete_permitted(
+                    "OLD.audit_event_id")
             ddl = _sqlite_barrier_ddl(
                 table_name,
                 f"audit_{table_name}_no_{operation.lower()}",
-                operation)
+                operation, when)
             sqlalchemy_event.listen(
                 table, "after_create", ddl.execute_if(dialect="sqlite"))
     # Lawful-erasure pseudonymisation is the single permitted identity update:
-    # only presentation columns may change. Every ownership/link column and
-    # every delete remains rejected by the database itself.
+    # only presentation columns may change. Verified-archive retention may
+    # delete an identity only together with its exact parent audit event.
     sqlalchemy_event.listen(
         AuditActorIdentity.__table__, "after_create",
         _sqlite_barrier_ddl(
             "audit_actor_identities", "audit_actor_identities_no_delete",
-            "DELETE").execute_if(dialect="sqlite"))
+            "DELETE",
+            "NOT " + _sqlite_archive_delete_permitted(
+                "OLD.audit_event_id")).execute_if(dialect="sqlite"))
     sqlalchemy_event.listen(
         AuditActorIdentity.__table__, "after_create",
         _sqlite_barrier_ddl(
@@ -401,9 +455,40 @@ def _install_sqlite_audit_barriers() -> None:
 
 
 def _install_postgres_audit_barriers() -> None:
+    permit_function = DDL("""
+CREATE OR REPLACE FUNCTION audit_archive_delete_permitted(event_id integer)
+RETURNS boolean LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    RETURN EXISTS (
+        SELECT 1
+        FROM audit_archive_delete_permit_rows permit_rows
+        JOIN audit_archive_delete_permits permits
+          ON permits.token = permit_rows.token
+        JOIN operational_log_archives archives
+          ON archives.id = permits.archive_id
+        WHERE permit_rows.audit_event_id = event_id
+          AND archives.category = 'audit-trail'
+          AND archives.status = 'verified'
+          AND archives.row_count = permits.row_count
+          AND (',' || archives.row_ids_csv || ',') LIKE
+              ('%%,' || event_id::text || ',%%')
+    );
+END;
+$$;
+""").execute_if(dialect="postgresql")
     function = DDL("""
 CREATE OR REPLACE FUNCTION audit_reject_mutation() RETURNS trigger AS $$
 BEGIN
+    IF TG_OP = 'DELETE' THEN
+        IF TG_TABLE_NAME = 'audit_events'
+           AND audit_archive_delete_permitted(OLD.id) THEN
+            RETURN OLD;
+        END IF;
+        IF TG_TABLE_NAME = 'audit_event_values'
+           AND audit_archive_delete_permitted(OLD.audit_event_id) THEN
+            RETURN OLD;
+        END IF;
+    END IF;
     RAISE EXCEPTION 'audit records are immutable';
 END;
 $$ LANGUAGE plpgsql
@@ -412,6 +497,9 @@ $$ LANGUAGE plpgsql
 CREATE OR REPLACE FUNCTION audit_reject_identity_mutation() RETURNS trigger AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
+        IF audit_archive_delete_permitted(OLD.audit_event_id) THEN
+            RETURN OLD;
+        END IF;
         RAISE EXCEPTION 'audit records are immutable';
     END IF;
     IF OLD.id IS DISTINCT FROM NEW.id
@@ -423,6 +511,73 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql
 """).execute_if(dialect="postgresql")
+    delete_batch_function = DDL("""
+CREATE OR REPLACE FUNCTION audit_archive_delete_batch(
+    p_token text, p_archive_id text, p_event_ids_csv text,
+    p_expected_count integer
+) RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+    event_ids integer[];
+    distinct_count integer;
+    archive_matches integer;
+    matched_events integer;
+    deleted_events integer;
+BEGIN
+    IF p_expected_count < 1 OR p_token !~ '^[0-9a-f]{32}$' THEN
+        RAISE EXCEPTION 'invalid audit archive deletion permit';
+    END IF;
+    IF p_event_ids_csv !~ '^[0-9]+(,[0-9]+)*$' THEN
+        RAISE EXCEPTION 'invalid audit archive event-id list';
+    END IF;
+    event_ids := string_to_array(p_event_ids_csv, ',')::integer[];
+    SELECT COUNT(DISTINCT id) INTO distinct_count
+    FROM unnest(event_ids) AS id;
+    IF distinct_count <> p_expected_count THEN
+        RAISE EXCEPTION 'audit archive event-id count mismatch';
+    END IF;
+    SELECT COUNT(*) INTO archive_matches
+    FROM operational_log_archives
+    WHERE id = p_archive_id
+      AND category = 'audit-trail'
+      AND status = 'verified'
+      AND row_count = p_expected_count
+      AND row_ids_csv = p_event_ids_csv;
+    IF archive_matches <> 1 THEN
+        RAISE EXCEPTION 'verified audit archive evidence does not match deletion batch';
+    END IF;
+    INSERT INTO audit_archive_delete_permits (
+        token, archive_id, row_count, created_at
+    ) VALUES (p_token, p_archive_id, p_expected_count, now());
+    INSERT INTO audit_archive_delete_permit_rows (token, audit_event_id)
+    SELECT p_token, unnest(event_ids);
+    SELECT COUNT(*) INTO matched_events
+    FROM audit_events WHERE id = ANY(event_ids);
+    IF matched_events <> p_expected_count THEN
+        RAISE EXCEPTION 'audit archive batch no longer matches live audit rows';
+    END IF;
+    DELETE FROM audit_event_values WHERE audit_event_id = ANY(event_ids);
+    DELETE FROM audit_actor_identities WHERE audit_event_id = ANY(event_ids);
+    DELETE FROM audit_events WHERE id = ANY(event_ids);
+    GET DIAGNOSTICS deleted_events = ROW_COUNT;
+    IF deleted_events <> p_expected_count THEN
+        RAISE EXCEPTION 'authorized audit archive deletion count mismatch';
+    END IF;
+    DELETE FROM audit_archive_delete_permit_rows WHERE token = p_token;
+    DELETE FROM audit_archive_delete_permits WHERE token = p_token;
+    RETURN deleted_events;
+END;
+$$;
+REVOKE ALL ON FUNCTION audit_archive_delete_batch(text, text, text, integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION audit_archive_delete_batch(text, text, text, integer) TO PUBLIC;
+""").execute_if(dialect="postgresql")
+    sqlalchemy_event.listen(
+        AuditEvent.__table__, "after_create", permit_function)
+    sqlalchemy_event.listen(
+        AuditEvent.__table__, "after_create", delete_batch_function)
     immutable = (
         (AuditEvent.__table__, "audit_events"),
         (AuditEventValue.__table__, "audit_event_values"),
@@ -443,6 +598,12 @@ $$ LANGUAGE plpgsql
         DDL("CREATE TRIGGER audit_actor_identities_barrier BEFORE UPDATE OR DELETE "
             "ON audit_actor_identities FOR EACH ROW EXECUTE FUNCTION "
             "audit_reject_identity_mutation()").execute_if(dialect="postgresql"))
+    for table in (AuditArchiveDeletePermit.__table__,
+                  AuditArchiveDeletePermitRow.__table__):
+        sqlalchemy_event.listen(
+            table, "after_create",
+            DDL(f"REVOKE INSERT, UPDATE, DELETE ON {table.name} FROM PUBLIC")
+            .execute_if(dialect="postgresql"))
 
 
 _install_sqlite_audit_barriers()

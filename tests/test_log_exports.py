@@ -476,9 +476,10 @@ def test_json_output_writes_schema_events(app, json_dir):
     with app.app_context():
         s.set("logs_json_enabled", True)
         db.session.commit()
-        logs.emit("dispatch", "structured one", severity="warning",
-                  category="dispatch", execution_id="e-77",
-                  worker_id="w-9", correlation_id="req-3")
+        emitted = logs.emit("dispatch", "structured one", severity="warning",
+                            category="dispatch", execution_id="e-77",
+                            worker_id="w-9", correlation_id="req-3")
+        emitted_sequence = emitted.sequence_no
         record_audit("admin", "page.audit", "/system/audit")
         s.set("logs_json_enabled", False)
         db.session.commit()
@@ -491,12 +492,14 @@ def test_json_output_writes_schema_events(app, json_dir):
     assert op["execution_id"] == "e-77"
     assert op["target_id"] == "w-9"
     assert op["request_id"] == "req-3"
+    assert op["sequence_no"] == emitted_sequence
+    assert op["event_id"] == f"op-{emitted_sequence}"
     assert op["timestamp_utc"].endswith("Z")
     assert "T" in op["timestamp_utc"]
     assert op["host"]
     assert op["instance"]
     au = next(e for e in evs if e["log_type"] == "audit")
-    assert au["event_name"] == "page.audit"
+    assert au["event_name"] == "audit.trail_read"
     assert au["actor_name"] == "admin"
     # IDs are unique — the collector dedup key
     assert len({e["event_id"] for e in evs}) == len(evs)
@@ -533,8 +536,17 @@ def test_json_output_failure_never_breaks_emit(app, tmp_path,
         db.session.commit()
         log_output.reset_config_cache()
         logs.emit("dispatch", "sink is broken but emit survives")
-        assert log_output.status()["dropped"] >= 1
-        assert log_output.status()["last_error"]
+        state = log_output.status()
+        assert state["dropped"] == 0
+        assert state["buffered"] == 1
+        assert state["last_error"]
+        assert state["persistent_last_error"]
+        bad.chmod(0o755)
+        retried = log_output.flush_buffer()
+        assert retried["forwarded"] == 1
+        assert log_output.status()["buffered"] == 0
+        assert log_output.status()["last_success_at"] is not None
+        assert (bad / "sub" / "events.jsonl").exists()
         s.set("logs_json_enabled", False)
         db.session.commit()
         log_output.reset_config_cache()
@@ -722,7 +734,7 @@ def test_local_test_collector_ingests(app, json_dir):
     assert op["execution_id"] == "e-1"
     assert op["request_id"] == "req-9"
     au = next(e for e in parsed if e["log_type"] == "audit")
-    assert au["event_name"] == "user.login"
+    assert au["event_name"] == "user.changed"
 
 
 # ------------------------------------------------------ schema sanity

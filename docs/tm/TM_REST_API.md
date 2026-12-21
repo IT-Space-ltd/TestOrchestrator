@@ -115,7 +115,8 @@ product-managed external destination is the separate append-only file path;
 object-locking or independent retention of that file is a deployment control,
 and no object-storage or external-log-receiver integration is implied.
 
-`GET /audit/catalogue` returns the fixed documented event catalogue. `GET
+`GET /audit/catalogue` returns the fixed documented audit and operational
+event catalogue, including operational severity guidance. `GET
 /audit/reason-policies` returns the non-removable mandatory-reason baseline
 and administrator additions. `POST /audit/reason-policies` accepts
 `{"action":"add"|"remove", "event_code":"...", "reason":"..."}`; the reason
@@ -127,6 +128,66 @@ for the browser lawful-erasure action. It accepts `{"reason":"..."}` with
 at least 10 characters, pseudonymises every audit identity snapshot for the
 user, deactivates the account and audits `user.pseudonymised` atomically.
 Audit events and their future hash-chain content are never rewritten.
+
+## Operational evidence log
+
+Operational-log endpoints have the same administrator-only permission as the
+system operational-log screens. `GET /operational-log/events` returns enriched
+events in reverse time order with normal pagination and supports text search
+`q`, date bounds `from`/`to`, and equality filters for `severity`,
+`component`, `category`, `project_id`, `execution_id`, `worker_id`,
+`correlation_id` or `request_id`, `event_code` and `outcome`. Responses expose
+the nullable `sequence_no` (pre-chain legacy rows deliberately have none),
+instance/product version, actor user id when known, request/correlation ids,
+event code, outcome, truncation marker/full-text hash, chain hashes and complete
+redacted detail payload. Operational rows are read-only through the API. The
+first row of a chained category is the read-only `operational.chain_started`
+event; its details JSON records the chain scope, bootstrap reason, legacy-row
+count and legacy-range hash. Security-category chains are bootstrapped even
+when an installation or upgrade has no historical rows, and an ordinary
+category's critical-entry chain is bootstrapped before its first critical row.
+
+`GET /operational-log/integrity` returns the latest persisted verification
+posture, latest category seals and external anchoring state without running a
+potentially expensive verification synchronously. `GET
+/operational-log/integrity/seals` paginates immutable per-category seals;
+`POST /operational-log/integrity/seals` writes on-demand seals for every
+current category chain and returns `201` (`409` when no chained records exist).
+`GET /operational-log/integrity/verifications` paginates immutable completed
+reports. `POST /operational-log/integrity/verifications` starts a non-blocking
+verification and returns `202`; `GET
+/operational-log/integrity/verifications/{run_id}` returns running in-process
+state or the completed terminal report. Reports state `verified` or the exact
+first failing sequence plus failure nature.
+
+`GET /operational-log/retention` returns per-category policy, effective floor,
+review state, legal-hold summary, archive destination/counts and latest
+archive/failure. `POST` or `PUT` on the same path accepts
+`{"policies":{"system":30},"archive_path":"...","reason":"..."}`;
+a category value may be a number of days or `null`/`"never"` for no automatic
+removal. `audit-trail` defaults to no automatic removal but may be configured;
+security operational categories enforce at least 365 days and never less than
+configured finite audit-trail retention, other operational categories enforce
+the product minimum of 30 days, and the mandatory reason is at least 10
+characters. `POST /operational-log/retention/review`
+confirms upgrade-carried settings with the same mandatory reason. `POST
+/operational-log/retention/run` performs one bounded archive-first retention
+pass over operational categories and the audit trail and reports
+archived/removed counts or legal-hold short-circuiting.
+`GET`, `POST` or `PUT /operational-log/legal-hold` reads or changes the legal
+hold; writes require boolean `enabled` and a reason. `GET
+/operational-log/archives` paginates verified and failed archive batches with
+sequence range, exact row-id inventory, paths and SHA-256 checksums. Archives
+are open JSON Lines plus manifest/checksum sidecars and are verified by
+read-back before removal. Audit-trail archive rows include the immutable actor
+identity snapshot and linked oversize change values so they remain readable
+and hash-verifiable without the product database.
+
+`GET /operational-log/external-output` returns structured-output health:
+process write/drop counters, durable buffered count, retry state, persistent
+last error and last successful delivery time/sink. Delivery is at-least-once;
+receivers deduplicate on `event_id` and use `sequence_no` ordering gaps as
+loss/replay detection hints.
 
 ## Server-clock monitoring
 
@@ -186,9 +247,12 @@ The API exposes versioned JSON representations of the core TM objects:
   project-scoped foreign-XML mapping profiles;
 - administrator extension discovery, health state, enablement, configuration
   references and fault-threshold management;
-- administrator audit-trail reads, the fixed audit-event catalogue,
-  administrator-added mandatory-reason policies and lawful-erasure audit
-  identity pseudonymisation.
+- administrator audit-trail reads, the fixed audit/operational event
+  catalogue, administrator-added mandatory-reason policies and lawful-erasure
+  audit identity pseudonymisation;
+- administrator operational-log reads, integrity seals/verification,
+  retention/review/archive administration, legal hold and structured-output
+  health.
 
 Requirement-specification JSON includes the portable-Markdown `scope` and
 optional specification-level `acceptance_criteria` fields. Create and update

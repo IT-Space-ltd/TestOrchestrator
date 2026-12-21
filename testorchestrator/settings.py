@@ -79,6 +79,11 @@ DEFAULTS = {
     # the sole enhanced backend in 2.0; native-KRE reporting always on.
     "reportinglabs_enabled": True,
     "logs_retention_days": 30,
+    # Operational-log archive destination and stable product-instance identity.
+    # Empty archive path selects the instance-local log-archives directory;
+    # administrators may point it at a mounted durable filesystem path.
+    "operational_log_archive_path": "",
+    "operational_log_instance_id": "",
     # Generated scheduled-report file retention (worker-tick pruning).
     # keep_count: newest files kept per schedule; max_age_days: files older
     # are pruned; total_cap_bytes: hard disk-use ceiling — reaching it stops
@@ -91,7 +96,6 @@ DEFAULTS = {
     # row expire. 0 = keep forever. Projects may override per-key.
     "retention_artifact_days": 0,
     "retention_metadata_days": 0,
-    "logs_max_rows": 20000,
     # CSV export (Admin -> Audit / Operational Logs). Exports never
     # silently truncate — above logs_export_max_rows the request fails
     # and the admin narrows filters. Files expire + mode 0600.

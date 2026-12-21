@@ -165,7 +165,7 @@ def _audit_row(r, tz=None, tz_name="UTC", integrity_status="unverified") -> list
                "object_id": getattr(r, "object_id", ""),
                "reason": getattr(r, "reason", ""),
                "integrity_status": integrity_status}
-    return [f"audit-{r.sequence_no}" if getattr(r, "sequence_no", None)
+    return [f"audit-{r.sequence_no}" if getattr(r, "sequence_no", None) is not None
             else f"audit-legacy-{r.id}", _utc_iso(r.occurred_at),
             "audit", "info", "audit", r.event,
             str(getattr(r, "actor_user_id", "") or ""), actor_name,
@@ -177,16 +177,43 @@ def _audit_row(r, tz=None, tz_name="UTC", integrity_status="unverified") -> list
             _utz.fmt_local(r.occurred_at, tz or _utz.UTC), tz_name]
 
 
+_OPERATIONAL_DETAIL_KEYS = (
+    "instance_id", "product_version", "event_code", "message_truncated",
+    "message_full_hash", "previous_hash", "record_hash",
+)
+
+
+def _operational_export_details(row):
+    from .logschema import redact_details
+    details = redact_details(row.details)
+    if not isinstance(details, dict):
+        return details
+    enriched = dict(details)
+    for key in _OPERATIONAL_DETAIL_KEYS:
+        value = getattr(row, key, None)
+        if value not in (None, ""):
+            enriched[key] = value
+    if getattr(row, "sequence_no", None) is None:
+        enriched["legacy_pre_chain"] = True
+    return enriched
+
+
 def _operational_row(r, tz=None, tz_name="UTC") -> list:
-    from .logschema import redact_text, redact_details
+    from .logschema import redact_text
     from . import usertz as _utz
-    details = redact_details(r.details)
-    return [f"op-{r.id}", _utc_iso(r.occurred_at), "operational",
-            r.severity, r.category, "", "", "", r.project_id or "",
-            r.execution_id or "", "", "", "", r.worker_id or "",
-            r.correlation_id or "", "", redact_text(r.message),
-            json.dumps(details, ensure_ascii=False, default=str)
-            if details else "",
+    details = _operational_export_details(r)
+    sequence_no = getattr(r, "sequence_no", None)
+    event_id = (f"op-{sequence_no}" if sequence_no is not None
+                else f"op-legacy-{r.id}")
+    details_json = (json.dumps(details, ensure_ascii=False, default=str)
+                    if details else "")
+    return [event_id, _utc_iso(r.occurred_at), "operational",
+            r.severity, r.category, getattr(r, "event_code", "") or "",
+            str(getattr(r, "actor_user_id", "") or ""), "",
+            r.project_id or "", r.execution_id or "", "", "", "",
+            r.worker_id or "", r.correlation_id or "",
+            getattr(r, "outcome", "") or "", redact_text(r.message),
+            details_json,
             _utz.fmt_local(r.occurred_at, tz or _utz.UTC), tz_name]
 
 

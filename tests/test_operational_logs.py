@@ -88,16 +88,21 @@ def test_audit_separate_from_logs(client, login_as, app):
             event="execution dispatched").count() == 0
 
 
-def test_prune_respects_retention_and_cap(app, monkeypatch):
+def test_prune_archives_before_age_based_removal(app, tmp_path):
+    from testorchestrator.op_log_retention import save_retention_configuration
     with app.app_context():
         for i in range(5):
             logs.emit("t", f"msg-{i}")
-        # force age-based prune
-        old = logs.OperationalLog.query.first()
+        old = logs.OperationalLog.query.order_by(logs.OperationalLog.id).first()
         old.occurred_at = datetime.now(timezone.utc) - timedelta(days=60)
+        save_retention_configuration(
+            {"system": 30}, str(tmp_path / "archive"), actor_key="admin",
+            reason="retention test window")
         db.session.commit()
-        monkeypatch.setitem(logs.DEFAULTS, "logs_retention_days", 30)
         logs.prune()
         assert logs.OperationalLog.query.filter(
             logs.OperationalLog.occurred_at <
             datetime.now(timezone.utc) - timedelta(days=30)).count() == 0
+        archive = logs.OperationalLogArchive.query.filter_by(status="verified").one()
+        assert archive.row_count == 1
+        assert (tmp_path / "archive").exists()

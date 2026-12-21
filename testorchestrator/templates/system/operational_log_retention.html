@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% block content_class %}wide{% endblock %}
+{% block content %}
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+<div class="card">
+  <h1>Operational log retention</h1>
+  <p class="muted">Retention removal is archive-first: every expired operational
+  or audit-trail batch is written as JSON Lines with a manifest and checksums,
+  read back and verified, and only then removed. The removal count, sequence
+  range and archive reference are recorded in the audit trail. Security-category
+  operational retention can never be shorter than configured finite audit-trail
+  retention.</p>
+  <p><a href="{{ url_for('system.operational_logs') }}">&larr; Operational logs</a></p>
+  {% if state.review_pending %}
+  <p><span class="badge warn">review required</span>
+    Retention values carried through the upgrade are pending administrator
+    review. Security-category floors are enforced even while review is pending.</p>
+  {% else %}
+  <p><span class="badge ok">reviewed</span> Retention configuration has been reviewed.</p>
+  {% endif %}
+  {% if state.legal_hold_enabled %}
+  <p><span class="badge danger">legal hold active</span>
+    All operational-log removal is blocked.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Per-category retention</h2>
+  <form method="post" action="{{ url_for('system.operational_log_retention_save') }}">
+    {{ form.csrf_token }}
+    <table class="audit-table health-table">
+      <thead><tr><th>Category</th><th>Configured days</th><th>Floor</th><th>Effective</th><th>Review</th></tr></thead>
+      <tbody>
+      {% for category, row in state.policies.items()|sort %}
+        <tr>
+          <td><code>{{ category }}</code></td>
+          <td>
+            <input type="number" min="1" max="36500" name="retention_{{ category }}"
+                   value="{{ row.retention_days or '' }}" style="width: 8em">
+            <br><small class="muted">blank = keep indefinitely{% if category == 'audit-trail' %} (the default for the audit trail){% endif %}</small>
+          </td>
+          <td>{{ row.floor_days }} day(s)</td>
+          <td>{% if row.effective_retention_days is none %}never{% else %}{{ row.effective_retention_days }} day(s){% endif %}</td>
+          <td>{% if row.reviewed %}<span class="badge ok">reviewed</span>{% else %}<span class="badge warn">pending</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div class="field">
+      <label for="archive_path">Archive destination</label>
+      <input type="text" id="archive_path" name="archive_path" maxlength="900"
+             value="{{ '' if not state.archive_path_configured else state.archive_root }}"
+             placeholder="instance default: {{ state.archive_root }}">
+      <p class="muted">Local or mounted filesystem path. The open archive format is
+      JSON Lines plus a manifest and SHA-256 checksum sidecars.</p>
+    </div>
+    <div class="field">
+      <label for="retention-reason">Configuration-change reason</label>
+      <input type="text" id="retention-reason" name="reason" required minlength="10" maxlength="500">
+    </div>
+    <button type="submit" class="button primary">Save retention configuration</button>
+  </form>
+  {% if state.review_pending %}
+  <form method="post" action="{{ url_for('system.operational_log_retention_review') }}" class="add-form">
+    {{ form.csrf_token }}
+    <div class="field">
+      <label for="review-reason">Review-confirmation reason</label>
+      <input type="text" id="review-reason" name="reason" required minlength="10" maxlength="500">
+    </div>
+    <button type="submit" class="button">Confirm upgraded configuration</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Legal hold</h2>
+  <p class="muted">The hold blocks operational-log and audit-trail removal alike.</p>
+  <p>Status:
+    {% if state.legal_hold_enabled %}<span class="badge danger">enabled — removal blocked</span>
+    {% else %}<span class="badge ok">disabled</span>{% endif %}
+    {% if state.legal_hold and state.legal_hold.updated_at %}
+    <br><small class="muted">last changed {{ state.legal_hold.updated_at|localtime }}
+      by {{ state.legal_hold.updated_by_key }} — {{ state.legal_hold.reason }}</small>
+    {% endif %}</p>
+  <form method="post" action="{{ url_for('system.operational_log_legal_hold_save') }}">
+    {{ form.csrf_token }}
+    <input type="hidden" name="enabled" value="{{ '0' if state.legal_hold_enabled else '1' }}">
+    <div class="field">
+      <label for="hold-reason">Legal-hold reason</label>
+      <input type="text" id="hold-reason" name="reason" required minlength="10" maxlength="500">
+    </div>
+    <button type="submit" class="button {{ 'danger' if not state.legal_hold_enabled else 'secondary' }}">
+      {{ 'Enable legal hold' if not state.legal_hold_enabled else 'Disable legal hold' }}</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Verified archives</h2>
+  <p>{{ state.archive_count }} verified archive batch(es);
+    {{ state.failure_count }} failed attempt(s). Destination:
+    <code>{{ state.archive_root }}</code>
+    {% if not state.archive_path_configured %}<span class="muted">(instance default)</span>{% endif %}</p>
+  {% if state.latest_archive %}
+  <p>Latest verified batch <code>{{ state.latest_archive.id }}</code>:
+    category {{ state.latest_archive.category }},
+    {{ state.latest_archive.row_count }} row(s), sequences
+    {{ state.latest_archive.first_sequence }}–{{ state.latest_archive.last_sequence }},
+    data SHA-256 <code>{{ state.latest_archive.data_sha256 }}</code>.</p>
+  {% endif %}
+  {% if state.latest_failure %}
+  <p class="error">Latest archive failure {{ state.latest_failure.created_at|localtime }}:
+    {{ state.latest_failure.verification_error }}</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Chain integrity and sealing</h2>
+  <p class="muted">Authentication, configuration, storage, audit-system and
+  critical entries form independent per-category hash chains. Seals are written
+  to the database and to the same administrator-configured external seal anchor
+  used by the audit chain; verification reconstructs live rows together with
+  verified archive evidence.</p>
+  <table class="audit-table health-table">
+    <tbody>
+      <tr><th scope="row">Latest verification</th><td>
+        {% if integrity.latest_verification %}
+          <span class="badge {{ 'ok' if integrity.latest_verification.status == 'verified' else 'danger' }}">{{ integrity.latest_verification.status }}</span>
+          {{ integrity.latest_verification.finished_at|localtime }}
+          · {{ integrity.latest_verification.checked_count }} chained record(s)
+          · {{ integrity.latest_verification.seal_count }} seal(s)
+          {% if integrity.latest_verification.status != 'verified' %}
+            <br><small class="error">first failing sequence {{ integrity.latest_verification.first_failing_sequence }}:
+            {{ integrity.latest_verification.failure_nature }} — {{ integrity.latest_verification.failure_message }}</small>
+          {% endif %}
+        {% else %}<span class="badge warn">unverified</span>
+          <span class="muted">no verification has completed yet</span>{% endif %}
+      </td></tr>
+      <tr><th scope="row">Latest seals</th><td>
+        {% if integrity.latest_seals %}
+          {% for seal in integrity.latest_seals[:6] %}
+            <code>{{ seal.category }}</code> sequence {{ seal.last_sequence }},
+            {{ seal.record_count }} record(s), hash <code>{{ seal.last_hash[:16] }}…</code>{% if not loop.last %}<br>{% endif %}
+          {% endfor %}
+          {% if integrity.seal_count > integrity.latest_seals|length %}
+            <br><small class="muted">{{ integrity.seal_count }} total seal rows</small>
+          {% endif %}
+        {% else %}<span class="muted">no operational-chain seal written yet</span>{% endif %}
+      </td></tr>
+      <tr><th scope="row">External anchoring</th><td>
+        {% if not integrity.external_anchoring.configured %}
+          <span class="badge warn">external anchoring not configured</span>
+        {% elif integrity.external_anchoring.status == 'failed' %}
+          <span class="badge danger">external anchoring failed</span>
+        {% else %}<span class="badge ok">configured</span>{% endif %}
+        <br><small class="muted">{{ integrity.external_anchoring.message }} —
+        configure the shared anchor in <a href="{{ url_for('system.audit_settings') }}">Audit settings</a>.</small>
+      </td></tr>
+    </tbody>
+  </table>
+  <div class="form-actions">
+    <form method="post" action="{{ url_for('system.operational_log_integrity_seal_now') }}" class="inline-form">
+      {{ form.csrf_token }}
+      <button type="submit" class="button secondary">Write seal now</button>
+    </form>
+    <form method="post" action="{{ url_for('system.operational_log_integrity_verify_now') }}" class="inline-form">
+      {{ form.csrf_token }}
+      <button type="submit" class="button">Verify integrity now</button>
+    </form>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Structured output delivery</h2>
+  <table class="audit-table health-table">
+    <tbody>
+      <tr><th scope="row">Store-and-forward buffer</th><td>
+        <span class="badge {{ 'ok' if output.buffered == 0 else 'warn' }}">{{ output.buffered }} undelivered</span>
+        · {{ output.forwarded }} forwarded this process
+      </td></tr>
+      <tr><th scope="row">Last successful delivery</th><td>
+        {% if output.last_success_at %}{{ output.last_success_at|localtime }}
+          {% if output.last_success_sink %}({{ output.last_success_sink }}){% endif %}
+        {% else %}<span class="muted">none recorded</span>{% endif %}
+      </td></tr>
+      <tr><th scope="row">Errors</th><td>
+        {% if output.persistent_last_error or output.last_error %}
+          <span class="badge danger">delivery retrying</span>
+          <code>{{ output.persistent_last_error or output.last_error }}</code>
+        {% else %}<span class="muted">no current delivery error</span>{% endif %}
+      </td></tr>
+    </tbody>
+  </table>
+</div>
+{% endblock %}
