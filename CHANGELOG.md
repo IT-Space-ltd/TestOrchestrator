@@ -181,12 +181,18 @@
   each category chain's last sequence, hash, timestamp and record count as
   immutable database evidence and, when configured, in the shared external
   seal anchor. Background verification recomputes live chains together with
-  verified archive evidence, validates seals and external anchors, runs on a
-  schedule, on demand and after restore or upgrade, and reports either a
-  verified chain or the exact first failing sequence and failure nature.
-  Operational log search and filtering, catalogue, seal and verification
-  state are available in the administrator UI and with equivalent permissions
-  through the REST API and OpenAPI document.
+  verified archive evidence, requires the documented starting record for every
+  security chain even when that chain is otherwise empty and for every ordinary
+  category once critical-entry chain evidence exists, rather than accepting an
+  ordinary zero-linked row, and proves the starting record's sealed legacy
+  range against live or archived chain-scope rows that are structurally
+  unchained; sequence- or hash-bearing rows can never be reinterpreted as
+  legacy evidence. It validates seals and external anchors, runs on a schedule,
+  on demand and after restore or upgrade, and reports either a verified chain or
+  the exact first failing sequence and failure nature. Operational log search
+  and filtering, catalogue, seal and verification state are available in the
+  administrator UI and with equivalent permissions through the REST API and
+  OpenAPI document.
 - **Operational and audit retention, archives, legal hold and delivery buffering.**
   Retention is configured per category with 365-day operational defaults for
   new installations and an audit trail that defaults to indefinite retention but

@@ -29,10 +29,12 @@ def _tm_on(app):
     with app.app_context():
         modules.set_enabled(modules.MODULE_TM, True, "test")
         modules.invalidate_cache()
+        logs._emits_since_prune = 0
     yield
     with app.app_context():
         modules.set_enabled(modules.MODULE_TM, False, "teardown")
         modules.invalidate_cache()
+        logs._emits_since_prune = 0
 
 
 def _api_token(username="admin"):
@@ -48,6 +50,66 @@ def _api_token(username="admin"):
 
 def _make_old(row, days=60):
     row.occurred_at = datetime.now(timezone.utc) - timedelta(days=days)
+
+
+def _manual_chain_row(sequence, message, previous_hash, *, category="auth"):
+    row = OperationalLog(
+        occurred_at=datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc),
+        severity="info", component=category, category=category,
+        source="portal", message=message, details="", sequence_no=sequence,
+        instance_id="manual-test-instance", product_version="2.9.0-test",
+        event_code="operational.auth_event", outcome="success",
+        actor_user_id=None, message_truncated=False,
+        message_full_hash=logs.sha256_text(message),
+        previous_hash=previous_hash)
+    row.record_hash = logs.compute_record_hash(row, previous_hash)
+    return row
+
+
+def _live_legacy_chain_fixture(category="auth"):
+    legacy = OperationalLog(
+        component=category, category=category, severity="info",
+        source="portal", message="live legacy pre-chain row", details="")
+    db.session.add(legacy)
+    db.session.flush()
+    chained = logs.emit(category, "first chained post-legacy entry",
+                        category=category)
+    start = OperationalLog.query.filter_by(
+        category=category, event_code=CHAIN_START_EVENT_CODE).one()
+    return legacy, start, chained
+
+
+def _complete_empty_security_chain_starts():
+    """Give create_all fixtures the migration-managed empty security heads.
+
+    Production fresh/upgrade databases receive all four documented security
+    heads from the migration chain. Runtime tests often exercise only one or
+    two categories; complete only still-empty categories here, never a
+    category with sequence/hash evidence whose head is missing.
+    """
+    added = 0
+    for category in sorted(logs.CHAINED_CATEGORIES):
+        has_start = OperationalLog.query.filter_by(
+            category=category, event_code=CHAIN_START_EVENT_CODE).first()
+        has_sequence_evidence = OperationalLog.query.filter(
+            OperationalLog.category == category,
+            OperationalLog.sequence_no.isnot(None)).first()
+        has_archive = OperationalLogArchive.query.filter_by(
+            category=category, status="verified").first()
+        if has_start is not None or has_sequence_evidence is not None or has_archive is not None:
+            continue
+        legacy_rows = (OperationalLog.query
+                       .filter(OperationalLog.category == category,
+                               OperationalLog.sequence_no.is_(None),
+                               OperationalLog.record_hash == "")
+                       .order_by(OperationalLog.id.asc()).all())
+        sequence = logs.allocate_sequence()
+        db.session.add(logs.new_chain_start_row(
+            category, sequence, legacy_rows,
+            bootstrap_reason="migration-bootstrap"))
+        added += 1
+    db.session.commit()
+    return added
 
 
 def test_enriched_entries_truncation_and_chain_tamper_detection(app):
@@ -88,9 +150,10 @@ def test_enriched_entries_truncation_and_chain_tamper_detection(app):
         assert dispatch_start.sequence_no < critical.sequence_no
         assert critical.previous_hash == dispatch_start.record_hash
         assert critical.record_hash
+        security_heads = _complete_empty_security_chain_starts()
         evaluation = logs.evaluate_operational_chain()
         assert evaluation.status == "verified", evaluation
-        assert evaluation.checked_count == 4
+        assert evaluation.checked_count == 4 + security_heads
 
         row.message = "directly altered content"
         db.session.commit()
@@ -98,6 +161,168 @@ def test_enriched_entries_truncation_and_chain_tamper_detection(app):
         assert evaluation.status == "failed"
         assert evaluation.first_failing_sequence == row.sequence_no
         assert evaluation.failure_nature == "changed content"
+
+
+def test_live_pre_chain_row_alteration_breaks_start_legacy_proof(app):
+    with app.app_context():
+        legacy, start, _chained = _live_legacy_chain_fixture()
+        detail = json.loads(start.details)
+        assert detail["legacy_record_count"] == 1
+        _complete_empty_security_chain_starts()
+        assert logs.evaluate_operational_chain().status == "verified"
+
+        legacy.message = "directly altered live pre-chain content"
+        db.session.commit()
+        evaluation = logs.evaluate_operational_chain()
+        assert evaluation.status == "failed"
+        assert evaluation.first_failing_sequence == start.sequence_no
+        assert evaluation.failure_nature == "changed content"
+        assert "legacy-range hash" in evaluation.failure_message
+
+
+def test_legacy_proof_failure_precedes_later_chain_tamper(app):
+    with app.app_context():
+        legacy, start, chained = _live_legacy_chain_fixture()
+        _complete_empty_security_chain_starts()
+        legacy.message = "altered live pre-chain content"
+        chained.message = "also altered later chain content"
+        db.session.commit()
+
+        evaluation = logs.evaluate_operational_chain()
+        assert evaluation.status == "failed"
+        assert evaluation.first_failing_sequence == start.sequence_no
+        assert evaluation.failure_nature == "changed content"
+        assert "legacy-range hash" in evaluation.failure_message
+
+
+def test_live_pre_chain_row_deletion_breaks_start_legacy_proof(app):
+    with app.app_context():
+        legacy, start, _chained = _live_legacy_chain_fixture()
+        _complete_empty_security_chain_starts()
+        assert logs.evaluate_operational_chain().status == "verified"
+
+        db.session.delete(legacy)
+        db.session.commit()
+        evaluation = logs.evaluate_operational_chain()
+        assert evaluation.status == "failed"
+        assert evaluation.first_failing_sequence == start.sequence_no
+        assert evaluation.failure_nature == "missing record"
+        assert "pre-chain" in evaluation.failure_message
+
+
+def test_ordinary_zero_link_head_is_not_a_valid_chain_start(app):
+    with app.app_context():
+        OperationalLog.query.delete()
+        db.session.commit()
+        row = _manual_chain_row(
+            logs.allocate_sequence(), "ordinary zero-link head", ZERO_HASH)
+        db.session.add(row)
+        db.session.commit()
+        _complete_empty_security_chain_starts()
+
+        evaluation = logs.evaluate_operational_chain()
+        assert evaluation.status == "failed"
+        assert evaluation.first_failing_sequence == row.sequence_no
+        assert evaluation.failure_nature == "missing record"
+        assert "ordinary ZERO-link head" in evaluation.failure_message
+
+
+def test_empty_operational_log_is_not_verified(app):
+    with app.app_context():
+        OperationalLog.query.delete()
+        db.session.commit()
+
+        evaluation = logs.evaluate_operational_chain()
+        assert evaluation.status == "failed"
+        assert evaluation.checked_count == 0
+        assert evaluation.failure_nature == "missing record"
+        assert "documented operational.chain_started" in evaluation.failure_message
+
+
+def test_sequence_bearing_row_cannot_pose_as_legacy_before_start(app):
+    with app.app_context():
+        OperationalLog.query.delete()
+        db.session.commit()
+        impostor = _manual_chain_row(
+            logs.allocate_sequence(), "sequence-bearing zero-link impostor",
+            ZERO_HASH)
+        db.session.add(impostor)
+        db.session.flush()
+        # This malicious state is internally consistent only under the former
+        # verifier bug: the start documents the impostor as legacy evidence,
+        # while the impostor nevertheless carries chain membership fields.
+        start = logs.new_chain_start_row(
+            "auth", logs.allocate_sequence(), [impostor],
+            bootstrap_reason="migration-bootstrap")
+        db.session.add(start)
+        db.session.commit()
+        _complete_empty_security_chain_starts()
+
+        evaluation = logs.evaluate_operational_chain()
+        assert evaluation.status == "failed"
+        assert evaluation.first_failing_sequence == impostor.sequence_no
+        assert evaluation.failure_nature == "missing record"
+        assert "precedes the documented" in evaluation.failure_message
+
+
+def test_deleted_fixed_security_category_is_not_invisible(app):
+    with app.app_context():
+        logs.emit("auth", "auth chain entry before direct deletion",
+                  category="auth")
+        logs.emit("config", "config chain entry remains as evidence",
+                  category="config")
+        _complete_empty_security_chain_starts()
+        assert logs.evaluate_operational_chain().status == "verified"
+
+        OperationalLog.query.filter_by(category="auth").delete()
+        db.session.commit()
+        evaluation = logs.evaluate_operational_chain()
+        assert evaluation.status == "failed"
+        assert evaluation.failure_nature == "missing record"
+        assert "category auth" in evaluation.failure_message
+        assert "documented operational.chain_started" in evaluation.failure_message
+
+
+def test_replaced_chain_segment_fails_at_first_unreplaced_successor(app):
+    with app.app_context():
+        rows = [logs.emit("auth", f"segment replacement original {index}",
+                          category="auth")
+                for index in range(4)]
+        _complete_empty_security_chain_starts()
+        assert logs.evaluate_operational_chain().status == "verified"
+
+        replaced = rows[1:3]
+        for index, row in enumerate(replaced, 1):
+            row.message = f"substituted chain segment row {index}"
+            row.message_full_hash = logs.sha256_text(row.message)
+        replaced[0].record_hash = logs.compute_record_hash(
+            replaced[0], replaced[0].previous_hash)
+        replaced[1].previous_hash = replaced[0].record_hash
+        replaced[1].record_hash = logs.compute_record_hash(
+            replaced[1], replaced[1].previous_hash)
+        db.session.commit()
+
+        evaluation = logs.evaluate_operational_chain()
+        assert evaluation.status == "failed"
+        assert evaluation.first_failing_sequence == rows[3].sequence_no
+        assert evaluation.failure_nature == "broken link"
+
+
+def test_deleted_middle_chain_row_breaks_following_link(app):
+    with app.app_context():
+        rows = [logs.emit("auth", f"middle deletion original {index}",
+                          category="auth")
+                for index in range(3)]
+        _complete_empty_security_chain_starts()
+        assert logs.evaluate_operational_chain().status == "verified"
+        following_sequence = rows[2].sequence_no
+
+        db.session.delete(rows[1])
+        db.session.commit()
+        evaluation = logs.evaluate_operational_chain()
+        assert evaluation.status == "failed"
+        assert evaluation.first_failing_sequence == following_sequence
+        assert evaluation.failure_nature == "broken link"
 
 
 def test_request_context_supplies_correlation_id_automatically(app):
@@ -134,6 +359,16 @@ def test_migration_chain_start_hash_survives_database_round_trip(app):
         # Simulate the migration boundary: pre-upgrade rows have no sequence
         # numbers, so no sequence-bearing rows exist when chain starts insert.
         OperationalLog.query.delete()
+        db.session.commit()
+        db.session.add(OperationalLog(
+            id=legacy_row["id"], occurred_at=legacy_row["occurred_at"],
+            severity=legacy_row["severity"], component=legacy_row["component"],
+            category=legacy_row["category"], project_id=legacy_row["project_id"],
+            execution_id=legacy_row["execution_id"],
+            worker_id=legacy_row["worker_id"],
+            correlation_id=legacy_row["correlation_id"],
+            source=legacy_row["source"], message=legacy_row["message"],
+            details=legacy_row["details"]))
         db.session.commit()
         inserted = migration._insert_operational_chain_starts(
             db.session.connection(), [legacy_row], "migration-test-instance")
@@ -214,9 +449,10 @@ def test_ordinary_category_critical_chain_begins_with_start(app):
         assert detail["legacy_record_count"] == 0
         assert detail["chain_scope"] == "critical-severity entries"
         assert detail["bootstrap_reason"] == "runtime-first-chained-entry"
+        security_heads = _complete_empty_security_chain_starts()
         evaluation = logs.evaluate_operational_chain()
         assert evaluation.status == "verified", evaluation
-        assert evaluation.checked_count == 2
+        assert evaluation.checked_count == 2 + security_heads
 
 
 def test_first_chained_entry_publishes_start_before_row(app, monkeypatch):
@@ -343,26 +579,28 @@ def test_retention_floor_upgrade_review_and_legal_hold(app, tmp_path):
             AuditEvent.detail.contains("legal hold enabled")).count() >= 1
 
 
-def test_verified_archive_removal_legacy_rows_and_chain_boundary(app, tmp_path, monkeypatch):
+def test_verified_archive_removal_legacy_rows_chain_boundary_and_tamper_proof(app, tmp_path, monkeypatch):
     with app.app_context():
         legacy = OperationalLog(
-            component="system", category="system", severity="info",
+            component="system", category="system", severity="critical",
             source="portal", message="legacy pre-chain row", details="")
         db.session.add(legacy)
         db.session.flush()
         old_instant = datetime.now(timezone.utc) - timedelta(days=60)
+        legacy.occurred_at = old_instant
         with monkeypatch.context() as time_patch:
             time_patch.setattr(logs, "_now", lambda: old_instant)
             first = logs.emit("system", "first chained expired row",
                               severity="critical", category="system")
             second = logs.emit("system", "second chained expired row",
                                severity="critical", category="system")
-        _make_old(legacy)
         db.session.commit()
         assert legacy.sequence_no is None
         assert second.previous_hash == first.record_hash
-        chain_start_sequence = OperationalLog.query.filter_by(
-            category="system", event_code=CHAIN_START_EVENT_CODE).one().sequence_no
+        chain_start = OperationalLog.query.filter_by(
+            category="system", event_code=CHAIN_START_EVENT_CODE).one()
+        chain_start_sequence = chain_start.sequence_no
+        assert json.loads(chain_start.details)["legacy_record_count"] == 1
 
         admin = User.query.filter_by(username="admin").one()
         save_retention_configuration(
@@ -401,11 +639,44 @@ def test_verified_archive_removal_legacy_rows_and_chain_boundary(app, tmp_path, 
         continuation = logs.emit("system", "post-archive critical row",
                                  severity="critical", category="system")
         assert continuation.previous_hash == archive.last_chain_hash
+        _complete_empty_security_chain_starts()
         evaluation = logs.evaluate_operational_chain()
         assert evaluation.status == "verified", evaluation
         removal_audit = AuditEvent.query.filter(
             AuditEvent.detail.contains(archive.id)).one()
         assert "archived and removed 4 row(s)" in removal_audit.detail_full
+
+        archived_rows[0]["message"] = "substituted archived legacy content"
+        archived_rows[0]["message_full_hash"] = hashlib.sha256(
+            archived_rows[0]["message"].encode("utf-8")).hexdigest()
+        archive_lines = [
+            json.dumps(payload, ensure_ascii=False, sort_keys=True,
+                       separators=(",", ":")).encode("utf-8")
+            for payload in archived_rows]
+        rewritten_data = b"\n".join(archive_lines) + b"\n"
+        data_files[0].write_bytes(rewritten_data)
+        manifest["data_sha256"] = hashlib.sha256(rewritten_data).hexdigest()
+        manifest["data_size_bytes"] = len(rewritten_data)
+        manifest["row_sha256"] = [hashlib.sha256(line).hexdigest()
+                                  for line in archive_lines]
+        rewritten_manifest = (json.dumps(
+            manifest, ensure_ascii=False, sort_keys=True,
+            indent=2).encode("utf-8") + b"\n")
+        manifest_files[0].write_bytes(rewritten_manifest)
+        db.session.execute(text("DROP TRIGGER operational_log_archives_no_update"))
+        db.session.execute(text(
+            "UPDATE operational_log_archives SET data_sha256 = :data_hash, "
+            "manifest_sha256 = :manifest_hash WHERE id = :archive_id"), {
+                "data_hash": manifest["data_sha256"],
+                "manifest_hash": hashlib.sha256(rewritten_manifest).hexdigest(),
+                "archive_id": archive.id})
+        db.session.commit()
+
+        evaluation = logs.evaluate_operational_chain()
+        assert evaluation.status == "failed"
+        assert evaluation.first_failing_sequence == chain_start_sequence
+        assert evaluation.failure_nature == "changed content"
+        assert "legacy-range hash" in evaluation.failure_message
 
 
 def test_archive_verification_failure_prevents_removal(app, tmp_path, monkeypatch):
@@ -543,7 +814,9 @@ def test_operational_seals_external_anchor_and_archive_aware_verification(app, t
         with monkeypatch.context() as time_patch:
             time_patch.setattr(logs, "_now", lambda: old_instant)
             first = logs.emit("auth", "first sealed auth entry", category="auth")
+        assert first.record_hash
         logs.emit("config", "sealed config entry", category="config")
+        _complete_empty_security_chain_starts()
         seals = create_operational_log_seals(
             seal_type="on_demand", actor_user=admin,
             actor_key="admin", commit=True)
@@ -573,7 +846,9 @@ def test_operational_seals_external_anchor_and_archive_aware_verification(app, t
         db.session.commit()
         summary = run_retention_once(trigger="test")
         assert summary["errors"] == []
-        assert db.session.get(OperationalLog, first.id) is None
+        assert OperationalLog.query.filter_by(category="auth").count() == 0
+        from testorchestrator.op_log_integrity import evaluate_operational_integrity
+        assert evaluate_operational_integrity().status == "verified"
         continuation = logs.emit("auth", "post-archive auth entry",
                                  category="auth")
         archive = OperationalLogArchive.query.filter_by(
@@ -596,6 +871,7 @@ def test_operational_external_anchor_tamper_fails_seal_verification(app, tmp_pat
         settings_mod.set("audit_seal_external_path", str(anchor))
         db.session.commit()
         logs.emit("config", "anchored config entry", category="config")
+        _complete_empty_security_chain_starts()
         seals = create_operational_log_seals(commit=True)
         assert seals
         assert evaluate_operational_integrity().status == "verified"
@@ -614,6 +890,7 @@ def test_operational_integrity_browser_rest_and_openapi(client, app, tmp_path):
         admin_headers = _api_token("admin")
         non_admin_headers = _api_token("test_manager")
         logs.emit("config", "browser-visible config entry", category="config")
+        _complete_empty_security_chain_starts()
 
     client.post("/login", data={"username": "admin",
                                 "password": "TestPassword-12345"})
@@ -781,6 +1058,7 @@ def test_audit_trail_verified_archive_removal_and_chain_reconstruction(app, tmp_
         assert "archived and removed" in removal_audit.detail_full
         assert archive.id in removal_audit.detail_full
         assert evaluate_audit_chain().status == "verified"
+        _complete_empty_security_chain_starts()
         from testorchestrator.op_log_integrity import evaluate_operational_integrity
         assert evaluate_operational_integrity().status == "verified"
 

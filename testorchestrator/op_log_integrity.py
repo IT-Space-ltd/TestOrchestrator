@@ -18,13 +18,15 @@ from types import SimpleNamespace
 
 from .audit_integrity import (CHANGED_CONTENT_FAILURE, EXTERNAL_FAILED,
                               EXTERNAL_NOT_CONFIGURED, EXTERNAL_WRITTEN,
-                              _write_file_anchor, canonical_datetime,
-                              canonical_json, external_anchor_path,
-                              sha256_text)
+                              MISSING_RECORD_FAILURE, _write_file_anchor,
+                              canonical_datetime, canonical_json,
+                              external_anchor_path, sha256_text)
 from .extensions import db
-from .logs import (OperationalLog, OperationalLogArchive,
+from .logs import (CHAIN_START_EVENT_CODE, CHAINED_CATEGORIES,
+                   OperationalLog, OperationalLogArchive,
                    OperationalLogIntegrityRun, OperationalLogSeal, ZERO_HASH,
-                   compute_record_hash, write_emitting_row)
+                   chain_payload, compute_record_hash, legacy_range_hash,
+                   write_emitting_row)
 
 SEAL_FORMAT = "operational-log-seal-sha256-v1"
 CHAIN_OBJECT_TYPE = "operational_log_chain"
@@ -41,6 +43,27 @@ class OperationalIntegrityEvaluation:
     last_hash: str = ""
     seal_count: int = 0
     external_status: str = EXTERNAL_NOT_CONFIGURED
+
+
+@dataclass(frozen=True)
+class CategoryScan:
+    active: bool
+    failure: tuple[int, str, str] | None = None
+    checked: int = 0
+    last_sequence: int | None = None
+    last_hash: str = ""
+    tip: dict | None = None
+    chain_rows: tuple = ()
+
+
+@dataclass(frozen=True)
+class ChainRowsEvaluation:
+    failure: OperationalIntegrityEvaluation | None
+    tips: dict
+    checked_count: int
+    last_sequence: int | None
+    last_hash: str
+    rows_by_category: dict
 
 
 class OperationalEvidenceError(Exception):
@@ -73,11 +96,12 @@ def _evaluation(status: str, sequence=None, nature="", message="", checked=0,
 
 
 def _archive_namespace(payload: dict) -> SimpleNamespace:
-    keys = ("sequence_no", "occurred_at", "severity", "component", "category",
-            "project_id", "execution_id", "worker_id", "correlation_id",
-            "source", "instance_id", "product_version", "event_code", "outcome",
-            "actor_user_id", "message", "message_truncated", "message_full_hash",
-            "details", "previous_hash", "record_hash")
+    keys = ("id", "sequence_no", "occurred_at", "severity", "component",
+            "category", "project_id", "execution_id", "worker_id",
+            "correlation_id", "source", "instance_id", "product_version",
+            "event_code", "outcome", "actor_user_id", "message",
+            "message_truncated", "message_full_hash", "details",
+            "previous_hash", "record_hash")
     return SimpleNamespace(**{key: payload.get(key) for key in keys})
 
 
@@ -86,6 +110,32 @@ def _evidence_error(archive: OperationalLogArchive, nature: str,
     sequence = archive.last_sequence or archive.first_sequence or 0
     return OperationalEvidenceError(
         sequence, nature, f"archive {archive.id}: {message}")
+
+
+def _parse_archive_payloads(archive: OperationalLogArchive, data: bytes,
+                            manifest_bytes: bytes) -> tuple[dict, list[dict]]:
+    try:
+        manifest = json.loads(manifest_bytes.decode("utf-8"))
+        lines = data.splitlines()
+        payloads = [json.loads(line.decode("utf-8")) for line in lines]
+    except ValueError as exc:
+        raise _evidence_error(
+            archive, CHANGED_CONTENT_FAILURE, "archive JSON is unreadable") from exc
+    if (not isinstance(manifest, dict) or
+            any(not isinstance(payload, dict) for payload in payloads)):
+        raise _evidence_error(
+            archive, CHANGED_CONTENT_FAILURE,
+            "archive JSON structure does not match the open format")
+    return manifest, payloads
+
+
+def _archive_ids_csv(archive: OperationalLogArchive, payloads: list[dict]) -> str:
+    try:
+        return ",".join(str(int(payload.get("id"))) for payload in payloads)
+    except (TypeError, ValueError) as exc:
+        raise _evidence_error(
+            archive, CHANGED_CONTENT_FAILURE,
+            "archive row identity inventory is incomplete") from exc
 
 
 def _read_verified_archive(archive: OperationalLogArchive) -> list[SimpleNamespace]:
@@ -102,20 +152,14 @@ def _read_verified_archive(archive: OperationalLogArchive) -> list[SimpleNamespa
     if _sha256_bytes(manifest_bytes) != archive.manifest_sha256:
         raise _evidence_error(
             archive, CHANGED_CONTENT_FAILURE, "archive manifest checksum does not match")
-    try:
-        manifest = json.loads(manifest_bytes.decode("utf-8"))
-        lines = data.splitlines()
-        payloads = [json.loads(line.decode("utf-8")) for line in lines]
-    except ValueError as exc:
-        raise _evidence_error(
-            archive, CHANGED_CONTENT_FAILURE, "archive JSON is unreadable") from exc
+    manifest, payloads = _parse_archive_payloads(archive, data, manifest_bytes)
     if (manifest.get("format_version") != archive.format_version or
             manifest.get("row_count") != archive.row_count or
             manifest.get("data_sha256") != archive.data_sha256 or
             len(payloads) != archive.row_count):
         raise _evidence_error(
             archive, CHANGED_CONTENT_FAILURE, "archive manifest content does not match")
-    ids_csv = ",".join(str(int(payload.get("id"))) for payload in payloads)
+    ids_csv = _archive_ids_csv(archive, payloads)
     if archive.row_ids_csv and (ids_csv != archive.row_ids_csv or
                                 manifest.get("row_ids_csv") != archive.row_ids_csv):
         raise _evidence_error(
@@ -126,26 +170,61 @@ def _read_verified_archive(archive: OperationalLogArchive) -> list[SimpleNamespa
         if payload.get("category") != archive.category:
             raise _evidence_error(
                 archive, CHANGED_CONTENT_FAILURE, "archive row category does not match")
-        if payload.get("record_hash"):
-            rows.append(_archive_namespace(payload))
+        rows.append(_archive_namespace(payload))
     return rows
 
 
-def _add_evidence_row(rows: dict[int, object], row) -> None:
-    if row.sequence_no is None:
-        return
-    sequence = int(row.sequence_no)
-    existing = rows.get(sequence)
-    if existing is not None and existing.record_hash != row.record_hash:
+def _evidence_fingerprint(row) -> str:
+    """Canonical semantic content used to detect live/archive divergence."""
+    return canonical_json({
+        "content": chain_payload(row),
+        "previous_hash": getattr(row, "previous_hash", "") or "",
+        "record_hash": getattr(row, "record_hash", "") or "",
+    })
+
+
+def _evidence_sequence_or_zero(row) -> int:
+    try:
+        return int(row.sequence_no) if row.sequence_no is not None else 0
+    except (TypeError, ValueError):
+        return 0
+
+
+def _add_evidence_row(rows_by_key: dict, row) -> None:
+    try:
+        row_id = int(row.id)
+    except (TypeError, ValueError) as exc:
         raise OperationalEvidenceError(
-            sequence, CHANGED_CONTENT_FAILURE,
-            "conflicting live/archive evidence exists for one sequence number")
-    rows[sequence] = row
+            _evidence_sequence_or_zero(row), CHANGED_CONTENT_FAILURE,
+            "operational evidence row has no stable row id") from exc
+    try:
+        sequence = int(row.sequence_no) if row.sequence_no is not None else None
+    except (TypeError, ValueError) as exc:
+        raise OperationalEvidenceError(
+            0, CHANGED_CONTENT_FAILURE,
+            "operational evidence row has an unreadable sequence number") from exc
+    error_sequence = sequence if sequence is not None else 0
+    fingerprint = canonical_json({
+        "id": row_id,
+        "content_fingerprint": _evidence_fingerprint(row),
+    })
+    key = ("sequence", sequence) if sequence is not None else ("legacy", row_id)
+    existing = rows_by_key.get(key)
+    if existing is not None and existing[1] != fingerprint:
+        raise OperationalEvidenceError(
+            error_sequence, CHANGED_CONTENT_FAILURE,
+            "conflicting live/archive evidence exists for one operational row")
+    rows_by_key[key] = (row, fingerprint)
 
 
-def chain_rows_by_category() -> dict[str, list[object]]:
-    """Reconstruct chained rows from verified archives plus live rows."""
-    evidence: dict[str, dict[int, object]] = {}
+def evidence_rows_by_category() -> dict[str, list[object]]:
+    """Reconstruct all operational evidence from verified archives plus live rows.
+
+    Unchained rows are deliberately included. They are the pre-chain legacy
+    evidence whose exact content is sealed by each documented chain-start
+    record; dropping them would make alteration or deletion invisible.
+    """
+    rows_by_key: dict[tuple, tuple[object, str]] = {}
     archives = (OperationalLogArchive.query
                 .filter(OperationalLogArchive.status == "verified",
                         OperationalLogArchive.category != "audit-trail")
@@ -153,17 +232,29 @@ def chain_rows_by_category() -> dict[str, list[object]]:
                           OperationalLogArchive.id.asc())
                 .all())
     for archive in archives:
-        category_rows = evidence.setdefault(archive.category, {})
         for row in _read_verified_archive(archive):
-            _add_evidence_row(category_rows, row)
-    live_rows = (OperationalLog.query
-                 .filter(OperationalLog.record_hash != "")
-                 .order_by(OperationalLog.sequence_no.asc())
-                 .all())
+            _add_evidence_row(rows_by_key, row)
+    live_rows = OperationalLog.query.order_by(OperationalLog.id.asc()).all()
     for row in live_rows:
-        _add_evidence_row(evidence.setdefault(row.category or "system", {}), row)
-    return {category: [rows[key] for key in sorted(rows)]
-            for category, rows in evidence.items()}
+        _add_evidence_row(rows_by_key, row)
+
+    grouped: dict[str, list[object]] = {}
+    for row, _fingerprint in rows_by_key.values():
+        grouped.setdefault(getattr(row, "category", "") or "system", []).append(row)
+    return {
+        category: sorted(rows, key=lambda row: (
+            row.sequence_no is None, row.sequence_no or 0, int(row.id)))
+        for category, rows in grouped.items()
+    }
+
+
+def chain_rows_by_category() -> dict[str, list[object]]:
+    """Compatibility view of sequence-bearing hash rows by category."""
+    return {
+        category: [row for row in rows
+                   if row.sequence_no is not None and row.record_hash]
+        for category, rows in evidence_rows_by_category().items()
+    }
 
 
 def _chain_row_failure(row, previous_hash: str,
@@ -181,8 +272,123 @@ def _chain_row_failure(row, previous_hash: str,
     return None
 
 
-def _scan_category_rows(category: str, rows: list[object]):
-    """Validate one category and return failure plus successfully scanned state."""
+def _row_in_chain_scope(category: str, row) -> bool:
+    return (category in CHAINED_CATEGORIES or
+            (row.severity or "") == "critical" or
+            (row.event_code or "") == CHAIN_START_EVENT_CODE or
+            bool(row.previous_hash or row.record_hash))
+
+
+def _chain_scope_rows(category: str, rows: list[object]) -> list[object]:
+    return [row for row in rows if _row_in_chain_scope(category, row)]
+
+
+def _sequence_rows(rows) -> list[object]:
+    return sorted((row for row in rows if row.sequence_no is not None),
+                  key=lambda row: (int(row.sequence_no), int(row.id)))
+
+
+def _missing_start_failure(category: str, rows: list[object]) -> tuple[int, str, str]:
+    sequence_rows = _sequence_rows(rows)
+    if not sequence_rows:
+        return (0, MISSING_RECORD_FAILURE,
+                f"category {category} has chain-scope evidence but no documented "
+                "operational.chain_started record")
+    first = sequence_rows[0]
+    if (first.previous_hash or "") == ZERO_HASH and (first.record_hash or ""):
+        message = (f"category {category} begins with an ordinary ZERO-link head "
+                   "row; a documented operational.chain_started record is required")
+    else:
+        message = (f"category {category} has sequence-bearing chain evidence but "
+                   "no documented operational.chain_started record")
+    return int(first.sequence_no), MISSING_RECORD_FAILURE, message
+
+
+def _ordered_chain_starts(rows: list[object]) -> list[object]:
+    starts = [row for row in rows
+              if (row.event_code or "") == CHAIN_START_EVENT_CODE]
+    return sorted(starts, key=lambda row: (
+        row.sequence_no is None, row.sequence_no or 0, int(row.id)))
+
+
+def _chain_start_selection_failure(category: str, starts: list[object]):
+    if len(starts) <= 1:
+        return None
+    extra = starts[1]
+    sequence = int(extra.sequence_no or 0)
+    return (sequence, CHANGED_CONTENT_FAILURE,
+            f"category {category} has multiple operational.chain_started records")
+
+
+def _pre_chain_rows(start, rows: list[object]) -> list[object]:
+    """Rows eligible for the starting record's unchained legacy proof.
+
+    Legacy evidence is structural, not merely low-order: it must have neither
+    a sequence number nor chain-hash metadata. A sequence-bearing row before
+    the documented start is malformed chain evidence and is handled as a
+    verification failure instead of being laundered into this legacy range.
+    """
+    return sorted(
+        (row for row in rows
+         if int(row.id) != int(start.id) and row.sequence_no is None and
+         not (row.previous_hash or row.record_hash)),
+        key=lambda row: int(row.id))
+
+
+def _pre_start_sequence_failure(category: str, start, rows: list[object]):
+    start_sequence = int(start.sequence_no)
+    for row in _sequence_rows(rows):
+        sequence = int(row.sequence_no)
+        if sequence >= start_sequence:
+            break
+        if int(row.id) == int(start.id):
+            continue
+        return (sequence, MISSING_RECORD_FAILURE,
+                f"category {category} sequence-bearing chain evidence precedes "
+                "the documented operational.chain_started record")
+    return None
+
+
+def _unsequenced_chain_fragment_failure(category: str, start, rows: list[object]):
+    for row in sorted(rows, key=lambda item: int(item.id)):
+        if (int(row.id) != int(start.id) and row.sequence_no is None and
+                bool(row.previous_hash or row.record_hash)):
+            return (int(start.sequence_no or 0), CHANGED_CONTENT_FAILURE,
+                    f"category {category} has an unsequenced row carrying "
+                    "hash-chain fields")
+    return None
+
+
+def _legacy_proof_failure(category: str, start, rows: list[object]):
+    sequence = int(start.sequence_no or 0)
+    try:
+        details = json.loads(start.details or "{}")
+    except (TypeError, ValueError):
+        return (sequence, CHANGED_CONTENT_FAILURE,
+                "the chain-start record does not carry readable legacy evidence details")
+    if not isinstance(details, dict):
+        return (sequence, CHANGED_CONTENT_FAILURE,
+                "the chain-start record does not document its legacy evidence range")
+    expected_hash = details.get("legacy_range_sha256")
+    expected_count = details.get("legacy_record_count")
+    if (details.get("category") != category or
+            not isinstance(expected_hash, str) or len(expected_hash) != 64 or
+            not isinstance(expected_count, int) or expected_count < 0):
+        return (sequence, CHANGED_CONTENT_FAILURE,
+                "the chain-start record does not document its legacy evidence range")
+    legacy_rows = _pre_chain_rows(start, rows)
+    if len(legacy_rows) < expected_count:
+        return (sequence, MISSING_RECORD_FAILURE,
+                "pre-chain operational evidence is missing; the starting record's "
+                "legacy range cannot be reconstructed")
+    actual_hash = legacy_range_hash(legacy_rows)
+    if len(legacy_rows) != expected_count or actual_hash != expected_hash:
+        return (sequence, CHANGED_CONTENT_FAILURE,
+                "the starting record's legacy-range hash no longer matches")
+    return None
+
+
+def _scan_linked_rows(category: str, rows: tuple):
     previous_hash = ZERO_HASH
     checked = 0
     last_sequence = None
@@ -194,11 +400,67 @@ def _scan_category_rows(category: str, rows: list[object]):
             return (sequence,) + failure, checked, last_sequence, last_hash
         previous_hash = row.record_hash
         checked += 1
-        if last_sequence is None or sequence > last_sequence:
-            last_sequence = sequence
-            last_hash = row.record_hash
+        last_sequence = sequence
+        last_hash = row.record_hash
     return None, checked, last_sequence, last_hash
 
+
+def _scan_category_rows(category: str, rows: list[object]) -> CategoryScan:
+    """Validate one category's documented head, chain links and legacy proof."""
+    scope_rows = _chain_scope_rows(category, rows)
+    if not scope_rows:
+        if category in CHAINED_CATEGORIES:
+            return CategoryScan(active=True, failure=(
+                0, MISSING_RECORD_FAILURE,
+                f"category {category} has no documented "
+                "operational.chain_started record"))
+        return CategoryScan(active=False)
+    starts = _ordered_chain_starts(scope_rows)
+    if not starts:
+        return CategoryScan(active=True, failure=_missing_start_failure(
+            category, scope_rows))
+    failures = []
+    selection_failure = _chain_start_selection_failure(category, starts)
+    if selection_failure is not None:
+        failures.append(selection_failure)
+    start = starts[0]
+    if start.sequence_no is None:
+        return CategoryScan(active=True, failure=(
+            0, MISSING_RECORD_FAILURE,
+            "the documented operational chain starting record has no sequence"))
+
+    start_sequence = int(start.sequence_no)
+    chained = tuple(_sequence_rows(
+        row for row in scope_rows
+        if row.sequence_no is not None and
+        int(row.sequence_no) >= start_sequence))
+    if not chained or int(chained[0].id) != int(start.id):
+        return CategoryScan(active=True, failure=(
+            start_sequence, MISSING_RECORD_FAILURE,
+            "the documented operational.chain_started record is not the chain head"))
+    chain_failure, checked, last_sequence, last_hash = _scan_linked_rows(
+        category, chained)
+    if chain_failure is not None:
+        failures.append(chain_failure)
+    pre_start_failure = _pre_start_sequence_failure(category, start, scope_rows)
+    if pre_start_failure is not None:
+        failures.append(pre_start_failure)
+    fragment_failure = _unsequenced_chain_fragment_failure(
+        category, start, scope_rows)
+    if fragment_failure is not None:
+        failures.append(fragment_failure)
+    legacy_failure = _legacy_proof_failure(category, start, scope_rows)
+    if legacy_failure is not None:
+        failures.append(legacy_failure)
+    if failures:
+        return CategoryScan(
+            active=True, failure=min(failures, key=lambda item: item[0]),
+            checked=checked, last_sequence=last_sequence,
+            last_hash=last_hash, chain_rows=chained)
+    tip = _category_tip(list(chained))
+    return CategoryScan(active=True, checked=checked,
+                        last_sequence=last_sequence, last_hash=last_hash,
+                        tip=tip, chain_rows=chained)
 
 def _merge_latest(sequence, hash_value, last_sequence, last_hash):
     if sequence is not None and (last_sequence is None or sequence > last_sequence):
@@ -217,26 +479,36 @@ def _category_tip(rows: list[object]) -> dict:
 
 
 def _evaluate_chain_rows(categories: dict[str, list[object]],
-                         external_status: str):
+                         external_status: str) -> ChainRowsEvaluation:
     checked = 0
     last_sequence = None
     last_hash = ""
     tips = {}
-    for category in sorted(categories):
-        rows = categories[category]
-        failure, category_checked, category_sequence, category_hash = (
-            _scan_category_rows(category, rows))
-        checked += category_checked
+    rows_by_category = {}
+    failures = []
+    scan_categories = sorted(set(categories) | set(CHAINED_CATEGORIES))
+    for category in scan_categories:
+        scan = _scan_category_rows(category, categories.get(category, []))
+        if not scan.active:
+            continue
+        rows_by_category[category] = scan.chain_rows
+        checked += scan.checked
         last_sequence, last_hash = _merge_latest(
-            category_sequence, category_hash, last_sequence, last_hash)
-        if failure is not None:
-            sequence, nature, message = failure
-            return (_evaluation("failed", sequence, nature, message, checked,
-                                external_status=external_status),
-                    tips, checked, last_sequence, last_hash)
-        if rows:
-            tips[category] = _category_tip(rows)
-    return None, tips, checked, last_sequence, last_hash
+            scan.last_sequence, scan.last_hash, last_sequence, last_hash)
+        if scan.failure is not None:
+            failures.append(scan.failure)
+        elif scan.tip:
+            tips[category] = scan.tip
+    if failures:
+        sequence, nature, message = min(failures, key=lambda item: item[0])
+        failure = _evaluation(
+            "failed", sequence, nature, message, checked,
+            external_status=external_status)
+        return ChainRowsEvaluation(
+            failure, tips, checked, last_sequence, last_hash,
+            rows_by_category)
+    return ChainRowsEvaluation(
+        None, tips, checked, last_sequence, last_hash, rows_by_category)
 
 
 def operational_seal_payload(seal_type: str, category: str, first_sequence: int,
@@ -326,15 +598,17 @@ def create_operational_log_seals(*, seal_type: str = "on_demand", actor_user=Non
     from .audit_foundation import write_audit_record
 
     try:
-        categories = chain_rows_by_category()
+        categories = evidence_rows_by_category()
     except OperationalEvidenceError as exc:
         raise ValueError(f"operational chain evidence is unavailable: {exc}") from exc
-    failure, tips, _checked, _last_sequence, _last_hash = _evaluate_chain_rows(
+    chain_evaluation = _evaluate_chain_rows(
         categories, operational_external_anchor_status()["status"])
-    if failure is not None:
+    if chain_evaluation.failure is not None:
+        failure = chain_evaluation.failure
         raise ValueError(
             f"refusing to seal a broken operational chain at sequence "
             f"{failure.first_failing_sequence}: {failure.failure_message}")
+    tips = chain_evaluation.tips
     if not tips:
         return []
 
@@ -447,14 +721,17 @@ def evaluate_operational_integrity() -> OperationalIntegrityEvaluation:
     """Reconstruct chains from archive+live evidence and validate all seals."""
     external_state = operational_external_anchor_status()["status"]
     try:
-        categories = chain_rows_by_category()
+        categories = evidence_rows_by_category()
     except OperationalEvidenceError as exc:
         return _evaluation("failed", exc.sequence, exc.nature, exc.message,
                            external_status=external_state)
-    failure, _tips, checked, last_sequence, last_hash = _evaluate_chain_rows(
-        categories, external_state)
+    chain_evaluation = _evaluate_chain_rows(categories, external_state)
+    checked = chain_evaluation.checked_count
+    last_sequence = chain_evaluation.last_sequence
+    last_hash = chain_evaluation.last_hash
     seal_count = OperationalLogSeal.query.count()
-    if failure is not None:
+    if chain_evaluation.failure is not None:
+        failure = chain_evaluation.failure
         return _evaluation(
             "failed", failure.first_failing_sequence, failure.failure_nature,
             failure.failure_message, checked, last_sequence, last_hash,
@@ -464,7 +741,8 @@ def evaluate_operational_integrity() -> OperationalIntegrityEvaluation:
     seals = OperationalLogSeal.query.order_by(OperationalLogSeal.id.asc()).all()
     for seal in seals:
         failure_text = _seal_validation_failure(
-            seal, categories.get(seal.category, []), external_hashes, external_error)
+            seal, chain_evaluation.rows_by_category.get(seal.category, ()),
+            external_hashes, external_error)
         if failure_text:
             return _evaluation(
                 "failed", int(seal.last_sequence), "seal mismatch", failure_text,

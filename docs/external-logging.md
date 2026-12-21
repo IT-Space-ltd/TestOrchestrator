@@ -49,8 +49,17 @@ operator action: it precedes the first chained row in the authentication,
 configuration, storage and audit-system categories, and the first
 critical-severity chained row in any other operational category. Its raw
 details JSON records the chain scope, bootstrap reason, legacy-row count and
-legacy-range hash. Forward it like any other event and deduplicate it by
-`event_id`; legacy rows before the chain remain explicitly marked pre-chain.
+legacy-range hash. Those values are load-bearing evidence: operational-chain
+verification requires this documented starting record rather than an ordinary
+zero-linked row. Each authentication, configuration, storage and audit-system
+chain must have its documented head even when the category is otherwise empty;
+archive evidence can supply that head after legitimate archive-first removal.
+Verification recomputes every chain-scope structurally unchained pre-chain row,
+whether still live or already archived, against the starting record's count and
+range hash. Rows carrying a sequence number or chain-hash metadata are never
+eligible as unchained legacy evidence. Forward the starting record like any
+other event and deduplicate it by `event_id`; legacy rows before the chain
+remain explicitly marked pre-chain.
 
 ## 2. Optional JSON output
 

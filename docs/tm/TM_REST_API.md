@@ -158,7 +158,12 @@ reports. `POST /operational-log/integrity/verifications` starts a non-blocking
 verification and returns `202`; `GET
 /operational-log/integrity/verifications/{run_id}` returns running in-process
 state or the completed terminal report. Reports state `verified` or the exact
-first failing sequence plus failure nature.
+first failing sequence plus failure nature. Verification requires the documented
+`operational.chain_started` record for each chained category, including every
+security category even when otherwise empty, and does not accept an ordinary
+zero-linked row as a chain head. It recomputes live or archived chain-scope
+structurally unchained legacy rows against the starting record's legacy-range
+hash and count; sequence- or hash-bearing rows are never legacy evidence.
 
 `GET /operational-log/retention` returns per-category policy, effective floor,
 review state, legal-hold summary, archive destination/counts and latest
