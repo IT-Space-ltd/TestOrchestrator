@@ -98,6 +98,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T85 | GX: validation support — validation pack, ALCOA+ mapping, system information page, install verification, configuration baseline, periodic review report | pending | 0 |  |
 | T86 | GX: Delta-3 final acceptance pass — all section-12 criteria including performance evidence | pending | 0 |  |
 | T89 | UI: restructure sidebar project navigation — project block becomes a submenu under the Projects entry, labeled with the project name itself instead of the static 'Current project' caption | pending | 0 |  |
+| T90 | UI: divide administration settings into module groups — Settings/General, Settings/Drumlin, Settings/Firn instead of one flat mixed list | pending | 0 |  |
 
 ## Task details
 
@@ -1897,3 +1898,49 @@ structure is wrong. Requirements:
   stays as is unless the nesting makes it redundant; if kept, no
   duplicate "Current project" caption may appear anywhere.
 - No new front-end libraries; server-rendered, design system styles.
+
+### T90
+
+User review feedback 2026-12-21: settings are not divided into modules.
+Required structure under Administration > Settings: three groups —
+General, Drumlin (the test-management module), Firn (the orchestration
+module). Naming uses the product names (Arktos Drumlin / Arktos Firn,
+per branding.py); the group labels should read "General", "Drumlin",
+"Firn" — match how module names are presented elsewhere in the UI.
+
+Required behavior:
+
+- Inventory every settings surface first: the flat entries in the
+  admin Settings submenu in templates/base.html (Overview, Health &
+  services, Network & certificates, Database, Users, SSO &
+  authentication, Workers & runtimes, Infrastructure, Credentials,
+  Reconciliation, Backup & restore, Modules, Text templates), the
+  /tm/settings/* family (api, attachments, copy, custom-fields,
+  documents, extensions, home-page, issue-trackers, project-options,
+  repositories, requirement-sources, review, storage), Delta-3 additions
+  (audit-settings, alarm-settings), and any Firn/orchestration-specific
+  configuration pages. Every entry lands in exactly one group — none
+  dropped, none duplicated.
+- General holds system-wide concerns: users, SSO/auth, network,
+  database, backup/restore, modules themselves, health, audit/alarms,
+  credentials/secrets, workers, licensing/about/changelog-style pages.
+  Drumlin holds TM-global configuration (its /tm/settings family, text
+  templates). Firn holds orchestration configuration (infrastructure,
+  integrations, reconciliation, runtime/dispatch configuration).
+- Module gating: when a module is disabled, its group does not render
+  (or renders disabled per the existing module-gating convention in the
+  codebase — pick what the codebase already does for module-dependent
+  navigation and apply it consistently). General always renders.
+- The groups are visible as labeled sections or nested disclosures in
+  the Settings submenu — follow the existing nav-sub/nav-sub-nested
+  pattern and cookie-persisted open-state convention already in
+  base.html. Exactly one organizational scheme, consistently applied.
+- The Overview page and every settings page's breadcrumbs/titles must
+  reflect the grouping so the structure is visible outside the sidebar
+  too.
+- T68's invariant stands: regression-test the exact top-level entry
+  list and extend coverage to the settings group structure.
+- Settings URLs may stay as they are (no route churn) — this is a
+  navigation/organization change, not a routing refactor, unless a
+  small number of redirects makes the structure honest.
+- No new front-end libraries; server-rendered, design system.
