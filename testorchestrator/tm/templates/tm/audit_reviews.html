@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Audit reviews · Arktos Drumlin{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Audit reviews</h1><p class="muted">Scoped, signed review of audit-trail entries and coverage gaps.</p></div>
+  <div class="btn-row">
+    <a class="button primary" href="{{ url_for('tm.audit_review_new') }}">New review</a>
+    <a class="button secondary" href="{{ url_for('tm.audit_review_coverage') }}">Coverage</a>
+    <a class="button secondary" href="{{ url_for('tm.audit_exceptions') }}">Exceptions register</a>
+    {% if current_user.is_admin %}<a class="button secondary" href="{{ url_for('tm.audit_review_settings') }}">Review settings</a>{% endif %}
+  </div>
+</div>
+{% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}{% endwith %}
+<form method="get" class="filter-bar">
+  <div class="field"><label for="status">Status</label><select id="status" name="status"><option value="">All</option><option value="open"{% if status == 'open' %} selected{% endif %}>Open</option><option value="completed"{% if status == 'completed' %} selected{% endif %}>Completed</option></select></div>
+  <div class="form-actions"><button class="button secondary sm">Filter</button></div>
+</form>
+<details class="card audit-export-panel">
+  <summary><strong>Export filtered audit data</strong> <span class="muted">CSV, JSON or PDF through the bounded export mechanism</span></summary>
+  <form method="get" action="{{ url_for('main.audit_export') }}" class="filter-bar">
+    <div class="field"><label for="export-actor">Actor</label><input id="export-actor" name="actor"></div>
+    <div class="field"><label for="export-event">Event</label><input id="export-event" name="event" placeholder="legacy key or event text"></div>
+    <div class="field"><label for="export-event-code">Event code</label><input id="export-event-code" name="event_code" placeholder="tm.object_changed"></div>
+    <div class="field"><label for="export-object-type">Object type</label><input id="export-object-type" name="object_type"></div>
+    <div class="field"><label for="export-project">Project id</label><input id="export-project" name="project_id"></div>
+    <div class="field"><label for="export-from">From</label><input id="export-from" type="date" name="from"></div>
+    <div class="field"><label for="export-to">To</label><input id="export-to" type="date" name="to"></div>
+    <div class="field"><label for="export-format">Format</label><select id="export-format" name="format"><option value="csv">CSV</option><option value="json">JSON</option><option value="pdf">PDF</option></select></div>
+    <div class="form-actions"><button class="button secondary sm">Export</button></div>
+  </form>
+  <p class="muted">Exports use the same fixed filter snapshot and row caps everywhere; large exports continue as downloadable background jobs.</p>
+</details>
+<section class="card">
+{% if reviews %}
+<table class="data-table">
+  <thead><tr><th>Review</th><th>Scope</th><th>Status / result</th><th>Entries</th><th>Created</th><th>Completed</th></tr></thead>
+  <tbody>
+  {% for review in reviews %}
+  <tr>
+    <td><a class="mono" href="{{ url_for('tm.audit_review_detail', review_id=review.id) }}">{{ review.id[:8] }}</a>{% if review.critical_only %}<br><span class="badge warning">critical events</span>{% endif %}</td>
+    <td>{{ review.scope_start|localtime }} – {{ review.scope_end|localtime }}<br><small class="muted">{% if review.project_id %}project {{ review.project_id }}{% else %}all projects{% endif %}{% if review.plan_id %} · plan{% endif %}{% if review.build_id %} · build{% endif %}{% if review.event_category %} · {{ review.event_category }}{% endif %}</small></td>
+    <td><span class="badge{% if review.status == 'completed' %} success{% endif %}">{{ review.status }}</span>{% if review.result %}<br>{{ result_labels.get(review.result, review.result) }}{% endif %}</td>
+    <td>{{ review.signed_entry_count }} signed / {{ review.entry_count }} in scope{% if review.own_entry_count %}<br><span class="badge warning">{{ review.own_entry_count }} self-generated left open</span>{% endif %}</td>
+    <td>{{ review.created_by }}<br><small class="muted">{{ review.created_at|localtime }}</small></td>
+    <td>{% if review.completed_at %}{{ review.completed_by }}<br><small class="muted">{{ review.completed_at|localtime }}</small>{% else %}—{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if pagination.pages > 1 %}<p class="muted">Page {{ pagination.page }} of {{ pagination.pages }}</p>{% endif %}
+{% else %}<p class="empty">No audit reviews yet.</p>{% endif %}
+</section>
+{% endblock %}

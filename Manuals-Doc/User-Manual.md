@@ -2842,6 +2842,24 @@ Signature-required automatic result projection cannot perform a human
 re-authentication ceremony and is refused; publish the result through the
 interactive manual-publish flow instead.
 
+### Audit review and record history
+
+Plan and build pages can show an **unreviewed audit entries** indicator when
+the installation uses periodic audit review. The indicator is evidence-status
+information, not a defect in the plan or build itself. If the project option
+requires audit review before build closure, closure is refused until all
+in-scope audit entries have been covered by completed reviews; correct the
+coverage gap rather than deleting or editing immutable evidence.
+
+Test cases, requirements, plans, builds and executions provide a **History**
+view. It shows audit evidence attached to that object and
+its relevant child records in a stable time-ordered table, including actor,
+event, outcome, source/request correlation and before/after details where the
+audit event records them. Filters can narrow actor, event code, outcome,
+source, request id and time range, and ordering can be reversed. The view is
+project-scoped: installation authentication, settings and user-management
+audit rows remain on the administrator's system audit pages.
+
 ### 19.18 Extensions
 
 Server-installed extension packages can add report kinds, tracker or

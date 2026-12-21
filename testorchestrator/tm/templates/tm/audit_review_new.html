@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}New audit review · Arktos Drumlin{% endblock %}
+{% block content %}
+<h1>New audit review</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}{% endwith %}
+<form method="post" class="sectioned-form form-layout-wide">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <section class="card form-section-card">
+    <h2>Scope</h2>
+    <div class="form-section-grid">
+      <div class="field"><label for="scope_start">From *</label><input id="scope_start" type="datetime-local" name="scope_start" required></div>
+      <div class="field"><label for="scope_end">To *</label><input id="scope_end" type="datetime-local" name="scope_end" required></div>
+      <div class="field"><label for="project_id">Project</label><select id="project_id" name="project_id"><option value="">All projects / system</option>{% for project in projects %}<option value="{{ project.id }}">{{ project.code }} — {{ project.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="plan_id">Plan</label><select id="plan_id" name="plan_id"><option value="">Not narrowed to a plan</option>{% for plan in plans %}<option value="{{ plan.id }}">{{ plan.identifier }} — {{ plan.name }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="build_id">Build</label><select id="build_id" name="build_id"><option value="">Not narrowed to a build</option>{% for build in builds %}<option value="{{ build.id }}">{{ build.name }} ({{ build.id[:8] }})</option>{% endfor %}</select></div>
+      <div class="field"><label for="event_category">Event category</label><select id="event_category" name="event_category"><option value="">All categories</option>{% for key, meta in categories.items() %}<option value="{{ key }}">{{ meta.label }}</option>{% endfor %}</select></div>
+    </div>
+    <label class="check"><input type="checkbox" name="critical_only" value="1"> critical events only</label>
+    <fieldset><legend>Critical-event filter</legend><div class="checkbox-grid">
+      {% for key, meta in critical_groups.items() %}<label class="check"><input type="checkbox" name="critical_filters" value="{{ key }}"{% if key in settings.critical_filters %} checked{% endif %}> {{ meta.label }}</label>{% endfor %}
+    </div></fieldset>
+    <div class="field"><label for="comment">Review comment</label><textarea id="comment" name="comment" rows="3" maxlength="4000"></textarea></div>
+  </section>
+  <div class="form-actions"><button class="button primary">Create review</button></div>
+</form>
+{% endblock %}

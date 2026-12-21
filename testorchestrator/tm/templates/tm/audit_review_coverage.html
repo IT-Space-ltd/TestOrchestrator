@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Audit review coverage · Arktos Drumlin{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Audit review coverage</h1><p class="muted">Unreviewed periods, scopes and oldest-entry age.</p></div><a class="button secondary" href="{{ url_for('tm.audit_reviews') }}">Audit reviews</a></div>
+<div class="tm-home-stat-list">
+  <div class="metric"><span class="metric-num">{{ coverage.unreviewed_total }}</span><span class="metric-label">unreviewed entries</span></div>
+  <div class="metric"><span class="metric-num">{{ coverage.oldest_unreviewed_age_days }}</span><span class="metric-label">days oldest</span></div>
+  <div class="metric"><span class="metric-num">{{ coverage.alarm_age_days }}</span><span class="metric-label">alarm limit days</span></div>
+</div>
+{% if coverage.alarm_exceeded %}<p class="flash flash-error" role="alert">The oldest unreviewed audit entry exceeds the configured alarm age limit.</p>{% endif %}
+{% if oldest %}<p class="muted">Oldest unreviewed entry: #{{ oldest.sequence_no or oldest.id }} · {{ oldest.occurred_at|localtime }} · {{ oldest.event_code or oldest.event }}</p>{% endif %}
+<section class="card">
+  <h2>Unreviewed periods and scopes</h2>
+  {% if coverage.periods %}<table class="data-table"><thead><tr><th>Date</th><th>Project scope</th><th>Entries</th><th>Oldest</th></tr></thead><tbody>
+  {% for row in coverage.periods %}<tr><td>{{ row.date }}</td><td>{{ row.project_id or 'System / installation' }}</td><td>{{ row.count }}</td><td>{{ row.oldest_at }}</td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="empty">All audit entries are covered by completed signed reviews.</p>{% endif %}
+</section>
+{% endblock %}

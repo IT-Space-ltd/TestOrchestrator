@@ -4,97 +4,56 @@
 {% block content %}
 <h1>System &rarr; Audit</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}
-  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
-  {% endfor %}
+  {% for category, message in messages %}<p class="flash flash-{{ category }}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
-
+{% macro sort_link(label, key) %}
+  {% set next_direction = 'asc' if sort != key or direction == 'desc' else 'desc' %}
+  <a href="{{ url_for('main.audit') }}?{{ sort_base_query_string }}&sort={{ key }}&direction={{ next_direction }}">{{ label }}{% if sort == key %}{{ ' ▲' if direction == 'asc' else ' ▼' }}{% endif %}</a>
+{% endmacro %}
 <form method="get" class="filter-bar" role="search">
-  <div class="field"><label for="aq">Search</label>
-    <input type="search" id="aq" name="q" value="{{ filters.q }}"
-           placeholder="event text, detail, or actor"></div>
-  <div class="field"><label for="ae">Event</label>
-    <select id="ae" name="event">
-      <option value="">all</option>
-      {% for t in event_types %}
-      <option value="{{ t }}" {% if filters.event == t %}selected{% endif %}>{{ t }}</option>
-      {% endfor %}
-    </select></div>
-  <div class="field"><label for="aa">Actor</label>
-    <select id="aa" name="actor">
-      <option value="">all</option>
-      {% for a in actors %}
-      <option value="{{ a }}" {% if filters.actor == a %}selected{% endif %}>{{ a }}</option>
-      {% endfor %}
-    </select></div>
-  <div class="field"><label for="ar">Related id</label>
-    <input type="text" id="ar" name="related" value="{{ filters.related }}"
-           placeholder="execution/project id"></div>
-  <div class="field"><label for="af">From</label>
-    <input type="date" id="af" name="from" value="{{ filters['from'] }}"></div>
-  <div class="field"><label for="at">To</label>
-    <input type="date" id="at" name="to" value="{{ filters.to }}"></div>
+  <div class="field"><label for="aq">Search</label><input type="search" id="aq" name="q" value="{{ filters.q }}" placeholder="event text, detail, or actor"></div>
+  <div class="field"><label for="ae">Event</label><input type="text" id="ae" name="event" value="{{ filters.event }}" placeholder="legacy event key"></div>
+  <div class="field"><label for="aec">Event code</label><input type="text" id="aec" name="event_code" value="{{ filters.event_code }}" placeholder="tm.object_changed"></div>
+  <div class="field"><label for="aa">Actor</label><input type="text" id="aa" name="actor" value="{{ filters.actor }}"></div>
+  <div class="field"><label for="aot">Object type</label><input type="text" id="aot" name="object_type" value="{{ filters.object_type }}"></div>
+  <div class="field"><label for="aoi">Object id</label><input type="text" id="aoi" name="object_id" value="{{ filters.object_id }}"></div>
+  <div class="field"><label for="ap">Project id</label><input type="text" id="ap" name="project_id" value="{{ filters.project_id }}"></div>
+  <div class="field"><label for="ao">Outcome</label><input type="text" id="ao" name="outcome" value="{{ filters.outcome }}"></div>
+  <div class="field"><label for="as">Source</label><input type="text" id="as" name="source" value="{{ filters.source }}"></div>
+  <div class="field"><label for="arid">Request id</label><input type="text" id="arid" name="request_id" value="{{ filters.request_id }}"></div>
+  <div class="field"><label for="ar">Related id</label><input type="text" id="ar" name="related" value="{{ filters.related }}" placeholder="detail contains"></div>
+  <div class="field"><label for="af">From</label><input type="date" id="af" name="from" value="{{ filters['from'] }}"></div>
+  <div class="field"><label for="at">To</label><input type="date" id="at" name="to" value="{{ filters.to }}"></div>
   <div class="form-actions">
     <button type="submit" class="button">Filter</button>
     <a class="button secondary" href="{{ url_for('main.audit') }}">Clear</a>
-    <a class="button secondary"
-       href="{{ url_for('main.audit_export', q=filters.q,
-              event=filters.event, actor=filters.actor,
-              related=filters.related, **{'from': filters['from'], 'to': filters.to}) }}"
-       title="Export all matching events as CSV">Export CSV</a>
+    <a class="button secondary" href="{{ url_for('main.audit_export') }}?{{ export_query_string }}&format=csv">Export CSV</a>
+    <a class="button secondary" href="{{ url_for('main.audit_export') }}?{{ export_query_string }}&format=json">Export JSON</a>
+    <a class="button secondary" href="{{ url_for('main.audit_export') }}?{{ export_query_string }}&format=pdf">Export PDF</a>
   </div>
 </form>
-<p class="muted">{{ total }} event(s) match · page {{ page }} of {{ pages }}
-  · Export CSV covers <strong>all {{ total }} matching event(s)</strong>
-  (not just this page); large exports run as a background job.</p>
-
+<p class="muted">{{ total }} event(s) match · page {{ page }} of {{ pages }} · exports cover <strong>all {{ total }} matching event(s)</strong>; large exports run as a background job.</p>
 {% if events %}
 <table class="audit-table audit-events">
-  <thead>
-    <tr><th scope="col">Seq.</th><th scope="col">Time</th><th scope="col">Actor</th>
-        <th scope="col">Event</th><th scope="col">Object</th><th scope="col">Outcome / source</th>
-        <th scope="col">Detail</th></tr>
-  </thead>
+  <thead><tr><th scope="col">Seq.</th><th scope="col">{{ sort_link('Time', 'date') }}</th><th scope="col">{{ sort_link('Actor', 'actor') }}</th><th scope="col">{{ sort_link('Event', 'event') }}</th><th scope="col">{{ sort_link('Object', 'object') }}</th><th scope="col">{{ sort_link('Project', 'project') }} / {{ sort_link('Outcome', 'outcome') }} / {{ sort_link('Source', 'source') }} / {{ sort_link('Request', 'request_id') }}</th><th scope="col">Detail</th></tr></thead>
   <tbody>
     {% for event in events %}
     <tr>
       <td>{% if event.sequence_no is not none %}<code>{{ event.sequence_no }}</code>{% else %}<span class="badge warn">legacy, pre-chain</span>{% endif %}</td>
       <td>{{ event.occurred_at|localtime }}</td>
-      <td>
-        {% if event.actor_user_id is not none %}<code>user {{ event.actor_user_id }}</code><br>{% endif %}
-        {% if event.identity %}
-          {{ event.identity.display_name }}{% if event.identity.username %}<br><small class="muted">{{ event.identity.username }}</small>{% endif %}
-        {% else %}
-          {{ event.username }}
-        {% endif %}
-      </td>
-      <td><code>{{ event.event_code or event.event }}</code>
-        {% if event.event_code and event.event != event.event_code %}<br><small class="muted">{{ event.event }}</small>{% endif %}
-        {% if event.is_legacy %}<br><span class="badge warn">legacy, pre-chain</span>{% endif %}
-      </td>
-      <td>{% if event.object_type or event.object_id %}<code>{{ event.object_type or "object" }}</code><br><small>{{ event.object_id or "—" }}</small>{% else %}<span class="muted">—</span>{% endif %}
-        {% if event.project_id %}<br><small class="muted">project {{ event.project_id }}</small>{% endif %}</td>
-      <td><span class="badge {{ 'danger' if event.outcome in ['denied', 'failed'] else 'success' }}">{{ event.outcome }}</span><br>
-        <small class="muted">{{ event.source }}{% if event.request_id %} · request {{ event.request_id[:12] }}{% endif %}</small></td>
-      <td>{% if event.is_legacy %}<strong class="warn-text">legacy, pre-chain</strong> — {% endif %}{{ event.detail_full or event.detail }}
-        {% if event.reason %}<br><small class="muted">Reason: {{ event.reason }}</small>{% endif %}</td>
+      <td>{% if event.actor_user_id is not none %}<code>user {{ event.actor_user_id }}</code><br>{% endif %}{% if event.identity %}{{ event.identity.display_name }}{% if event.identity.username %}<br><small class="muted">{{ event.identity.username }}</small>{% endif %}{% else %}{{ event.username }}{% endif %}</td>
+      <td><code>{{ event.event_code or event.event }}</code>{% if event.event_code and event.event != event.event_code %}<br><small class="muted">{{ event.event }}</small>{% endif %}{% if event.is_legacy %}<br><span class="badge warn">legacy, pre-chain</span>{% endif %}</td>
+      <td>{% if event.object_type or event.object_id %}<code>{{ event.object_type or "object" }}</code><br><small>{{ event.object_id or "—" }}</small>{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td>{% if event.project_id %}<small class="muted">project {{ event.project_id }}</small><br>{% endif %}<span class="badge {{ 'danger' if event.outcome in ['denied', 'failed'] else 'success' }}">{{ event.outcome }}</span><br><small class="muted">{{ event.source }}{% if event.request_id %} · request {{ event.request_id[:12] }}{% endif %}</small></td>
+      <td>{% if event.is_legacy %}<strong class="warn-text">legacy, pre-chain</strong> — {% endif %}{{ event.detail_full or event.detail }}{% if event.reason %}<br><small class="muted">Reason: {{ event.reason }}</small>{% endif %}</td>
     </tr>
     {% endfor %}
   </tbody>
 </table>
 <nav class="pagination" aria-label="Audit pages">
-  {% set qs = "q=" ~ filters.q ~ "&event=" ~ filters.event ~ "&actor=" ~
-     filters.actor ~ "&related=" ~ filters.related ~ "&from=" ~
-     filters['from'] ~ "&to=" ~ filters.to %}
-  {% if page > 1 %}
-  <a class="button secondary" href="{{ url_for('main.audit') }}?{{ qs }}&page={{ page - 1 }}">&larr; Prev</a>
-  {% endif %}
+  {% if page > 1 %}<a class="button secondary" href="{{ url_for('main.audit') }}?{{ query_string }}&page={{ page - 1 }}">&larr; Prev</a>{% endif %}
   <span class="muted">{{ page }} / {{ pages }}</span>
-  {% if page < pages %}
-  <a class="button secondary" href="{{ url_for('main.audit') }}?{{ qs }}&page={{ page + 1 }}">Next &rarr;</a>
-  {% endif %}
+  {% if page < pages %}<a class="button secondary" href="{{ url_for('main.audit') }}?{{ query_string }}&page={{ page + 1 }}">Next &rarr;</a>{% endif %}
 </nav>
-{% else %}
-<p class="muted">No audit events match — adjust or clear the filters.</p>
-{% endif %}
+{% else %}<p class="muted">No audit events match — adjust or clear the filters.</p>{% endif %}
 {% endblock %}

@@ -27,6 +27,7 @@
   {% endif %}
   {% if copy_available %}<a class="button secondary" href="{{ url_for('tm.copy_spec_wizard', project_id=project.id, case_id=case.id) }}">Copy to…</a>{% endif %}
   {{ watch_ui.watch_button(project, 'case', case.id) }}
+  <a class="button secondary" href="{{ url_for('tm.record_history', project_id=project.id, object_type='case', object_id=case.id) }}">History</a>
 </div>
 <dl class="about-facts">
   <dt>Status</dt><dd>{{ case.status.label }}</dd>

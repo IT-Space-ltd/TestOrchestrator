@@ -60,6 +60,14 @@ MATRIX = {
     # PLG-08 (Delta 2): extension lifecycle and configuration are
     # administrator-only; there is no project-scoped grant.
     "extensions.manage": {"admin"},
+    # Delta-3 section 9 governance capabilities. Project history itself uses
+    # the ordinary view right; these rows govern installation-level review,
+    # exception resolution and audit/log export work.
+    "audit.review": {"admin", "test_manager"},
+    "audit.exceptions.resolve": {"admin", "test_manager"},
+    "audit.export": {"admin", "test_manager"},
+    "audit.history": {
+        "admin", "test_manager", "test_designer", "tester", "viewer"},
 }
 
 
@@ -134,6 +142,27 @@ def can_any_active_project(user, capability: str) -> bool:
     from .models import TMProject, TMProjectStatus
     rows = TMProject.query.filter_by(status=TMProjectStatus.ACTIVE).all()
     return any(can(user, row, capability) for row in rows)
+
+
+def audit_governance_capable(user, capability: str) -> bool:
+    """Installation-level fixed-matrix governance capability.
+
+    Audit review is not owned by any one project. A default-role Test Manager
+    qualifies directly; a user whose Test Manager role is project-specific is
+    also an authorised reviewer because the same fixed matrix grants that
+    capability wherever the role applies. Administrators follow the matrix as
+    everywhere else. No custom role or permission editor is involved.
+    """
+    allowed = MATRIX.get(capability, set())
+    if getattr(user, "is_admin", False):
+        return "admin" in allowed
+    if not effective_tm_access(user):
+        return False
+    if effective_tm_role(user) in allowed:
+        return True
+    rows = TMProjectMember.query.filter_by(user_id=user.id).all()
+    return any((row.project_role or effective_tm_role(user)) in allowed
+               for row in rows)
 
 
 def membership_role_choices():

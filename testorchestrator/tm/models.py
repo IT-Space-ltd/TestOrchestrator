@@ -170,6 +170,11 @@ class TMProject(db.Model):
         db.Boolean, nullable=False, default=False)
     opt_sign_result_correction = db.Column(
         db.Boolean, nullable=False, default=False)
+    # GX-REV-08: off by default; when enabled a build cannot close until
+    # audit entries in its plan/build object scope are covered by completed
+    # signed reviews. When off the count remains informational only.
+    opt_require_audit_review_before_build_close = db.Column(
+        db.Boolean, nullable=False, default=False)
 
     members = db.relationship("TMProjectMember", backref="project",
                               cascade=ALL_DELETE_ORPHAN, lazy="select")
@@ -1209,6 +1214,8 @@ PROJECT_OPTIONS = [
     ("opt_sign_baseline_creation", "Require signature for baseline creation"),
     ("opt_sign_result_recording", "Require signature for result recording"),
     ("opt_sign_result_correction", "Require signature for result correction"),
+    ("opt_require_audit_review_before_build_close",
+     "Require completed audit review before build closure"),
 ]
 
 # OPT-02: administrator defaults for newly created projects
@@ -1229,6 +1236,7 @@ OPTION_DEFAULTS = {
     "opt_sign_baseline_creation": False,
     "opt_sign_result_recording": False,
     "opt_sign_result_correction": False,
+    "opt_require_audit_review_before_build_close": False,
 }
 
 

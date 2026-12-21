@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Audit review {{ review.id[:8] }} · Arktos Drumlin{% endblock %}
+{% block content %}
+{% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}{% endwith %}
+<div class="page-head">
+  <div><h1>Audit review <span class="mono">{{ review.id[:8] }}</span></h1><p class="muted">{{ review.scope_start|localtime }} – {{ review.scope_end|localtime }}</p></div>
+  <div class="btn-row"><a class="button secondary" href="{{ url_for('tm.audit_reviews') }}">All reviews</a><a class="button secondary" href="{{ url_for('tm.audit_exceptions') }}">Exceptions register</a></div>
+</div>
+<dl class="about-facts">
+  <dt>Status</dt><dd><span class="badge{% if review.status == 'completed' %} success{% endif %}">{{ review.status }}</span></dd>
+  {% if review.result %}<dt>Result</dt><dd>{{ result_labels.get(review.result, review.result) }}</dd>{% endif %}
+  <dt>Scope</dt><dd>{% if review.project_id %}project {{ review.project_id }}{% else %}all projects/system{% endif %}{% if review.plan_id %} · plan {{ review.plan_id[:8] }}{% endif %}{% if review.build_id %} · build {{ review.build_id[:8] }}{% endif %}{% if review.event_category %} · {{ review.event_category }}{% endif %}{% if review.critical_only %} · critical events only{% endif %}</dd>
+  {% if review.procedure_reference %}<dt>Procedure</dt><dd>{{ review.procedure_reference }}</dd>{% endif %}
+  <dt>Entries</dt><dd>{{ review.signed_entry_count }} signed / {{ review.entry_count or pagination.total }} in scope{% if review.own_entry_count %} · {{ review.own_entry_count }} self-generated left open{% endif %}</dd>
+  {% if review.signature %}<dt>Signature</dt><dd>{{ review.signature.signer_printed_name }} · {{ review.signature.meaning }} · {{ review.signature.signed_at|localtime }}<br><small class="mono">{{ review.signature.content_hash }}</small></dd>{% endif %}
+</dl>
+{% if review.comment %}<section class="card"><h2>Review comment</h2><p>{{ review.comment }}</p></section>{% endif %}
+<section class="card">
+  <div class="card-head"><h2>Entries in scope</h2><a class="button secondary sm" href="{{ url_for('tm.audit_review_detail', review_id=review.id, critical=0 if critical_only else 1, page=pagination.page) }}">{{ 'Show all entries' if critical_only else 'Critical events only' }}</a></div>
+  {% if entries %}
+  <table class="data-table">
+    <thead><tr><th>When</th><th>Actor</th><th>Event</th><th>Object</th><th>Outcome</th><th>Detail</th>{% if review_open %}<th>Exception</th>{% endif %}</tr></thead>
+    <tbody>
+    {% for entry in entries %}
+    <tr>
+      <td class="tm-nowrap">{{ entry.occurred_at|localtime }}<br><small class="muted mono">#{{ entry.sequence_no or entry.id }}</small></td>
+      <td>{{ entry.actor_key or entry.username }}</td>
+      <td><span class="mono">{{ entry.event_code or entry.event }}</span></td>
+      <td>{% if entry.object_type %}<span class="mono">{{ entry.object_type }} {{ entry.object_id[:8] }}</span>{% else %}—{% endif %}</td>
+      <td><span class="badge{% if entry.outcome != 'success' %} danger{% endif %}">{{ entry.outcome }}</span></td>
+      <td>{{ entry.detail_full or entry.detail }}</td>
+      {% if review_open %}<td>
+        {% if entry.id in exception_event_ids %}<span class="badge warning">flagged</span>{% else %}
+        <details class="inline-details"><summary class="button secondary sm">Flag</summary>
+          <form method="post" action="{{ url_for('tm.audit_review_exception_flag', review_id=review.id) }}" class="form-grid">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="audit_event_id" value="{{ entry.id }}"><input type="hidden" name="page" value="{{ pagination.page }}">
+            <div class="field"><label>Comment *</label><input type="text" name="comment" required maxlength="4000"></div>
+            <div class="field"><label>Owner username</label><input type="text" name="owner_username" maxlength="64" placeholder="{{ current_user.username }}"></div>
+            <button class="button secondary sm">Flag exception</button>
+          </form>
+        </details>{% endif %}
+      </td>{% endif %}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if pagination.pages > 1 %}
+  <nav class="pagination" aria-label="Review entry pages">
+    {% if pagination.has_prev %}<a class="button secondary sm" href="{{ url_for('tm.audit_review_detail', review_id=review.id, page=pagination.prev_num, critical=1 if critical_only else 0) }}">Previous</a>{% endif %}
+    <span class="muted">Page {{ pagination.page }} of {{ pagination.pages }}</span>
+    {% if pagination.has_next %}<a class="button secondary sm" href="{{ url_for('tm.audit_review_detail', review_id=review.id, page=pagination.next_num, critical=1 if critical_only else 0) }}">Next</a>{% endif %}
+  </nav>
+  {% endif %}
+  {% else %}<p class="empty">No audit entries match this review scope.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Exceptions in this review</h2>
+  {% if exceptions %}<table class="data-table"><thead><tr><th>Entry</th><th>Status</th><th>Owner</th><th>Comment</th></tr></thead><tbody>
+  {% for exception in exceptions %}<tr><td class="mono">{{ exception.audit_event_id }}</td><td><span class="badge{% if exception.status == 'resolved' %} success{% else %} warning{% endif %}">{{ exception.status }}</span></td><td>{{ exception.owner_username }}</td><td>{{ exception.comment }}</td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">No exceptions flagged.</p>{% endif %}
+</section>
+{% if review_open %}
+<section class="card">
+  <h2>Complete review</h2>
+  <p class="muted">Completion is immutable and is signed with the meaning “Reviewed”. Entries generated by you remain open for another reviewer.</p>
+  <form method="post" action="{{ url_for('tm.audit_review_complete', review_id=review.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="field"><label for="result">Review result *</label><select id="result" name="result" required>{% for value in results %}<option value="{{ value }}">{{ result_labels[value] }}</option>{% endfor %}</select></div>
+    {% set signature_action = 'audit_review_completion' %}{% include 'tm/_signature_fields.html' %}
+    <div class="form-actions"><button class="button primary">Sign and complete review</button></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

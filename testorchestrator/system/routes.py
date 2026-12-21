@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 from flask import (Response, abort, current_app, flash, redirect,
                    render_template, request, send_file, url_for)
-from flask_login import current_user
+from flask_login import current_user, login_required
 
 from ..audit import record_page_view
 from ..branding import PRODUCT_DISPLAY_NAME
@@ -1322,28 +1322,38 @@ def operational_log_integrity_verify_now():
     return _oplog_retention_page()
 
 
+def _export_job_visible(job):
+    """Admins see all jobs; audit/log exporters see jobs they created."""
+    from ..tm.permissions import audit_governance_capable
+    if not audit_governance_capable(current_user, "audit.export"):
+        abort(403)
+    if getattr(current_user, "role", None) == Role.ADMIN:
+        return True
+    return job.created_by == current_user.username
+
+
 @system_bp.route("/log-exports/<job_id>")
-@role_required(Role.ADMIN)
+@login_required
 def log_export_status(job_id):
     """Export-job status — scope, count, download when ready."""
     from .. import logexport
     logexport.purge_expired()
     job = logexport.get_job(job_id)
-    if job is None:
+    if job is None or not _export_job_visible(job):
         abort(404)
     return render_template("system/log_export.html", job=job)
 
 
 @system_bp.route("/log-exports/<job_id>/download")
-@role_required(Role.ADMIN)
+@login_required
 def log_export_download(job_id):
-    """Protected download — Administrator role rechecked by the
-    decorator, job must be complete and unexpired."""
+    """Protected download — audit/log-export capability and job ownership
+    are rechecked, and the job must be complete and unexpired."""
     from .. import logexport
     from ..models import record_audit
     logexport.purge_expired()
     job = logexport.get_job(job_id)
-    if job is None:
+    if job is None or not _export_job_visible(job):
         abort(404)
     expires = job.expires_at
     if expires is not None and expires.tzinfo is None:
@@ -1355,7 +1365,10 @@ def log_export_download(job_id):
         abort(404)
     record_audit(current_user.username, "logs.export.download",
                  f"{job.kind} export {job.id[:8]}: {job.row_count} rows")
-    return send_file(path, mimetype="text/csv",
+    mimetype = {"csv": "text/csv", "json": "application/json",
+                "pdf": "application/pdf"}.get(
+        getattr(job, "format", "csv"), "text/csv")
+    return send_file(path, mimetype=mimetype,
                      as_attachment=True, download_name=job.file_name)
 
 

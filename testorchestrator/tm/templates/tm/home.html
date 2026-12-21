@@ -13,6 +13,7 @@
     <a class="button secondary" href="{{ url_for('tm.api_tokens') }}">API tokens</a>
     {% endif %}
     <a class="button secondary" href="{{ url_for('tm.my_executions') }}">My executions</a>
+    {% if show_audit_reviews %}<a class="button secondary" href="{{ url_for('tm.audit_reviews') }}">Audit reviews</a>{% endif %}
     {% if can_create %}
     <a class="button primary" href="{{ url_for('tm.project_new') }}">New project</a>
     {% endif %}

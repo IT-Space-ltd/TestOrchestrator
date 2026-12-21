@@ -17,6 +17,7 @@
      Plan {{ plan.identifier }} — {{ plan.name }}<br>
      Selected build {{ build.name }}{% if platform_name %} · Platform {{ platform_name }}{% endif %}<br>
      Generated {{ generated_at|localtime }} by {{ current_user.username }}</p>
+  {% if execution %}<p><a class="button secondary sm" href="{{ url_for('tm.record_history', project_id=project.id, object_type='execution', object_id=execution.id) }}">History of this result</a></p>{% endif %}
 
   <section class="card printable-card">
     <h2>{{ version.title if version else case.identifier }}</h2>

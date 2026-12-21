@@ -19,7 +19,7 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone
 from enum import Enum
 
-from flask import Blueprint, current_app, g, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request, send_file
 from sqlalchemy.orm import selectinload
 from werkzeug.exceptions import HTTPException
 
@@ -29,9 +29,10 @@ from ..audit_foundation import (AuditReasonRequired, AuditWriteError,
 from .. import audit_catalogue as audit_events
 from ..extensions import db
 from ..logs import redact
-from ..models import (AuditEvent, AuditIntegrityRun, AuditReasonPolicy,
-                      AuditSeal, ElectronicSignature, SystemAlarm,
-                      TimeDriftCheck, User, record_audit)
+from ..models import (AuditEvent, AuditException, AuditIntegrityRun,
+                      AuditReasonPolicy, AuditReview, AuditSeal,
+                      ElectronicSignature, SystemAlarm, TimeDriftCheck, User,
+                      record_audit)
 from ..modules import effective_tm_access
 from ..settings import get as get_setting
 from .api_models import TMAPIToken, TOKEN_PREFIX
@@ -62,14 +63,15 @@ from .models import (PROJECT_OPTIONS, TMBuild, TMBuildState,
                      TMSuite, TMTestCase, TMTestCaseRelation,
                      TMTestCaseVersion, TMVisibility,
                      plan_visible_to, role_in_plan, utcnow)
-from .permissions import MATRIX, can, can_view_project, role_in_project
+from .permissions import (MATRIX, audit_governance_capable, can,
+                          can_view_project, role_in_project)
 from .signatures import (SignatureAuthenticationError,
                          automatic_baseline_signature_auth, build_content_hash,
                          execution_content_hash, object_has_signature,
                          plan_content_hash, prepare_signature,
                          result_signature_action, sign_baseline_creation,
-                         sign_object, signature_comment, signature_json_list,
-                         signatures_for_object)
+                         sign_object, signature_comment, signature_json,
+                         signature_json_list, signatures_for_object)
 from .relation_svc import (RelationError, create_relation,
                            delete_relations_for_case, dependency_blocker_text,
                            relation_rows_for_case, relation_type_value,
@@ -165,7 +167,14 @@ OPERATIONAL_LOG_LEGAL_HOLD_PATH = OPERATIONAL_LOG_BASE_PATH + "/legal-hold"
 OPERATIONAL_LOG_ARCHIVES_PATH = OPERATIONAL_LOG_BASE_PATH + "/archives"
 EXECUTION_SCHEMA_REF = "#/components/schemas/Execution"
 AUDIT_REASON_POLICIES_PATH = "/audit/reason-policies"
+AUDIT_REVIEW_CAPABILITY = "audit.review"
+AUDIT_EXPORT_CAPABILITY = "audit.export"
+AUDIT_EXPORT_JOB_NOT_FOUND_MESSAGE = "audit export job not found"
+AUDIT_REVIEWS_PATH = "/audit/reviews"
+AUDIT_REVIEW_SETTINGS_PATH = "/audit/review-settings"
 AUDIT_EVENT_SCHEMA_REF = "#/components/schemas/AuditEvent"
+AUDIT_REVIEW_SCHEMA_REF = "#/components/schemas/AuditReview"
+AUDIT_EXCEPTION_SCHEMA_REF = "#/components/schemas/AuditException"
 AUDIT_SEAL_SCHEMA_REF = "#/components/schemas/AuditSeal"
 AUDIT_INTEGRITY_RUN_SCHEMA_REF = "#/components/schemas/AuditIntegrityRun"
 AUDIT_INTEGRITY_STATUS_SCHEMA_REF = "#/components/schemas/AuditIntegrityStatus"
@@ -770,16 +779,22 @@ def plan_json(row, detail=False):
                           "copied_at": iso(row.origin_copied_at),
                           "copied_by": row.origin_copied_by}
         data["signatures"] = _signatures_json("plan", row.id)
+        from ..audit_review import plan_unreviewed_count
+        data["unreviewed_audit_entries"] = plan_unreviewed_count(row)
     return data
 
 
-def build_json(row):
-    return {"id": row.id, "plan_id": row.plan_id, "name": row.name,
+def build_json(row, detail=False):
+    data = {"id": row.id, "plan_id": row.plan_id, "name": row.name,
             "description": row.description, "release_date": row.release_date,
             "state": row.state.value, "product_version": row.product_version,
             "carry_forward": row.carry_forward, "active": row.active,
             "created_by": row.created_by, "created_at": iso(row.created_at),
             "signatures": _signatures_json("build", row.id)}
+    if detail:
+        from ..audit_review import build_unreviewed_count
+        data["unreviewed_audit_entries"] = build_unreviewed_count(row)
+    return data
 
 
 def execution_json(row, detail=False):
@@ -863,16 +878,19 @@ def _audit_date_bound(value, end=False):
     return parsed
 
 
-def _filtered_audit_query():
-    query = AuditEvent.query
+def _apply_audit_text_filter(query):
     text = (request.args.get("q") or "").strip()
-    if text:
-        like = f"%{text}%"
-        query = query.filter(db.or_(AuditEvent.detail.like(like),
-                                    AuditEvent.detail_full.like(like),
-                                    AuditEvent.event.like(like),
-                                    AuditEvent.event_code.like(like),
-                                    AuditEvent.actor_key.like(like)))
+    if not text:
+        return query
+    like = f"%{text}%"
+    return query.filter(db.or_(AuditEvent.detail.like(like),
+                               AuditEvent.detail_full.like(like),
+                               AuditEvent.event.like(like),
+                               AuditEvent.event_code.like(like),
+                               AuditEvent.actor_key.like(like)))
+
+
+def _apply_audit_exact_filters(query):
     exact_filters = {
         "event_code": AuditEvent.event_code,
         "project_id": AuditEvent.project_id,
@@ -886,18 +904,68 @@ def _filtered_audit_query():
         value = (request.args.get(argument) or "").strip()
         if value:
             query = query.filter(column == value)
+    return query
+
+
+def _apply_audit_actor_filter(query):
     actor = (request.args.get("actor") or "").strip()
-    if actor:
-        query = query.filter(db.or_(AuditEvent.actor_key == actor,
-                                    AuditEvent.username == actor))
+    if not actor:
+        return query
+    return query.filter(db.or_(AuditEvent.actor_key == actor,
+                               AuditEvent.username == actor))
+
+
+def _apply_audit_date_filters(query):
     start = _audit_date_bound((request.args.get("from") or "").strip())
     end = _audit_date_bound((request.args.get("to") or "").strip(), end=True)
     if start is not None:
         query = query.filter(AuditEvent.occurred_at >= start)
     if end is not None:
         query = query.filter(AuditEvent.occurred_at <= end)
-    return query.order_by(AuditEvent.sequence_no.desc().nullslast(),
-                          AuditEvent.id.desc())
+    return query
+
+
+def _apply_audit_event_filter(query):
+    event = (request.args.get("event") or "").strip()
+    if not event:
+        return query
+    return query.filter(db.or_(AuditEvent.event == event,
+                               AuditEvent.event_code == event))
+
+
+def _apply_audit_ordering(query):
+    sort_columns = {
+        "actor": AuditEvent.actor_key,
+        "event": AuditEvent.event_code,
+        "object": AuditEvent.object_type,
+        "project": AuditEvent.project_id,
+        "outcome": AuditEvent.outcome,
+        "source": AuditEvent.source,
+        "request_id": AuditEvent.request_id,
+        "date": AuditEvent.occurred_at,
+    }
+    sort = (request.args.get("sort") or "date").strip()
+    column = sort_columns.get(sort)
+    if column is None:
+        raise APIError(400, "validation",
+                       "sort must be actor, event, object, project, outcome, source, request_id or date")
+    direction = (request.args.get("direction") or "desc").strip()
+    if direction not in {"asc", "desc"}:
+        raise APIError(400, "validation", "direction must be asc or desc")
+    ascending = direction == "asc"
+    primary = column.asc() if ascending else column.desc()
+    tiebreaker = AuditEvent.id.asc() if ascending else AuditEvent.id.desc()
+    return query.order_by(primary, tiebreaker)
+
+
+def _filtered_audit_query():
+    query = AuditEvent.query
+    query = _apply_audit_text_filter(query)
+    query = _apply_audit_exact_filters(query)
+    query = _apply_audit_actor_filter(query)
+    query = _apply_audit_date_filters(query)
+    query = _apply_audit_event_filter(query)
+    return _apply_audit_ordering(query)
 
 
 def _audit_read(filters_description=""):
@@ -1114,6 +1182,384 @@ def api_audit_integrity_config_save():
     db.session.commit()
     from ..audit_integrity import integrity_status
     return jsonify(integrity_status())
+
+
+
+# ---------- audit review, coverage, exceptions and record history ----------
+
+
+def _require_audit_capability(capability: str):
+    if not audit_governance_capable(current_api_user(), capability):
+        raise APIError(403, "permission",
+                       "the token owner does not have the required audit capability")
+
+
+def _audit_review_json(row: AuditReview, detail=False):
+    payload = {
+        "id": row.id, "status": row.status,
+        "scope_start": iso(row.scope_start), "scope_end": iso(row.scope_end),
+        "project_id": row.project_id, "plan_id": row.plan_id,
+        "build_id": row.build_id, "event_category": row.event_category,
+        "critical_only": bool(row.critical_only),
+        "critical_filters": json.loads(row.critical_filters or "[]"),
+        "result": row.result, "comment": row.comment,
+        "procedure_reference": row.procedure_reference,
+        "entry_count": row.entry_count,
+        "signed_entry_count": row.signed_entry_count,
+        "own_entry_count": row.own_entry_count,
+        "created_by": row.created_by, "created_at": iso(row.created_at),
+        "completed_by": row.completed_by,
+        "completed_at": iso(row.completed_at),
+        "signature_id": row.signature_id,
+    }
+    if detail:
+        payload["signature"] = (signature_json(row.signature)
+                                if row.signature is not None else None)
+    return payload
+
+
+def _audit_exception_json(row: AuditException):
+    return {
+        "id": row.id, "audit_event_id": row.audit_event_id,
+        "review_id": row.review_id, "comment": row.comment,
+        "status": row.status, "owner_user_id": row.owner_user_id,
+        "owner_username": row.owner_username,
+        "flagged_by": row.flagged_by, "flagged_at": iso(row.flagged_at),
+        "resolution_comment": row.resolution_comment,
+        "resolved_by": row.resolved_by, "resolved_at": iso(row.resolved_at),
+        "resolution_signature_id": row.resolution_signature_id,
+    }
+
+
+def _audit_review_or_404(review_id):
+    row = db.session.get(AuditReview, review_id or "")
+    if row is None:
+        raise APIError(404, "not_found", "audit review not found")
+    return row
+
+
+def _audit_exception_or_404(exception_id):
+    row = db.session.get(AuditException, exception_id or "")
+    if row is None:
+        raise APIError(404, "not_found", "audit exception not found")
+    return row
+
+
+def _review_scope_payload(data):
+    from ..audit_review import parse_datetime
+    return {
+        "scope_start": parse_datetime(data.get("scope_start"), "scope_start"),
+        "scope_end": parse_datetime(data.get("scope_end"), "scope_end", end=True),
+        "project_id": str(data.get("project_id") or ""),
+        "plan_id": str(data.get("plan_id") or ""),
+        "build_id": str(data.get("build_id") or ""),
+        "event_category": str(data.get("event_category") or ""),
+        "critical_only": bool(data.get("critical_only", False)),
+        "critical_filters": (data.get("critical_filters")
+                                  if "critical_filters" in data else None),
+        "comment": str(data.get("comment") or ""),
+    }
+
+
+@tm_api_bp.get(AUDIT_REVIEWS_PATH)
+@tm_api_required
+def api_audit_reviews_list():
+    """List scoped audit reviews visible to authorised reviewers."""
+    _require_audit_capability(AUDIT_REVIEW_CAPABILITY)
+    query = AuditReview.query.order_by(AuditReview.created_at.desc(),
+                                       AuditReview.id.desc())
+    status = (request.args.get("status") or "").strip()
+    if status:
+        query = query.filter_by(status=status)
+    return paginated(query, _audit_review_json)
+
+
+@tm_api_bp.post(AUDIT_REVIEWS_PATH)
+@tm_api_required
+def api_audit_review_create():
+    """Create a scoped audit review; completion remains a separate signed action."""
+    _require_audit_capability(AUDIT_REVIEW_CAPABILITY)
+    from ..audit_review import AuditReviewError, create_review
+    data = json_body()
+    try:
+        review = create_review(current_api_user(), **_review_scope_payload(data))
+    except AuditReviewError as exc:
+        db.session.rollback()
+        raise APIError(400, "validation", str(exc)) from exc
+    db.session.commit()
+    return jsonify(_audit_review_json(review, detail=True)), 201
+
+
+@tm_api_bp.get("/audit/reviews/<review_id>")
+@tm_api_required
+def api_audit_review_get(review_id):
+    """Read one audit review with its completion/signature state."""
+    _require_audit_capability(AUDIT_REVIEW_CAPABILITY)
+    return jsonify(_audit_review_json(_audit_review_or_404(review_id),
+                                      detail=True))
+
+
+@tm_api_bp.get("/audit/reviews/<review_id>/entries")
+@tm_api_required
+def api_audit_review_entries(review_id):
+    """List audit entries in one review scope in time order."""
+    _require_audit_capability(AUDIT_REVIEW_CAPABILITY)
+    from ..audit_review import review_scope_query
+    review = _audit_review_or_404(review_id)
+    query = review_scope_query(review).order_by(
+        AuditEvent.occurred_at, AuditEvent.id)
+    return paginated(query, _audit_event_json)
+
+
+@tm_api_bp.post("/audit/reviews/<review_id>/exceptions")
+@tm_api_required
+def api_audit_exception_create(review_id):
+    """Flag one in-scope audit entry as an exception with a comment."""
+    _require_audit_capability(AUDIT_REVIEW_CAPABILITY)
+    from ..audit_review import AuditReviewError, flag_exception
+    review = _audit_review_or_404(review_id)
+    data = json_body()
+    try:
+        exception = flag_exception(
+            current_api_user(), review, int(data.get("audit_event_id") or 0),
+            comment=str(data.get("comment") or ""),
+            owner_username=str(data.get("owner_username") or ""))
+    except (AuditReviewError, TypeError, ValueError) as exc:
+        db.session.rollback()
+        raise APIError(400, "validation", str(exc)) from exc
+    db.session.commit()
+    return jsonify(_audit_exception_json(exception)), 201
+
+
+@tm_api_bp.post("/audit/reviews/<review_id>/complete")
+@tm_api_required
+def api_audit_review_complete(review_id):
+    """Complete an audit review with the mandatory Reviewed electronic signature."""
+    _require_audit_capability(AUDIT_REVIEW_CAPABILITY)
+    from ..audit_review import AuditReviewError, complete_review
+    review = _audit_review_or_404(review_id)
+    data = json_body()
+    auth = _api_signature_auth(None, "audit_review_completion",
+                               object_type="audit_review", object_id=review.id)
+    try:
+        complete_review(
+            current_api_user(), review,
+            result=str(data.get("result") or ""), auth=auth,
+            comment=signature_comment(data))
+    except AuditReviewError as exc:
+        db.session.rollback()
+        raise APIError(400, "validation", str(exc)) from exc
+    db.session.commit()
+    return jsonify(_audit_review_json(review, detail=True))
+
+
+@tm_api_bp.get("/audit/exceptions")
+@tm_api_required
+def api_audit_exceptions_list():
+    """List the audit-exception register with status filtering."""
+    _require_audit_capability("audit.exceptions.resolve")
+    query = AuditException.query.order_by(
+        AuditException.status, AuditException.flagged_at.desc())
+    status = (request.args.get("status") or "").strip()
+    if status:
+        query = query.filter_by(status=status)
+    return paginated(query, _audit_exception_json)
+
+
+@tm_api_bp.post("/audit/exceptions/<exception_id>/resolve")
+@tm_api_required
+def api_audit_exception_resolve(exception_id):
+    """Resolve an exception with a comment and mandatory signature."""
+    _require_audit_capability("audit.exceptions.resolve")
+    from ..audit_review import AuditReviewError, resolve_exception
+    exception = _audit_exception_or_404(exception_id)
+    data = json_body()
+    auth = _api_signature_auth(None, "audit_exception_resolution",
+                               object_type="audit_exception",
+                               object_id=exception.id)
+    try:
+        resolve_exception(
+            current_api_user(), exception,
+            resolution_comment=str(data.get("resolution_comment") or ""),
+            auth=auth, signature_comment=signature_comment(data))
+    except AuditReviewError as exc:
+        db.session.rollback()
+        raise APIError(400, "validation", str(exc)) from exc
+    db.session.commit()
+    return jsonify(_audit_exception_json(exception))
+
+
+@tm_api_bp.get(AUDIT_REVIEW_SETTINGS_PATH)
+@tm_api_required
+def api_audit_review_settings_get():
+    """Read audit-review procedure, alarm limit and saved critical filters."""
+    _require_audit_admin()
+    from ..audit_review import review_settings
+    return jsonify(review_settings())
+
+
+@tm_api_bp.put(AUDIT_REVIEW_SETTINGS_PATH)
+@tm_api_required
+def api_audit_review_settings_save():
+    """Administrator-only audit-review settings update with mandatory reason."""
+    _require_audit_admin()
+    from ..audit_review import AuditReviewError, save_review_settings
+    data = json_body()
+    try:
+        values = save_review_settings(
+            procedure_reference=str(data.get("procedure_reference") or ""),
+            alarm_age_days=data.get("alarm_age_days"),
+            critical_filters=data.get("critical_filters") or [],
+            actor=current_api_user(), reason=data.get("reason") or "")
+    except (AuditReviewError, AuditReasonRequired) as exc:
+        db.session.rollback()
+        raise APIError(400, "validation", str(exc)) from exc
+    db.session.commit()
+    return jsonify(values)
+
+
+@tm_api_bp.get("/audit/coverage")
+@tm_api_required
+def api_audit_coverage():
+    """Read unreviewed audit coverage periods and oldest-entry age."""
+    _require_audit_capability(AUDIT_REVIEW_CAPABILITY)
+    from ..audit_review import coverage_summary
+    return jsonify(coverage_summary())
+
+
+@tm_api_bp.get("/projects/<project_id>/records/<object_type>/<object_id>/audit-history")
+@tm_api_required
+def api_record_audit_history(project_id, object_type, object_id):
+    """Read project-member-visible audit history for a record and its children."""
+    from ..audit_review import AuditReviewError, record_history_query
+    project = project_or_404(project_id)
+    filters = {key: request.args.get(key, "") for key in
+               ("actor", "event_code", "outcome", "source", "request_id",
+                "from", "to", "order")}
+    try:
+        target, query = record_history_query(project, object_type, object_id,
+                                             filters)
+    except AuditReviewError as exc:
+        raise APIError(400, "validation", str(exc)) from exc
+    if target is None:
+        raise APIError(404, "not_found", "record not found")
+    response = paginated(query, _audit_event_json)
+    payload = response.get_json()
+    payload["record"] = {"type": target["kind"], "id": object_id,
+                         "label": target["label"],
+                         "child_object_ids": target["object_ids"]}
+    return jsonify(payload)
+
+
+@tm_api_bp.post("/audit/exports")
+@tm_api_required
+def api_audit_export_create():
+    """Create an audit export as CSV, JSON or PDF through the bounded export engine."""
+    _require_audit_capability(AUDIT_EXPORT_CAPABILITY)
+    from .. import logexport
+    data = json_body() if request.data else {}
+    export_format = str(data.get("format") or "csv").lower()
+    filters = data.get("filters") or {}
+    if not isinstance(filters, dict):
+        raise APIError(400, "validation", "filters must be an object")
+    # API callers use the same structured filter names as the audit page;
+    # free-text q is accepted but exact indexed fields are the governed path.
+    filters = {str(key): str(value) for key, value in filters.items()
+               if value not in (None, "")}
+    try:
+        mode, job, count, cutoff, max_id = logexport.request_export(
+            "audit", filters, current_api_user().username,
+            tz_name=str(data.get("timezone") or "UTC"), commit=False,
+            export_format=export_format)
+    except ValueError as exc:
+        raise APIError(400, "validation", str(exc)) from exc
+    except logexport.TooManyRowsError as exc:
+        db.session.rollback()
+        raise APIError(409, "too_many_rows", str(exc),
+                       {"count": exc.count, "cap": exc.cap}) from exc
+    except logexport.BusyError as exc:
+        db.session.rollback()
+        raise APIError(409, "busy", "another large export is still running") from exc
+    record_audit(current_api_user().username, "logs.export",
+                 f"audit {export_format} export through REST: {count} rows")
+    if mode == "job":
+        db.session.commit()
+        logexport.start_export_job(job.id)
+        return jsonify({"mode": "job", "job_id": job.id,
+                        "row_count": count, "format": export_format}), 202
+    app = current_app._get_current_object()
+    filename = logexport.export_filename("audit", "inline", cutoff,
+                                         export_format)
+    if export_format == "json":
+        db.session.commit()
+        return current_app.response_class(
+            logexport.stream_json(app, "audit", filters, cutoff, max_id,
+                                  username=current_api_user().username),
+            mimetype="application/json; charset=utf-8",
+            headers={"Content-Disposition": f"attachment; filename={filename}"})
+    if export_format == "pdf":
+        content, _rows, file_hash = logexport.audit_pdf_export(
+            app, filters, cutoff, max_id,
+            username=current_api_user().username)
+        record_audit(current_api_user().username, "logs.export.completed",
+                     f"audit pdf export completed: canonical sha256 {file_hash}",
+                     object_type="audit_export", object_id="inline",
+                     content_hash=file_hash)
+        db.session.commit()
+        return current_app.response_class(
+            content, mimetype="application/pdf",
+            headers={"Content-Disposition": f"attachment; filename={filename}"})
+    db.session.commit()
+    return current_app.response_class(
+        logexport.stream_csv(app, "audit", filters, cutoff, max_id,
+                             username=current_api_user().username),
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename={filename}"})
+
+
+@tm_api_bp.get("/audit/exports/<job_id>")
+@tm_api_required
+def api_audit_export_job(job_id):
+    """Read one audit export job owned by the caller (or any job as admin)."""
+    _require_audit_capability(AUDIT_EXPORT_CAPABILITY)
+    from ..logexport import get_job
+    job = get_job(job_id)
+    if job is None or job.kind != "audit":
+        raise APIError(404, "not_found", AUDIT_EXPORT_JOB_NOT_FOUND_MESSAGE)
+    if job.created_by != current_api_user().username and \
+            not getattr(current_api_user(), "is_admin", False):
+        raise APIError(404, "not_found", AUDIT_EXPORT_JOB_NOT_FOUND_MESSAGE)
+    return jsonify({"id": job.id, "status": job.status,
+                    "row_count": job.row_count, "format": job.format,
+                    "error": job.error,
+                    "created_at": iso(job.created_at),
+                    "expires_at": iso(job.expires_at)})
+
+
+@tm_api_bp.get("/audit/exports/<job_id>/download")
+@tm_api_required
+def api_audit_export_download(job_id):
+    """Download a completed caller-owned audit export file."""
+    _require_audit_capability(AUDIT_EXPORT_CAPABILITY)
+    from ..logexport import get_job, job_file, purge_expired
+    purge_expired()
+    job = get_job(job_id)
+    if job is None or job.kind != "audit" or (
+            job.created_by != current_api_user().username
+            and not getattr(current_api_user(), "is_admin", False)):
+        raise APIError(404, "not_found", AUDIT_EXPORT_JOB_NOT_FOUND_MESSAGE)
+    if job.status != "done":
+        raise APIError(409, "conflict", "audit export is not complete")
+    path = job_file(job)
+    if path is None:
+        raise APIError(404, "not_found", "audit export file expired")
+    record_audit(current_api_user().username, "logs.export.download",
+                 f"audit export {job.id[:8]} downloaded through REST")
+    db.session.commit()
+    mimetype = {"csv": "text/csv", "json": "application/json",
+                "pdf": "application/pdf"}.get(job.format, "text/csv")
+    return send_file(path, mimetype=mimetype, as_attachment=True,
+                     download_name=job.file_name)
 
 
 # ---------- operational log (Delta-3 GX-LOG) ----------
@@ -3909,7 +4355,7 @@ def api_build_get(build_id):
     project_or_404(plan.project_id)
     if not plan_visible_to(current_api_user(), plan):
         raise APIError(404, "not_found", BUILD_NOT_FOUND_MESSAGE)
-    return jsonify(build_json(row))
+    return jsonify(build_json(row, detail=True))
 
 
 def _apply_build_name(plan, row, data) -> None:
@@ -4022,6 +4468,11 @@ def api_build_update(build_id):
     closing = before_state == TMBuildState.OPEN and "state" in data and \
         _enum(TMBuildState, data["state"], "state") == TMBuildState.CLOSED
     require_unsigned_build_content(row, data)
+    if closing:
+        from ..audit_review import build_close_review_blocker
+        blocker = build_close_review_blocker(row)
+        if blocker:
+            raise APIError(409, "audit_review_required", blocker)
     signature_auth = (_api_signature_auth(
         project, "build_closure", object_type="build", object_id=row.id)
         if closing else None)
@@ -6324,6 +6775,51 @@ def openapi_document():
                         "changes": {"type": "array", "items": {"type": "object"}},
                     },
                 },
+                "AuditReview": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"},
+                        "status": {"type": "string", "enum": ["open", "completed"]},
+                        "scope_start": {"type": "string", "format": "date-time"},
+                        "scope_end": {"type": "string", "format": "date-time"},
+                        "project_id": {"type": "string"},
+                        "plan_id": {"type": "string"},
+                        "build_id": {"type": "string"},
+                        "event_category": {"type": "string"},
+                        "critical_only": {"type": "boolean"},
+                        "critical_filters": {"type": "array", "items": {"type": "string"}},
+                        "result": {"type": "string"},
+                        "comment": {"type": "string"},
+                        "procedure_reference": {"type": "string"},
+                        "entry_count": {"type": "integer"},
+                        "signed_entry_count": {"type": "integer"},
+                        "own_entry_count": {"type": "integer"},
+                        "created_by": {"type": "string"},
+                        "created_at": {"type": "string", "format": "date-time"},
+                        "completed_by": {"type": "string"},
+                        "completed_at": {"type": "string", "format": "date-time", "nullable": True},
+                        "signature_id": {"type": "string"},
+                        "signature": {"type": "object", "nullable": True},
+                    },
+                },
+                "AuditException": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"},
+                        "audit_event_id": {"type": "integer"},
+                        "review_id": {"type": "string"},
+                        "comment": {"type": "string"},
+                        "status": {"type": "string", "enum": ["open", "resolved"]},
+                        "owner_user_id": {"type": "integer", "nullable": True},
+                        "owner_username": {"type": "string"},
+                        "flagged_by": {"type": "string"},
+                        "flagged_at": {"type": "string", "format": "date-time"},
+                        "resolution_comment": {"type": "string"},
+                        "resolved_by": {"type": "string"},
+                        "resolved_at": {"type": "string", "format": "date-time", "nullable": True},
+                        "resolution_signature_id": {"type": "string"},
+                    },
+                },
                 "AuditCatalogueEntry": {
                     "type": "object",
                     "properties": {
@@ -6863,6 +7359,57 @@ def _openapi_write_schemas():
             }},
         ("POST", "/cases/{case_id}/relations"):
             {"$ref": "#/components/schemas/CaseRelationInput"},
+        ("POST", AUDIT_REVIEWS_PATH): {
+            "type": "object", "required": ["scope_start", "scope_end"],
+            "properties": {
+                "scope_start": {"type": "string", "format": "date-time"},
+                "scope_end": {"type": "string", "format": "date-time"},
+                "project_id": {"type": "string"},
+                "plan_id": {"type": "string"},
+                "build_id": {"type": "string"},
+                "event_category": {"type": "string"},
+                "critical_only": {"type": "boolean", "default": False},
+                "critical_filters": {"type": "array", "items": {"type": "string"}},
+                "comment": {"type": "string", "maxLength": 4000},
+            }},
+        ("POST", "/audit/reviews/{review_id}/exceptions"): {
+            "type": "object", "required": ["audit_event_id", "comment"],
+            "properties": {
+                "audit_event_id": {"type": "integer"},
+                "comment": {"type": "string", "minLength": 1, "maxLength": 4000},
+                "owner_username": {"type": "string", "maxLength": 64},
+            }},
+        ("POST", "/audit/reviews/{review_id}/complete"): {
+            "type": "object", "required": ["result"],
+            "properties": {
+                "result": {"type": "string", "enum": [
+                    "reviewed_no_exceptions", "reviewed_exceptions_noted",
+                    "follow_up_required"]},
+                "signature_password": {"type": "string", "writeOnly": True},
+                "signature_comment": {"type": "string", "maxLength": 2000},
+            }},
+        ("POST", "/audit/exceptions/{exception_id}/resolve"): {
+            "type": "object", "required": ["resolution_comment"],
+            "properties": {
+                "resolution_comment": {"type": "string", "minLength": 1, "maxLength": 4000},
+                "signature_password": {"type": "string", "writeOnly": True},
+                "signature_comment": {"type": "string", "maxLength": 2000},
+            }},
+        ("PUT", AUDIT_REVIEW_SETTINGS_PATH): {
+            "type": "object", "required": ["reason"],
+            "properties": {
+                "procedure_reference": {"type": "string", "maxLength": 255},
+                "alarm_age_days": {"type": "number", "minimum": 1, "maximum": 3650},
+                "critical_filters": {"type": "array", "items": {"type": "string"}},
+                "reason": {"type": "string", "minLength": 10, "maxLength": 500},
+            }},
+        ("POST", "/audit/exports"): {
+            "type": "object",
+            "properties": {
+                "format": {"type": "string", "enum": ["csv", "json", "pdf"], "default": "csv"},
+                "filters": {"type": "object"},
+                "timezone": {"type": "string", "default": "UTC"},
+            }},
         ("POST", "/audit/integrity/config"):
             {"$ref": "#/components/schemas/AuditIntegrityConfig"},
         ("POST", OPERATIONAL_LOG_RETENTION_PATH):
@@ -7453,12 +8000,108 @@ def _operational_openapi_response_builders():
     }
 
 
+def _audit_review_openapi_response():
+    return _audit_openapi_response(
+        "Audit review with completion and signature state",
+        {"$ref": AUDIT_REVIEW_SCHEMA_REF})
+
+
+def _audit_reviews_page_openapi_response():
+    return _audit_openapi_page_response(
+        "Paginated audit reviews", {"$ref": AUDIT_REVIEW_SCHEMA_REF})
+
+
+def _audit_exception_openapi_response():
+    return _audit_openapi_response(
+        "Audit exception with resolution and signature state",
+        {"$ref": AUDIT_EXCEPTION_SCHEMA_REF})
+
+
+def _audit_exceptions_page_openapi_response():
+    return _audit_openapi_page_response(
+        "Paginated audit exceptions", {"$ref": AUDIT_EXCEPTION_SCHEMA_REF})
+
+
+def _audit_review_settings_openapi_response():
+    return _audit_openapi_response("Audit-review settings", {
+        "type": "object",
+        "properties": {
+            "procedure_reference": {"type": "string"},
+            "alarm_age_days": {"type": "number"},
+            "critical_filters": {"type": "array", "items": {"type": "string"}},
+        }})
+
+
+def _audit_coverage_openapi_response():
+    return _audit_openapi_response("Audit review coverage summary", {
+        "type": "object",
+        "properties": {
+            "oldest_unreviewed_at": {"type": "string", "format": "date-time"},
+            "oldest_unreviewed_age_days": {"type": "number"},
+            "alarm_age_days": {"type": "number"},
+            "alarm_exceeded": {"type": "boolean"},
+            "unreviewed_total": {"type": "integer"},
+            "periods": {"type": "array", "items": {"type": "object"}},
+        }})
+
+
+def _audit_record_history_openapi_response():
+    return _audit_openapi_response(
+        "Paginated object-and-child audit history with target metadata", {
+            "type": "object",
+            "properties": {
+                "items": {"type": "array", "items": {"$ref": AUDIT_EVENT_SCHEMA_REF}},
+                "pagination": {"type": "object"},
+                "record": {"type": "object"},
+            }})
+
+
+def _audit_export_job_openapi_response():
+    return _audit_openapi_response("Audit export job state", {
+        "type": "object",
+        "properties": {
+            "id": {"type": "string"},
+            "status": {"type": "string", "enum": ["queued", "running", "done", "failed"]},
+            "row_count": {"type": "integer"},
+            "format": {"type": "string", "enum": ["csv", "json", "pdf"]},
+            "error": {"type": "string"},
+            "created_at": {"type": "string", "format": "date-time"},
+            "expires_at": {"type": "string", "format": "date-time"},
+        }})
+
+
 def _audit_openapi_response_builders():
     return {
         ("GET", "/audit/events"):
             ("200", _audit_events_openapi_response),
         ("GET", "/audit/events/{event_id}"):
             ("200", _audit_event_detail_openapi_response),
+        ("GET", AUDIT_REVIEWS_PATH):
+            ("200", _audit_reviews_page_openapi_response),
+        ("POST", AUDIT_REVIEWS_PATH):
+            ("201", _audit_review_openapi_response),
+        ("GET", "/audit/reviews/{review_id}"):
+            ("200", _audit_review_openapi_response),
+        ("POST", "/audit/reviews/{review_id}/complete"):
+            ("200", _audit_review_openapi_response),
+        ("GET", "/audit/reviews/{review_id}/entries"):
+            ("200", _audit_events_openapi_response),
+        ("POST", "/audit/reviews/{review_id}/exceptions"):
+            ("201", _audit_exception_openapi_response),
+        ("GET", "/audit/exceptions"):
+            ("200", _audit_exceptions_page_openapi_response),
+        ("POST", "/audit/exceptions/{exception_id}/resolve"):
+            ("200", _audit_exception_openapi_response),
+        ("GET", AUDIT_REVIEW_SETTINGS_PATH):
+            ("200", _audit_review_settings_openapi_response),
+        ("PUT", AUDIT_REVIEW_SETTINGS_PATH):
+            ("200", _audit_review_settings_openapi_response),
+        ("GET", "/audit/coverage"):
+            ("200", _audit_coverage_openapi_response),
+        ("GET", "/projects/{project_id}/records/{object_type}/{object_id}/audit-history"):
+            ("200", _audit_record_history_openapi_response),
+        ("GET", "/audit/exports/{job_id}"):
+            ("200", _audit_export_job_openapi_response),
         ("GET", "/audit/catalogue"):
             ("200", _audit_catalogue_openapi_schema),
         ("GET", AUDIT_REASON_POLICIES_PATH):

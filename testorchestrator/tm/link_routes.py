@@ -239,7 +239,9 @@ def object_link_create(project_id):
             current_user, link, request.form.get("kind"),
             request.form.get("tm_ref"), request.form.get("to_ref"))
         record_audit(current_user.username, "tm.link.object.created",
-                     f"{project.code}: {obj.kind} {obj.id[:8]}")
+                     f"{project.code}: {obj.kind} {obj.id[:8]}",
+                     object_type="object_link", object_id=obj.id,
+                     project_id=project.id)
     except LinkError as exc:
         db.session.rollback()
         flash(str(exc), "error")
@@ -263,7 +265,9 @@ def object_link_detach(project_id, object_link_id):
     obj = _object_link_or_404(project_link, object_link_id)
     detach_object_link(current_user, obj)
     record_audit(current_user.username, "tm.link.object.detached",
-                 f"{project.code}: {obj.kind} {obj.id[:8]}")
+                 f"{project.code}: {obj.kind} {obj.id[:8]}",
+                 object_type="object_link", object_id=obj.id,
+                 project_id=project.id)
     _emit_link_change(f"Object link detached in {project.code}: {obj.kind}",
                       severity="warning",
                       to_project_id=project_link.to_project_id)

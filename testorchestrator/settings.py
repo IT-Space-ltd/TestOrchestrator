@@ -134,6 +134,14 @@ DEFAULTS = {
     "alarm_external_seal_unreachable_hours": 24.0,
     "alarm_log_storage_threshold_percent": 90.0,
     "alarm_unreviewed_audit_age_days": 35.0,
+    # Dedicated audit-review settings (the alarm value above is kept in
+    # sync for the pre-existing combined alarm-settings surface).
+    "audit_review_procedure_reference": "",
+    "audit_review_alarm_age_days": 35.0,
+    "audit_review_critical_filters": [
+        "deletions", "role_membership", "result_corrections",
+        "configuration", "module_switches", "signin_failures",
+        "audit_exports", "restores", "retention", "administrator_overrides"],
     "git_export_repo": "",
     "git_export_credential_ref": "",
     "git_export_ref": "main",

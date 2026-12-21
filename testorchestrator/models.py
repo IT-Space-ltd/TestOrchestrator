@@ -15,6 +15,7 @@ from .extensions import db
 _ph = PasswordHasher()  # Argon2id with library default parameters.
 
 USERS_ID_FK = "users.id"
+AUDIT_EVENTS_ID_FK = "audit_events.id"
 
 
 class Role(str, enum.Enum):
@@ -200,6 +201,17 @@ class AuditEvent(db.Model):
         "AuditEventValue", backref="audit_event",
         cascade="all, delete-orphan", lazy="select")
 
+    __table_args__ = (
+        db.Index("ix_audit_events_occurred_at", "occurred_at"),
+        db.Index("ix_audit_events_actor_key", "actor_key"),
+        db.Index("ix_audit_events_object_type_id", "object_type", "object_id"),
+        db.Index("ix_audit_events_event_code_occurred", "event_code", "occurred_at"),
+        db.Index("ix_audit_events_project_occurred", "project_id", "occurred_at"),
+        db.Index("ix_audit_events_source_outcome_date",
+                 "source", "outcome", "occurred_at"),
+        db.Index("ix_audit_events_event", "event"),
+    )
+
 
 class AuditEventValue(db.Model):
     """Linked full-value storage for oversize changed-field values.
@@ -213,7 +225,7 @@ class AuditEventValue(db.Model):
 
     id = db.Column(db.String(32), primary_key=True,
                    default=lambda: uuid.uuid4().hex)
-    audit_event_id = db.Column(db.Integer, db.ForeignKey("audit_events.id"),
+    audit_event_id = db.Column(db.Integer, db.ForeignKey(AUDIT_EVENTS_ID_FK),
                                nullable=False, index=True)
     field_name = db.Column(db.String(128), nullable=False)
     value_side = db.Column(db.String(8), nullable=False)  # old | new
@@ -235,7 +247,7 @@ class AuditActorIdentity(db.Model):
     __tablename__ = "audit_actor_identities"
 
     id = db.Column(db.Integer, primary_key=True)
-    audit_event_id = db.Column(db.Integer, db.ForeignKey("audit_events.id"),
+    audit_event_id = db.Column(db.Integer, db.ForeignKey(AUDIT_EVENTS_ID_FK),
                                nullable=False, unique=True, index=True)
     user_id = db.Column(db.Integer, nullable=True, index=True)
     actor_key = db.Column(db.String(64), nullable=False, default="")
@@ -434,6 +446,132 @@ class ElectronicSignature(db.Model):
     )
 
 
+class AuditReview(db.Model):
+    """Scoped audit-review evidence (GX-REV-01..05).
+
+    Open rows are working objects; completion freezes the scope/result and
+    binds the immutable electronic-signature evidence. Coverage is recorded
+    in ``audit_review_entries`` only when the signed completion transaction
+    succeeds, so an entry is never marked reviewed by an unsigned review.
+    Object scope identifiers are deliberately stored as strings rather than
+    TM foreign keys because this installation-wide audit table must survive
+    independent TM object retention/copy semantics.
+    """
+
+    __tablename__ = "audit_reviews"
+
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    status = db.Column(db.String(16), nullable=False, default="open",
+                       server_default="open", index=True)
+    scope_start = db.Column(db.DateTime(timezone=True), nullable=False,
+                            index=True)
+    scope_end = db.Column(db.DateTime(timezone=True), nullable=False,
+                          index=True)
+    project_id = db.Column(db.String(64), nullable=False, default="",
+                           server_default="", index=True)
+    plan_id = db.Column(db.String(64), nullable=False, default="",
+                        server_default="", index=True)
+    build_id = db.Column(db.String(64), nullable=False, default="",
+                         server_default="", index=True)
+    event_category = db.Column(db.String(64), nullable=False, default="",
+                               server_default="")
+    critical_only = db.Column(db.Boolean, nullable=False, default=False,
+                              server_default="0")
+    critical_filters = db.Column(db.Text, nullable=False, default="[]",
+                                 server_default="[]")
+    result = db.Column(db.String(40), nullable=False, default="",
+                       server_default="")
+    comment = db.Column(db.Text, nullable=False, default="", server_default="")
+    procedure_reference = db.Column(db.String(255), nullable=False,
+                                    default="", server_default="")
+    entry_count = db.Column(db.Integer, nullable=False, default=0,
+                            server_default="0")
+    signed_entry_count = db.Column(db.Integer, nullable=False, default=0,
+                                   server_default="0")
+    own_entry_count = db.Column(db.Integer, nullable=False, default=0,
+                                server_default="0")
+    created_by_user_id = db.Column(db.Integer, db.ForeignKey(USERS_ID_FK),
+                                   nullable=False, index=True)
+    created_by = db.Column(db.String(64), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+    completed_by_user_id = db.Column(db.Integer, db.ForeignKey(USERS_ID_FK),
+                                     nullable=True, index=True)
+    completed_by = db.Column(db.String(64), nullable=False, default="",
+                             server_default="")
+    completed_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    signature_id = db.Column(
+        db.String(32), db.ForeignKey("electronic_signatures.id"),
+        nullable=True, index=True)
+
+    signature = db.relationship("ElectronicSignature", lazy="joined")
+
+
+class AuditReviewEntry(db.Model):
+    """Coverage linkage: one audit event has been signed off by one review.
+
+    The audit event id is the primary key because coverage is binary. An
+    overlapping later review does not need duplicate proof; the first signed
+    review remains the coverage evidence. Entries generated by the signing
+    reviewer are deliberately absent, which is how GX-REV-04 keeps them open
+    for another authorised reviewer.
+    """
+
+    __tablename__ = "audit_review_entries"
+
+    audit_event_id = db.Column(db.Integer, db.ForeignKey(AUDIT_EVENTS_ID_FK),
+                               primary_key=True)
+    review_id = db.Column(db.String(32), db.ForeignKey("audit_reviews.id"),
+                          nullable=False, index=True)
+    covered_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+
+
+class AuditException(db.Model):
+    """Exception register row for one flagged audit entry (GX-REV-06)."""
+
+    __tablename__ = "audit_exceptions"
+
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    audit_event_id = db.Column(db.Integer, db.ForeignKey(AUDIT_EVENTS_ID_FK),
+                               nullable=False, index=True)
+    review_id = db.Column(db.String(32), db.ForeignKey("audit_reviews.id"),
+                          nullable=False, index=True)
+    comment = db.Column(db.Text, nullable=False)
+    status = db.Column(db.String(16), nullable=False, default="open",
+                       server_default="open", index=True)
+    owner_user_id = db.Column(db.Integer, db.ForeignKey(USERS_ID_FK),
+                              nullable=True, index=True)
+    owner_username = db.Column(db.String(64), nullable=False, default="",
+                               server_default="")
+    flagged_by_user_id = db.Column(db.Integer, db.ForeignKey(USERS_ID_FK),
+                                   nullable=False, index=True)
+    flagged_by = db.Column(db.String(64), nullable=False)
+    flagged_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+    resolution_comment = db.Column(db.Text, nullable=False, default="",
+                                   server_default="")
+    resolved_by_user_id = db.Column(db.Integer, db.ForeignKey(USERS_ID_FK),
+                                    nullable=True, index=True)
+    resolved_by = db.Column(db.String(64), nullable=False, default="",
+                            server_default="")
+    resolved_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    resolution_signature_id = db.Column(
+        db.String(32), db.ForeignKey("electronic_signatures.id"),
+        nullable=True, index=True)
+
+    audit_event = db.relationship("AuditEvent", lazy="joined")
+    resolution_signature = db.relationship("ElectronicSignature",
+                                           lazy="joined")
+
+    __table_args__ = (
+        db.Index("ix_audit_exceptions_review_event", "review_id",
+                 "audit_event_id"),
+    )
+
+
 class SystemAlarm(db.Model):
     """Operator-visible alarm state for audit, log, time and storage conditions.
 
@@ -552,6 +690,34 @@ def _install_sqlite_audit_barriers() -> None:
             "OLD.id IS NOT NEW.id OR "
             "OLD.audit_event_id IS NOT NEW.audit_event_id OR "
             "OLD.user_id IS NOT NEW.user_id").execute_if(dialect="sqlite"))
+    # Review rows are mutable while open; completion is the immutable signed
+    # boundary. Coverage rows are append-only evidence. Exceptions may be
+    # resolved exactly once, after which their resolution evidence freezes.
+    sqlite_conditional = (
+        (AuditReview.__table__, "audit_reviews",
+         "CREATE TRIGGER audit_reviews_no_delete BEFORE DELETE ON audit_reviews "
+         "FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'audit records are immutable'); END"),
+        (AuditReview.__table__, "audit_reviews",
+         "CREATE TRIGGER audit_reviews_completed_no_update BEFORE UPDATE ON audit_reviews "
+         "FOR EACH ROW WHEN OLD.status = 'completed' BEGIN "
+         "SELECT RAISE(ABORT, 'completed audit reviews are immutable'); END"),
+        (AuditReviewEntry.__table__, "audit_review_entries",
+         "CREATE TRIGGER audit_review_entries_no_update BEFORE UPDATE ON audit_review_entries "
+         "FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'audit records are immutable'); END"),
+        (AuditReviewEntry.__table__, "audit_review_entries",
+         "CREATE TRIGGER audit_review_entries_no_delete BEFORE DELETE ON audit_review_entries "
+         "FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'audit records are immutable'); END"),
+        (AuditException.__table__, "audit_exceptions",
+         "CREATE TRIGGER audit_exceptions_no_delete BEFORE DELETE ON audit_exceptions "
+         "FOR EACH ROW BEGIN SELECT RAISE(ABORT, 'audit records are immutable'); END"),
+        (AuditException.__table__, "audit_exceptions",
+         "CREATE TRIGGER audit_exceptions_resolved_no_update BEFORE UPDATE ON audit_exceptions "
+         "FOR EACH ROW WHEN OLD.status = 'resolved' BEGIN "
+         "SELECT RAISE(ABORT, 'resolved audit exceptions are immutable'); END"),
+    )
+    for table, _name, statement in sqlite_conditional:
+        sqlalchemy_event.listen(
+            table, "after_create", DDL(statement).execute_if(dialect="sqlite"))
 
 
 def _install_postgres_audit_barriers() -> None:
@@ -699,6 +865,51 @@ GRANT EXECUTE ON FUNCTION audit_archive_delete_batch(text, text, text, integer) 
         DDL("CREATE TRIGGER audit_actor_identities_barrier BEFORE UPDATE OR DELETE "
             "ON audit_actor_identities FOR EACH ROW EXECUTE FUNCTION "
             "audit_reject_identity_mutation()").execute_if(dialect="postgresql"))
+    review_functions = DDL("""
+CREATE OR REPLACE FUNCTION audit_reject_review_mutation() RETURNS trigger AS $$
+BEGIN
+    RAISE EXCEPTION 'audit records are immutable';
+END;
+$$ LANGUAGE plpgsql;
+CREATE OR REPLACE FUNCTION audit_reject_completed_review_update() RETURNS trigger AS $$
+BEGIN
+    IF OLD.status = 'completed' THEN
+        RAISE EXCEPTION 'completed audit reviews are immutable';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+CREATE OR REPLACE FUNCTION audit_reject_resolved_exception_update() RETURNS trigger AS $$
+BEGIN
+    IF OLD.status = 'resolved' THEN
+        RAISE EXCEPTION 'resolved audit exceptions are immutable';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+""").execute_if(dialect="postgresql")
+    sqlalchemy_event.listen(
+        AuditReview.__table__, "after_create", review_functions)
+    sqlalchemy_event.listen(
+        AuditReview.__table__, "after_create",
+        DDL("CREATE TRIGGER audit_reviews_no_delete BEFORE DELETE ON audit_reviews "
+            "FOR EACH ROW EXECUTE FUNCTION audit_reject_review_mutation()").execute_if(dialect="postgresql"))
+    sqlalchemy_event.listen(
+        AuditReview.__table__, "after_create",
+        DDL("CREATE TRIGGER audit_reviews_completed_no_update BEFORE UPDATE ON audit_reviews "
+            "FOR EACH ROW EXECUTE FUNCTION audit_reject_completed_review_update()").execute_if(dialect="postgresql"))
+    sqlalchemy_event.listen(
+        AuditReviewEntry.__table__, "after_create",
+        DDL("CREATE TRIGGER audit_review_entries_barrier BEFORE UPDATE OR DELETE "
+            "ON audit_review_entries FOR EACH ROW EXECUTE FUNCTION audit_reject_review_mutation()").execute_if(dialect="postgresql"))
+    sqlalchemy_event.listen(
+        AuditException.__table__, "after_create",
+        DDL("CREATE TRIGGER audit_exceptions_no_delete BEFORE DELETE ON audit_exceptions "
+            "FOR EACH ROW EXECUTE FUNCTION audit_reject_review_mutation()").execute_if(dialect="postgresql"))
+    sqlalchemy_event.listen(
+        AuditException.__table__, "after_create",
+        DDL("CREATE TRIGGER audit_exceptions_resolved_no_update BEFORE UPDATE ON audit_exceptions "
+            "FOR EACH ROW EXECUTE FUNCTION audit_reject_resolved_exception_update()").execute_if(dialect="postgresql"))
     for table in (AuditArchiveDeletePermit.__table__,
                   AuditArchiveDeletePermitRow.__table__):
         sqlalchemy_event.listen(

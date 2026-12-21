@@ -1,5 +1,5 @@
-"""Log export engine — CSV export for the Audit Trail and Operational
-Logs (same engine, distinct categories; no second log system).
+"""Log export engine — CSV exports for the Audit Trail and Operational
+Logs plus JSON/PDF audit exports (same bounded mechanism throughout).
 
 Semantics (docs/external-logging.md, Admin manual §Logging):
 
@@ -19,12 +19,14 @@ Semantics (docs/external-logging.md, Admin manual §Logging):
 - ≤ ``logs_export_inline_max`` rows: streamed directly in the request
   (no temp file). Above that: a background job writes a protected file
   (mode 0600 under the instance dir), visible on a status page, and
-  expires after ``logs_export_ttl_minutes`` — downloads re-check the
-  caller is an Administrator and the job is unexpired.
+  expires after ``logs_export_ttl_minutes`` — downloads re-check
+  authorization and job expiry.
 - ``logs_export_max_rows`` is a hard cap: beyond it the request fails
   loudly ("narrow the filters") — exports are never silently truncated.
 - Every request/completion/failure/download is audited with filters,
-  count, actor and export id — never exported content.
+  count, actor and export id — never exported content. Download access
+  re-checks the fixed audit/log-export capability and non-administrator
+  job ownership.
 """
 
 import csv
@@ -81,6 +83,8 @@ class LogExportJob(db.Model):
                            default=_now)
     created_by = db.Column(db.String(64), nullable=False)
     kind = db.Column(db.String(16), nullable=False)  # audit | operational
+    format = db.Column(db.String(8), nullable=False, default="csv",
+                       server_default="csv")
     filters_json = db.Column(db.Text, nullable=False, default="{}")
     cutoff_utc = db.Column(db.DateTime(timezone=True), nullable=False)
     status = db.Column(db.String(12), nullable=False, default="queued")
@@ -99,13 +103,28 @@ def _audit_text_filters(query, filters, audit_event):
         query = query.filter(db.or_(audit_event.event.like(like),
                                     audit_event.detail.like(like),
                                     audit_event.detail_full.like(like),
+                                    audit_event.actor_key.like(like),
                                     audit_event.username.like(like)))
     if v := (filters.get("event") or "").strip():
-        query = query.filter(audit_event.event == v)
+        query = query.filter(db.or_(audit_event.event == v,
+                                    audit_event.event_code == v))
     if v := (filters.get("actor") or "").strip():
-        query = query.filter(audit_event.username == v)
+        query = query.filter(db.or_(audit_event.actor_key == v,
+                                    audit_event.username == v))
     if v := (filters.get("related") or "").strip():
         query = query.filter(audit_event.detail.like(f"%{v}%"))
+    exact_filters = {
+        "event_code": audit_event.event_code,
+        "object_type": audit_event.object_type,
+        "object_id": audit_event.object_id,
+        "project_id": audit_event.project_id,
+        "outcome": audit_event.outcome,
+        "source": audit_event.source,
+        "request_id": audit_event.request_id,
+    }
+    for key, column in exact_filters.items():
+        if v := (filters.get(key) or "").strip():
+            query = query.filter(column == v)
     return query
 
 
@@ -279,9 +298,35 @@ def csv_lines(kind: str, q, _cutoff, hard_limit=None, tz_name="UTC"):
         buf.truncate()
 
 
-def export_filename(kind: str, job_id: str, when) -> str:
+def export_filename(kind: str, job_id: str, when, export_format: str = "csv") -> str:
     stamp = when.strftime("%Y%m%dT%H%M%SZ")
-    return f"testorchestrator-{kind}-{stamp}-{job_id[:8]}.csv"
+    extension = {"csv": "csv", "json": "json", "pdf": "pdf"}.get(
+        export_format, "csv")
+    return f"testorchestrator-{kind}-{stamp}-{job_id[:8]}.{extension}"
+
+
+def export_metadata(kind: str, filters: dict, username: str, cutoff,
+                    row_count: int, export_format: str) -> dict:
+    import socket
+    from . import settings as settings_mod
+    from .branding import PRODUCT_DISPLAY_NAME
+    from .config import INSTANCE_DIR
+    from .logs import product_version
+    return {
+        "system": socket.gethostname(),
+        "system_instance": str(settings_mod.get(
+            "operational_log_instance_id", "") or INSTANCE_DIR.name),
+        "product": PRODUCT_DISPLAY_NAME,
+        "product_version": product_version(),
+        "log_type": kind,
+        "format": export_format,
+        "filters": dict(filters),
+        "generated_by": username,
+        "generated_at_utc": _utc_iso(cutoff),
+        "integrity_status": (_audit_integrity_status_for_export()
+                             if kind == "audit" else "not-applicable"),
+        "row_count": row_count,
+    }
 
 
 def _id_col(kind: str):
@@ -331,6 +376,7 @@ def stream_csv(app, kind: str, filters: dict, cutoff, max_id: int,
                     f"{_audit_integrity_status_for_export()}",
                     object_type="audit_export", object_id="inline",
                     content_hash=digest.hexdigest())
+                db.session.commit()
     return gen()
 
 
@@ -366,6 +412,214 @@ def stream_jsonl(app, kind: str, filters: dict, _cutoff, max_id: int,
                 ev = event_with_local_fields(ev, r.occurred_at, tz_name)
                 yield logschema.to_json_line(ev) + "\n"
     return gen()
+
+
+
+# ------------------------------------------------------------- JSON/PDF
+
+
+def json_lines(kind: str, q, hard_limit=None, tz_name="UTC",
+               metadata=None, row_count_state=None):
+    """Yield one JSON document stream with export metadata and all rows."""
+    yield "{\n  \"export_metadata\": " + json.dumps(
+        metadata or {}, ensure_ascii=False, default=str,
+        separators=(",", ":")) + ",\n  \"rows\": [\n"
+    from . import logschema
+    written = 0
+    first = True
+    integrity_status = (_audit_integrity_status_for_export()
+                        if kind == "audit" else "")
+    for row in q.yield_per(500):
+        written += 1
+        if hard_limit is not None and written > hard_limit:
+            raise GenerationOverflowError(
+                f"generation exceeded {hard_limit} rows")
+        event = (logschema.audit_event(row) if kind == "audit"
+                 else logschema.operational_event(row))
+        event = event_with_local_fields(event, row.occurred_at, tz_name)
+        if kind == "audit":
+            event["integrity_status"] = integrity_status
+        yield ("    " if first else "  , ") + json.dumps(
+            event, ensure_ascii=False, default=str,
+            separators=(",", ":")) + "\n"
+        first = False
+    if row_count_state is not None:
+        row_count_state["rows"] = written
+    yield "  ]\n}\n"
+
+
+def _pdf_text(value) -> str:
+    return " ".join(str(value or "").splitlines()) or "—"
+
+
+def _audit_pdf_type(metadata, file_hash):
+    from fpdf import FPDF
+    from fpdf.enums import XPos, YPos
+
+    class AuditPDF(FPDF):
+        def file_id(self):
+            return None
+
+        def header(self):
+            self.set_font("DejaVu", "B", 10)
+            self.cell(0, 6, f"{metadata.get('product', '')} audit export",
+                      new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            self.set_font("DejaVu", "", 7)
+            lines = (
+                f"System: {metadata.get('system', '')}",
+                f"System instance: {metadata.get('system_instance', '')}",
+                f"Product: {metadata.get('product', '')}",
+                f"Product version: {metadata.get('product_version', '')}",
+                "Filters: " + json.dumps(metadata.get("filters") or {},
+                                         sort_keys=True, ensure_ascii=False),
+                f"Generated by: {metadata.get('generated_by', '')} at "
+                f"{metadata.get('generated_at_utc', '')}",
+                f"Integrity status: {metadata.get('integrity_status', '')}",
+            )
+            for line in lines:
+                self.multi_cell(0, 4, _pdf_text(line),
+                                new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            self.ln(1)
+
+        def footer(self):
+            self.set_y(-15)
+            self.set_font("courier", "", 7)
+            self.cell(0, 4, f"Page {self.page_no()}/{{nb}}", align="C")
+            self.ln(4)
+            self.cell(0, 4, f"File SHA-256: {file_hash}", align="C")
+            self.ln(4)
+            self.cell(0, 4, "Verify by zeroing the printed hex digest in the PDF bytes and hashing the result", align="C")
+
+    return AuditPDF
+
+
+def _new_audit_pdf(cutoff, metadata, file_hash):
+    from .reporting.exports import _validated_font_path
+
+    pdf = _audit_pdf_type(metadata, file_hash)(unit="mm", format="A4")
+    pdf.set_compression(False)
+    pdf.alias_nb_pages()
+    pdf.set_auto_page_break(auto=True, margin=20)
+    pdf.set_creation_date(cutoff.replace(tzinfo=None))
+    pdf.add_font("DejaVu", "", str(_validated_font_path("DejaVuSans.ttf")))
+    pdf.add_font("DejaVu", "B", str(_validated_font_path("DejaVuSans-Bold.ttf")))
+    pdf.add_page()
+    return pdf
+
+
+def _audit_pdf_row_content(row):
+    sequence = row.sequence_no if row.sequence_no is not None else f"legacy-{row.id}"
+    actor = row.actor_key or row.username
+    event = row.event_code or row.event
+    heading = (f"#{sequence} · {_utc_iso(row.occurred_at)} · {actor} · "
+               f"{event} · {row.outcome}")
+    object_text = (f"object {row.object_type} {row.object_id}" if row.object_type
+                   else "object —")
+    project_text = (f" · project {row.project_id}" if row.project_id else "")
+    request_text = (f" · request {row.request_id}" if row.request_id else "")
+    context = object_text + project_text + request_text
+    detail = row.detail_full or row.detail
+    if row.reason:
+        detail += "\nReason: " + row.reason
+    return heading, context, detail
+
+
+def _write_audit_pdf_row(pdf, row):
+    from fpdf.enums import XPos, YPos
+
+    heading, context, detail = _audit_pdf_row_content(row)
+    if pdf.will_page_break(14):
+        pdf.add_page()
+    pdf.set_font("DejaVu", "B", 8)
+    pdf.multi_cell(0, 4, _pdf_text(heading),
+                   new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.set_font("DejaVu", "", 7)
+    pdf.multi_cell(0, 4, _pdf_text(context),
+                   new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.multi_cell(0, 4, _pdf_text(detail),
+                   new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+    pdf.ln(1.5)
+
+
+def audit_pdf_bytes(q, cutoff, *, hard_limit=None, metadata=None,
+                    file_hash="0" * 64) -> tuple[bytes, int]:
+    """Build the human-readable audit PDF and return (bytes, row count).
+
+    The creation date is pinned to the export cutoff. That makes generation
+    deterministic so the zero-filled file-hash canonical form embedded in the
+    footer is stable across the two-pass rendering used by the export flow.
+    """
+    pdf = _new_audit_pdf(cutoff, metadata or {}, file_hash)
+    written = 0
+    for row in q.yield_per(250):
+        written += 1
+        if hard_limit is not None and written > hard_limit:
+            raise GenerationOverflowError(
+                f"generation exceeded {hard_limit} rows")
+        _write_audit_pdf_row(pdf, row)
+    return bytes(pdf.output()), written
+
+
+def canonical_pdf_with_hash(q, cutoff, *, hard_limit=None, metadata=None):
+    """Render twice with a fixed-length footer hash field.
+
+    The embedded hash is the SHA-256 of the deterministic PDF bytes with the
+    hash field zero-filled. Because the embedded representation has fixed
+    length, replacing zeros with the digest changes no object offsets; a
+    verifier can zero the field and reproduce the printed digest. The audit
+    event records this same canonical file hash.
+    """
+    zeroed, row_count = audit_pdf_bytes(
+        q, cutoff, hard_limit=hard_limit, metadata=metadata,
+        file_hash="0" * 64)
+    digest = hashlib.sha256(zeroed).hexdigest()
+    final, _ = audit_pdf_bytes(
+        q, cutoff, hard_limit=hard_limit, metadata=metadata,
+        file_hash=digest)
+    return final, row_count, digest
+
+
+def stream_json(app, kind: str, filters: dict, cutoff, max_id: int,
+                tz_name: str = "UTC", username: str = ""):
+    def gen():
+        digest = hashlib.sha256()
+        with app.app_context():
+            query = bounded_query(kind, filters, max_id)
+            count = query.count()
+            metadata = export_metadata(kind, filters, username, cutoff,
+                                       count, "json")
+            for chunk in json_lines(kind, query,
+                                    hard_limit=count, tz_name=tz_name,
+                                    metadata=metadata):
+                digest.update(chunk.encode("utf-8"))
+                yield chunk
+            if kind == "audit" and username:
+                from .models import record_audit
+                record_audit(
+                    username, "logs.export.completed",
+                    "audit json export completed: sha256 "
+                    f"{digest.hexdigest()}, integrity "
+                    f"{_audit_integrity_status_for_export()}",
+                    object_type="audit_export", object_id="inline",
+                    content_hash=digest.hexdigest())
+                db.session.commit()
+    return gen()
+
+
+def audit_pdf_export(app, filters: dict, cutoff, max_id: int,
+                     username: str = ""):
+    """Return (pdf_bytes, row_count, canonical_file_hash) for audit filters."""
+    with app.app_context():
+        query = bounded_query("audit", filters, max_id)
+        count = query.count()
+        metadata = export_metadata("audit", filters, username, cutoff,
+                                   count, "pdf")
+        # bounded_query is reusable because the first pass only iterates it;
+        # canonical_pdf_with_hash itself renders twice, so pass a fresh query
+        # factory result for each render by materializing ids for narrow test
+        # exports is intentionally avoided. SQLAlchemy queries are re-iterable.
+        return canonical_pdf_with_hash(
+            query, cutoff, hard_limit=count, metadata=metadata)
 
 
 # --------------------------------------------------------------- jobs
@@ -468,13 +722,19 @@ def start_export_job(job_id: str) -> None:
 
 
 def request_export(kind: str, filters: dict, username: str,
-                 tz_name: str = "UTC", *, commit: bool = True):
+                 tz_name: str = "UTC", *, commit: bool = True,
+                 export_format: str = "csv"):
     """Decide inline-stream vs background job. Returns
     (mode, job_or_None, count, cutoff, max_id) — raises
     TooManyRowsError over the hard cap so the caller fails loudly
     instead of truncating. The selection is fixed by the id
     high-water mark, so count can only shrink (deletions), never grow
     — the cap checked here therefore also bounds generation."""
+    export_format = (export_format or "csv").lower()
+    if export_format not in {"csv", "json", "pdf"}:
+        raise ValueError("export format must be csv, json or pdf")
+    if export_format == "pdf" and kind != "audit":
+        raise ValueError("PDF export is available for the audit trail")
     purge_expired()
     cutoff = _now()
     max_id = _max_id(kind)
@@ -497,7 +757,9 @@ def request_export(kind: str, filters: dict, username: str,
             dict(filters, __max_id=max_id, __tz=tz_name),
             ensure_ascii=False, default=str),
         cutoff_utc=cutoff, status="queued", row_count=count,
-        file_name=export_filename(kind, uuid.uuid4().hex[:8], cutoff),
+        format=export_format,
+        file_name=export_filename(kind, uuid.uuid4().hex[:8], cutoff,
+                                  export_format),
         expires_at=cutoff + timedelta(minutes=limits["ttl_minutes"]))
     db.session.add(job)
     if commit:
@@ -544,16 +806,47 @@ def _job_query(job, filters, max_id):
 
 def _write_job_export(job, query, job_tz):
     tmp = _export_dir() / (job.file_name + PARTIAL_FILE_SUFFIX)
-    written = 0
     digest = hashlib.sha256()
+    export_format = getattr(job, "format", "csv") or "csv"
+    if export_format == "pdf":
+        count = query.count()
+        visible_filters = dict(json.loads(job.filters_json))
+        visible_filters.pop("__max_id", None)
+        visible_filters.pop("__tz", None)
+        metadata = export_metadata(job.kind, visible_filters,
+                                   job.created_by, job.cutoff_utc, count, "pdf")
+        content, rows, digest_text = canonical_pdf_with_hash(
+            query, job.cutoff_utc, hard_limit=job.row_count,
+            metadata=metadata)
+        tmp.write_bytes(content)
+        protect_file(tmp)
+        tmp.rename(_export_dir() / job.file_name)
+        return rows, digest_text
+    written = 0
+    chunks = None
+    json_rows = {"rows": 0}
+    if export_format == "json":
+        visible_filters = dict(json.loads(job.filters_json))
+        visible_filters.pop("__max_id", None)
+        visible_filters.pop("__tz", None)
+        metadata = export_metadata(job.kind, visible_filters,
+                                   job.created_by, job.cutoff_utc,
+                                   job.row_count, "json")
+        chunks = json_lines(job.kind, query,
+                            hard_limit=job.row_count, tz_name=job_tz,
+                            metadata=metadata, row_count_state=json_rows)
+    else:
+        chunks = csv_lines(job.kind, query, job.cutoff_utc,
+                           hard_limit=job.row_count, tz_name=job_tz)
     with open(tmp, "w", encoding="utf-8", newline="") as fh:
-        for chunk in csv_lines(job.kind, query, job.cutoff_utc,
-                               hard_limit=job.row_count, tz_name=job_tz):
+        for chunk in chunks:
             fh.write(chunk)
             digest.update(chunk.encode("utf-8"))
             written += 1
     protect_file(tmp)
     tmp.rename(_export_dir() / job.file_name)
+    if export_format == "json":
+        return json_rows["rows"], digest.hexdigest()
     return written, digest.hexdigest()
 
 
@@ -570,7 +863,8 @@ def _run_job(app, job_id: str) -> None:
                 q = _job_query(job, filters, max_id)
                 written, file_hash = _write_job_export(job, q, job_tz)
                 job.status = "done"
-                job.row_count = written - 1  # minus header chunk
+                job.row_count = (written if job.format in {"json", "pdf"}
+                                 else written - 1)  # CSV minus header chunk
                 from .models import record_audit
                 record_audit(
                     job.created_by, "logs.export.done",

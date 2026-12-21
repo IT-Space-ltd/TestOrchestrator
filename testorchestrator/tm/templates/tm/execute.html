@@ -198,6 +198,7 @@
     <div class="page-head">
       <h2 id="run-panel-title"><span class="mono">{{ row.case.identifier }}</span> — {{ row.version.title if row.version else '—' }}</h2>
       {{ result_chip(current_status) }}
+      {% if row.effective %}<a class="button secondary sm" href="{{ url_for('tm.record_history', project_id=project.id, object_type='execution', object_id=row.effective.id) }}">History of this result</a>{% endif %}
     </div>
     <div class="execution-detail-grid">
       <section class="card">

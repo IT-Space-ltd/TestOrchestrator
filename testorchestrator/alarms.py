@@ -95,7 +95,8 @@ def alarm_configuration() -> dict:
         "log_storage_threshold_percent": float(settings_mod.get(
             "alarm_log_storage_threshold_percent", 90.0)),
         "unreviewed_audit_age_days": float(settings_mod.get(
-            "alarm_unreviewed_audit_age_days", 35.0)),
+            "audit_review_alarm_age_days", settings_mod.get(
+                "alarm_unreviewed_audit_age_days", 35.0))),
     }
 
 
@@ -157,6 +158,8 @@ def save_alarm_configuration(values: dict, *, actor_key: str, actor_user=None,
     settings_mod.set("alarm_log_storage_threshold_percent",
                      validated["log_storage_threshold_percent"])
     settings_mod.set("alarm_unreviewed_audit_age_days",
+                     validated["unreviewed_audit_age_days"])
+    settings_mod.set("audit_review_alarm_age_days",
                      validated["unreviewed_audit_age_days"])
     write_audit_record(
         actor_key or "system", "settings.alarms",
@@ -672,8 +675,8 @@ def _evaluate_archive_retention() -> int:
 
 
 def _evaluate_unreviewed_audit(now: datetime) -> int:
-    oldest = AuditEvent.query.order_by(
-        AuditEvent.occurred_at.asc(), AuditEvent.id.asc()).first()
+    from .audit_review import oldest_unreviewed
+    oldest = oldest_unreviewed()
     days = alarm_configuration()["unreviewed_audit_age_days"]
     if oldest is None:
         return int(resolve_condition(CONDITION_UNREVIEWED_AUDIT_OLD,

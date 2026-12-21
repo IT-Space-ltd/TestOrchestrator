@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Audit review settings · Arktos Drumlin{% endblock %}
+{% block content %}
+<h1>Audit review settings</h1>
+{% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}{% endwith %}
+<form method="post" class="sectioned-form form-layout-wide">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <section class="card form-section-card">
+    <div class="field"><label for="procedure_reference">Review procedure reference</label><input id="procedure_reference" name="procedure_reference" maxlength="255" value="{{ settings.procedure_reference }}" placeholder="SOP-QA-017"></div>
+    <div class="field"><label for="alarm_age_days">Unreviewed-age alarm limit (days)</label><input id="alarm_age_days" type="number" min="1" max="3650" step="0.1" name="alarm_age_days" value="{{ settings.alarm_age_days }}"></div>
+    <fieldset><legend>Saved critical-event filters</legend><div class="checkbox-grid">
+      {% for key, meta in critical_groups.items() %}<label class="check"><input type="checkbox" name="critical_filters" value="{{ key }}"{% if key in settings.critical_filters %} checked{% endif %}> {{ meta.label }}</label>{% endfor %}
+    </div></fieldset>
+    <div class="field"><label for="reason">Configuration-change reason *</label><input id="reason" name="reason" required minlength="10" maxlength="500" placeholder="At least 10 characters"></div>
+  </section>
+  <div class="form-actions"><button class="button primary">Save settings</button></div>
+</form>
+{% endblock %}

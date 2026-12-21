@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from flask import (Response, current_app, flash, redirect,
+from flask import (Response, abort, current_app, flash, redirect,
                    render_template, request, send_from_directory, url_for)
 from flask_login import current_user, login_required
 
@@ -381,21 +381,43 @@ def audit():
     q = logexport.audit_query(filters)
     page = max(1, request.args.get("page", 1, type=int) or 1)
     total = q.count()
-    # Deterministic ordering: time then id tiebreak.
-    events = (q.order_by(AuditEvent.occurred_at.desc(),
-                         AuditEvent.id.desc())
+    # Indexed, allow-listed sortable dimensions (GX-REV-10). Free-text q is
+    # intentionally a narrowing convenience; exact governed searches use the
+    # indexed structured fields rather than scanning unbounded text.
+    sort_columns = {
+        "actor": AuditEvent.actor_key,
+        "event": AuditEvent.event_code,
+        "object": AuditEvent.object_type,
+        "project": AuditEvent.project_id,
+        "outcome": AuditEvent.outcome,
+        "source": AuditEvent.source,
+        "request_id": AuditEvent.request_id,
+        "date": AuditEvent.occurred_at,
+    }
+    sort = filters.get("sort") if filters.get("sort") in sort_columns else "date"
+    direction = "asc" if filters.get("direction") == "asc" else "desc"
+    column = sort_columns[sort]
+    primary = column.asc() if direction == "asc" else column.desc()
+    events = (q.order_by(primary, AuditEvent.id.asc()
+                         if direction == "asc" else AuditEvent.id.desc())
                .offset((page - 1) * AUDIT_PAGE_SIZE)
                .limit(AUDIT_PAGE_SIZE).all())
     pages = max(1, -(-total // AUDIT_PAGE_SIZE))
-    event_types = [r[0] for r in db.session.query(
-        AuditEvent.event).distinct().order_by(AuditEvent.event).all()]
-    actors = [r[0] for r in db.session.query(
-        AuditEvent.username).distinct().order_by(
-        AuditEvent.username).all()]
+    from urllib.parse import urlencode
+    query_args = {key: value for key, value in filters.items() if value}
+    query_string = urlencode(query_args)
+    sort_base_query_string = urlencode({
+        key: value for key, value in query_args.items()
+        if key not in {"sort", "direction"}})
+    export_query_string = urlencode({
+        key: value for key, value in query_args.items()
+        if key not in {"sort", "direction"}})
     return render_template(
         "system/audit.html", events=events, filters=filters,
-        page=page, pages=pages, total=total,
-        event_types=event_types, actors=actors)
+        page=page, pages=pages, total=total, sort=sort,
+        direction=direction, query_string=query_string,
+        sort_base_query_string=sort_base_query_string,
+        export_query_string=export_query_string)
 
 
 def _audit_filters() -> dict:
@@ -411,6 +433,15 @@ def _audit_filters() -> dict:
         "event": request.args.get("event", "").strip(),
         "actor": request.args.get("actor", "").strip(),
         "related": request.args.get("related", "").strip(),
+        "event_code": request.args.get("event_code", "").strip(),
+        "object_type": request.args.get("object_type", "").strip(),
+        "object_id": request.args.get("object_id", "").strip(),
+        "project_id": request.args.get("project_id", "").strip(),
+        "outcome": request.args.get("outcome", "").strip(),
+        "source": request.args.get("source", "").strip(),
+        "request_id": request.args.get("request_id", "").strip(),
+        "sort": request.args.get("sort", "").strip(),
+        "direction": request.args.get("direction", "").strip(),
         "from": request.args.get("from", "").strip(),
         "to": request.args.get("to", "").strip(),
     }
@@ -427,39 +458,72 @@ def _audit_filters() -> dict:
 
 
 @main_bp.route("/system/audit/export")
-@role_required(Role.ADMIN)
+@login_required
 def audit_export():
     """Export ALL audit rows matching the current filters — inline CSV
     when bounded, background job above the inline cap. Audited with
-    filters + count (never content); never silently truncated."""
+    filters + count (never content); never silently truncated. Audit-export
+    rights are broader than system-audit viewing rights in the fixed matrix.
+    """
     from .. import logexport
+    from ..tm.permissions import audit_governance_capable
+    if not audit_governance_capable(current_user, "audit.export"):
+        abort(403)
     filters = _audit_filters()
+    export_format = (request.args.get("format") or "csv").lower()
+    if export_format not in {"csv", "json", "pdf"}:
+        abort(400)
     try:
         from .. import usertz as _utz
         mode, job, count, cutoff, max_id = logexport.request_export(
             "audit", filters, current_user.username,
-            tz_name=_utz.request_tz_name(), commit=False)
+            tz_name=_utz.request_tz_name(), commit=False,
+            export_format=export_format)
     except logexport.TooManyRowsError as exc:
         record_audit(current_user.username, "logs.export.denied",
                      f"audit export refused: {exc}")
         flash(f"Export refused: {exc}. Narrow the filters.", "error")
-        return redirect(url_for("main.audit", **request.args))
+        endpoint = "main.audit" if current_user.role == Role.ADMIN else "tm.audit_reviews"
+        return redirect(url_for(endpoint))
     except logexport.BusyError:
         flash("Another large export is still running — retry shortly.",
               "error")
-        return redirect(url_for("main.audit", **request.args))
+        endpoint = "main.audit" if current_user.role == Role.ADMIN else "tm.audit_reviews"
+        return redirect(url_for(endpoint))
     record_audit(
         current_user.username, "logs.export",
-        f"audit csv export: {count} rows, cutoff "
+        f"audit {export_format} export: {count} rows, cutoff "
         f"{cutoff.isoformat()}, filters {json.dumps(filters)}"
         + (f", job {job.id}" if job else ""))
     if mode == "job":
         logexport.start_export_job(job.id)
         return redirect(url_for("system.log_export_status",
                                 job_id=job.id))
-    fname = logexport.export_filename("audit", "inline", cutoff)
+    fname = logexport.export_filename("audit", "inline", cutoff, export_format)
     app = current_app._get_current_object()
     from .. import usertz as _utz
+    if export_format == "json":
+        return Response(logexport.stream_json(
+            app, "audit", filters, cutoff, max_id,
+            tz_name=_utz.request_tz_name(), username=current_user.username),
+            mimetype="application/json; charset=utf-8",
+            headers={"Content-Disposition":
+                     f"attachment; filename={fname}"})
+    if export_format == "pdf":
+        content, _rows, _file_hash = logexport.audit_pdf_export(
+            app, filters, cutoff, max_id, username=current_user.username)
+        from ..models import record_audit as _record_pdf_audit
+        _record_pdf_audit(
+            current_user.username, "logs.export.completed",
+            "audit pdf export completed: canonical file sha256 "
+            f"{_file_hash}, integrity "
+            f"{logexport._audit_integrity_status_for_export()}",
+            object_type="audit_export", object_id="inline",
+            content_hash=_file_hash)
+        db.session.commit()
+        return Response(content, mimetype="application/pdf",
+                        headers={"Content-Disposition":
+                                 f"attachment; filename={fname}"})
     return Response(logexport.stream_csv(
         app, "audit", filters, cutoff, max_id,
         tz_name=_utz.request_tz_name(), username=current_user.username),

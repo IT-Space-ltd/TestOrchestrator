@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}History · {{ target.label }} · {{ project.name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>History of this record</h1><p class="muted">{{ target.kind }} · <span class="mono">{{ target.label }}</span> — object and child audit entries in time order.</p></div></div>
+{% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}{% endwith %}
+<form method="get" class="filter-bar">
+  <div class="field"><label for="actor">Actor</label><input id="actor" name="actor" value="{{ filters.actor }}"></div>
+  <div class="field"><label for="event_code">Event</label><input id="event_code" name="event_code" value="{{ filters.event_code }}"></div>
+  <div class="field"><label for="outcome">Outcome</label><input id="outcome" name="outcome" value="{{ filters.outcome }}"></div>
+  <div class="field"><label for="source">Source</label><input id="source" name="source" value="{{ filters.source }}"></div>
+  <div class="field"><label for="request_id">Request id</label><input id="request_id" name="request_id" value="{{ filters.request_id }}"></div>
+  <div class="field"><label for="from">From</label><input id="from" type="date" name="from" value="{{ filters.from }}"></div>
+  <div class="field"><label for="to">To</label><input id="to" type="date" name="to" value="{{ filters.to }}"></div>
+  <div class="field"><label for="order">Order</label><select id="order" name="order"><option value="asc"{% if filters.order != 'desc' %} selected{% endif %}>Oldest first</option><option value="desc"{% if filters.order == 'desc' %} selected{% endif %}>Newest first</option></select></div>
+  <div class="form-actions"><button class="button secondary sm">Filter</button></div>
+</form>
+<section class="card">
+{% if entries %}
+<table class="data-table"><thead><tr><th>When</th><th>Actor</th><th>Event</th><th>Object</th><th>Outcome</th><th>Detail</th></tr></thead><tbody>
+{% for entry in entries %}<tr><td class="tm-nowrap">{{ entry.occurred_at|localtime }}<br><small class="muted mono">#{{ entry.sequence_no or entry.id }}</small></td><td>{{ entry.actor_key or entry.username }}</td><td><span class="mono">{{ entry.event_code or entry.event }}</span></td><td><span class="mono">{{ entry.object_type }} {{ entry.object_id[:8] }}</span></td><td>{{ entry.outcome }}</td><td>{{ entry.detail_full or entry.detail }}</td></tr>{% endfor %}
+</tbody></table>
+{% if pagination.pages > 1 %}<p class="muted">Page {{ pagination.page }} of {{ pagination.pages }}</p>{% endif %}
+{% else %}<p class="empty">No audit history entries match these filters.</p>{% endif %}
+</section>
+{% endblock %}

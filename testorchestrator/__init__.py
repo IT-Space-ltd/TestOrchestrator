@@ -249,6 +249,7 @@ def _register_blueprints(app):
     from .tm import xml_routes as _tm_xml  # noqa: F401
     from .tm import req_routes as _tm_req  # noqa: F401
     from .tm import review_routes as _tm_review  # noqa: F401
+    from .tm import audit_review_routes as _tm_audit_review  # noqa: F401
     from .tm import rel_routes as _tm_relations  # noqa: F401
     from .tm import watch_routes as _tm_watch  # noqa: F401
     from .tm import template_routes as _tm_templates  # noqa: F401

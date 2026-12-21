@@ -210,6 +210,37 @@
   without a user ceremony is refused. Signed results cannot be edited or
   deleted, so corrections and changed automated republications create
   successor records while the original and its signature remain visible.
+- **Periodic audit review with signed completion.** Test managers and
+  administrators can define audit reviews over a date range optionally
+  narrowed by project, plan, build, event category or a configurable
+  critical-events filter. Reviewers work through the in-scope entries,
+  flag exceptions with mandatory comments and complete the review with a
+  three-valued outcome signed by electronic signature; completed reviews
+  are immutable. Entries the reviewer wrote themselves stay open for
+  another reviewer. A coverage page shows unreviewed periods and scopes
+  with the age of the oldest unreviewed entry, feeding the existing
+  installation alarm when the configurable limit (35 days by default) is
+  exceeded. Review settings — procedure reference, alarm limit and saved
+  critical filters — are audited with a mandatory reason. Plans and
+  builds display their unreviewed-entry counts, and an off-by-default
+  project option can require completed review coverage before a build
+  may be closed.
+- **Audit exceptions register.** Flagged exceptions form a register with
+  status, owner and resolution workflow; resolution requires a comment
+  and is signed and audited.
+- **History of this record.** Test cases, requirements, plans, builds
+  and results now link to a unified history view showing the object's own
+  audit entries plus its children's entries in time order with filters,
+  visible to project members with view rights.
+- **Audit search and export formats.** The audit trail page gains
+  sorting and filtering across actor, event, object, project, outcome,
+  source, request id and date. Exports are available as CSV, JSON or PDF
+  through the existing background export mechanism; JSON and PDF carry
+  metadata describing filter criteria, generation time and row count,
+  and the PDF includes a canonical SHA-256 file-hash footer for offline
+  integrity verification. Equivalent review, exception, coverage,
+  settings, record-history and export endpoints are exposed through the
+  REST API and OpenAPI document.
 - **Version-scoped keyword data hardening.** Obsolete case-level keyword
   assignments left by pre-versioned data or external seed scripts are copied
   onto each case's current version during upgrade, after which their invisible

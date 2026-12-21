@@ -27,7 +27,8 @@ from .models import (TMBuild, TMBuildState, TMInventoryItem, TMMemberPlan,
                      TMRequirementSpecificationStatus,
                      TMRequirementSpecificationType, TMSearchFilter, TMTestCase,
                      TMVisibility, plan_visible_to, tm_set_setting, tm_setting)
-from .permissions import can, can_view_project, membership_role_choices
+from .permissions import (audit_governance_capable, can, can_view_project,
+                         membership_role_choices)
 
 TM_PROJECT_DETAIL_ENDPOINT = "tm.project_detail"
 TM_PROJECT_SETTINGS_ENDPOINT = "tm.project_settings"
@@ -293,7 +294,7 @@ def _signature_ui_state(project, action):
     from flask import request, url_for
     from .signatures import (authentication_methods, external_signing_provider,
                              signature_required)
-    if project is None or not signature_required(project, action):
+    if not signature_required(project, action):
         return {"required": False}
     methods = authentication_methods(current_user)
     method = methods[0] if methods else "local"
@@ -336,8 +337,10 @@ def _tm_project_navigation_context():
         endpoint = _request.endpoint or ""
         view_args = _request.view_args or {}
         project_id = view_args.get("project_id")
-        if not endpoint.startswith("tm.") or not project_id:
+        if not endpoint.startswith("tm."):
             return {}
+        if not project_id:
+            return {"tm_signature_ui": _signature_ui_state}
         if not current_user.is_authenticated:
             return {}
         project = db.session.get(TMProject, project_id)
@@ -432,6 +435,8 @@ def home():
         visible_project_count=len(visible_projects),
         can_create=can(current_user, None, PROJECT_CREATE_PERMISSION),
         show_api_tokens=api_enabled() and can_use_tm_api(current_user),
+        show_audit_reviews=audit_governance_capable(
+            current_user, "audit.review"),
         home_widgets=widgets,
         tester_widget=(tester_widget_context(current_user)
                        if widgets["tester"] else None),

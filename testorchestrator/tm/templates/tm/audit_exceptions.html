@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Audit exceptions · Arktos Drumlin{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Audit exceptions register</h1><p class="muted">Flagged entries, ownership and signed resolution.</p></div><a class="button secondary" href="{{ url_for('tm.audit_reviews') }}">Audit reviews</a></div>
+{% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}{% endwith %}
+<form method="get" class="filter-bar"><div class="field"><label for="status">Status</label><select id="status" name="status"><option value="">All</option><option value="open"{% if status == 'open' %} selected{% endif %}>Open</option><option value="resolved"{% if status == 'resolved' %} selected{% endif %}>Resolved</option></select></div><div class="form-actions"><button class="button secondary sm">Filter</button></div></form>
+<section class="card">
+{% if exceptions %}
+<table class="data-table"><thead><tr><th>Exception</th><th>Audit entry</th><th>Status</th><th>Owner</th><th>Comments</th><th>Resolution</th></tr></thead><tbody>
+{% for exception in exceptions %}
+<tr>
+  <td><a class="mono" href="{{ url_for('tm.audit_review_detail', review_id=exception.review_id) }}">{{ exception.id[:8] }}</a><br><small class="muted">{{ exception.flagged_at|localtime }} by {{ exception.flagged_by }}</small></td>
+  <td>{% if exception.audit_event %}<span class="mono">#{{ exception.audit_event.sequence_no or exception.audit_event.id }}</span><br>{{ exception.audit_event.event_code or exception.audit_event.event }}<br><small class="muted">{{ exception.audit_event.occurred_at|localtime }}</small>{% else %}missing entry{% endif %}</td>
+  <td><span class="badge{% if exception.status == 'resolved' %} success{% else %} warning{% endif %}">{{ exception.status }}</span></td>
+  <td>{{ exception.owner_username }}</td>
+  <td><strong>Exception:</strong> {{ exception.comment }}{% if exception.resolution_comment %}<br><strong>Resolution:</strong> {{ exception.resolution_comment }}{% endif %}</td>
+  <td>{% if exception.status == 'open' %}
+    <details class="inline-details"><summary class="button secondary sm">Resolve</summary>
+      <form method="post" action="{{ url_for('tm.audit_exception_resolve', exception_id=exception.id) }}" class="form-grid">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="field"><label>Resolution comment *</label><textarea name="resolution_comment" required rows="2" maxlength="4000"></textarea></div>
+        {% set signature_action = 'audit_exception_resolution' %}{% include 'tm/_signature_fields.html' %}
+        <button class="button primary sm">Sign and resolve</button>
+      </form>
+    </details>
+  {% else %}{{ exception.resolved_by }}<br><small class="muted">{{ exception.resolved_at|localtime }}</small>{% if exception.resolution_signature %}<br><small class="mono">{{ exception.resolution_signature.content_hash[:16] }}…</small>{% endif %}{% endif %}</td>
+</tr>
+{% endfor %}
+</tbody></table>
+{% if pagination.pages > 1 %}<p class="muted">Page {{ pagination.page }} of {{ pagination.pages }}</p>{% endif %}
+{% else %}<p class="empty">No exceptions match the filter.</p>{% endif %}
+</section>
+{% endblock %}

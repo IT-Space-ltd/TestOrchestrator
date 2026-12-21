@@ -275,9 +275,13 @@ def plan_detail(project_id, plan_id):
          "plan_id": plan.id, "identifier": plan.identifier},
         current_user)
     from .signatures import signatures_for_object, signatures_for_objects
+    from ..audit_review import build_unreviewed_count, plan_unreviewed_count
     plan_signatures = signatures_for_object("plan", plan.id)
     build_signature_map = signatures_for_objects(
         "build", [build.id for build in build_rows])
+    plan_audit_unreviewed = plan_unreviewed_count(plan)
+    build_audit_unreviewed = {
+        build.id: build_unreviewed_count(build) for build in build_rows}
     return render_template(
         "tm/plan_detail.html", project=project, plan=plan,
         include_tiptap=True,
@@ -287,6 +291,8 @@ def plan_detail(project_id, plan_id):
         health_rows=plan_health_rows(plan, project),
         adoption_count=outdated_count(plan, project),
         builds=build_rows, plan_origin=origin_reference_text(plan),
+        plan_audit_unreviewed=plan_audit_unreviewed,
+        build_audit_unreviewed=build_audit_unreviewed,
         plan_signatures=plan_signatures,
         build_signature_map=build_signature_map,
         copy_available=can_any_active_project(current_user, PLANS_EDIT_PERMISSION),
@@ -1219,47 +1225,52 @@ def _close_build_with_baseline(project, plan, build):
         return None, _plan_detail_redirect(project, plan)
 
 
-def _apply_valid_build_transition(project, plan, build, action, valid_close):
-    from ..audit_foundation import (AuditReasonRequired, require_valid_reason,
-                                    write_audit_record)
+def _build_transition_reason(project, plan):
+    from ..audit_foundation import AuditReasonRequired, require_valid_reason
     try:
-        reason = require_valid_reason(
-            "tm.object_status_changed", request.form.get("reason"))
+        return require_valid_reason(
+            "tm.object_status_changed", request.form.get("reason")), None
     except AuditReasonRequired as exc:
         flash(str(exc), "error")
-        return _plan_detail_redirect(project, plan)
-    signature_auth = None
-    if valid_close:
-        signature_auth, response = _prepare_signature_or_redirect(
-            project, "build_closure", plan,
+        return None, _plan_detail_redirect(project, plan)
+
+
+def _prepare_build_close_signatures(project, plan, build):
+    from ..audit_review import build_close_review_blocker
+    blocker = build_close_review_blocker(build)
+    if blocker:
+        flash(blocker + ".", "error")
+        return None, None, _plan_detail_redirect(project, plan)
+    signature_auth, response = _prepare_signature_or_redirect(
+        project, "build_closure", plan,
+        object_type="build", object_id=build.id)
+    if response is not None:
+        return None, None, response
+    try:
+        baseline_signature_auth = automatic_baseline_signature_auth(
+            current_user, project, signature_auth,
             object_type="build", object_id=build.id)
-        if response is not None:
-            return response
-    baseline_signature_auth = None
-    if valid_close:
-        try:
-            baseline_signature_auth = automatic_baseline_signature_auth(
-                current_user, project, signature_auth,
-                object_type="build", object_id=build.id)
-        except SignatureAuthenticationError as exc:
-            db.session.rollback()
-            flash(str(exc), "error")
-            return _plan_detail_redirect(project, plan)
-    before = build.state
-    baseline = None
-    if valid_close:
-        baseline, response = _close_build_with_baseline(project, plan, build)
-        if response is not None:
-            return response
-        if baseline is not None:
-            sign_baseline_creation(
-                current_user, baseline_signature_auth, project, baseline,
-                comment=signature_comment())
-    else:
-        build.state = TMBuildState.OPEN
-    after = build.state
-    if valid_close:
-        _sign_build_closure(project, build, signature_auth)
+    except SignatureAuthenticationError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return None, None, _plan_detail_redirect(project, plan)
+    return signature_auth, baseline_signature_auth, None
+
+
+def _close_build_state(project, plan, build, baseline_signature_auth):
+    baseline, response = _close_build_with_baseline(project, plan, build)
+    if response is not None:
+        return None, response
+    if baseline is not None:
+        sign_baseline_creation(
+            current_user, baseline_signature_auth, project, baseline,
+            comment=signature_comment())
+    return baseline, None
+
+
+def _write_build_transition_records(project, plan, build, action, before,
+                                    after, reason, baseline):
+    from ..audit_foundation import write_audit_record
     write_audit_record(
         current_user.username, f"tm.build.{action}",
         f"{plan.identifier}: {build.name} state "
@@ -1274,6 +1285,33 @@ def _apply_valid_build_transition(project, plan, build, action, valid_close):
             f"{project.code}: automatic plan baseline {baseline.name}",
             actor_user=current_user, object_type="baseline",
             object_id=baseline.id, project_id=project.id)
+
+
+def _apply_valid_build_transition(project, plan, build, action, valid_close):
+    reason, response = _build_transition_reason(project, plan)
+    if response is not None:
+        return response
+    signature_auth = None
+    baseline_signature_auth = None
+    if valid_close:
+        signature_auth, baseline_signature_auth, response = (
+            _prepare_build_close_signatures(project, plan, build))
+        if response is not None:
+            return response
+    before = build.state
+    baseline = None
+    if valid_close:
+        baseline, response = _close_build_state(
+            project, plan, build, baseline_signature_auth)
+        if response is not None:
+            return response
+    else:
+        build.state = TMBuildState.OPEN
+    after = build.state
+    if valid_close:
+        _sign_build_closure(project, build, signature_auth)
+    _write_build_transition_records(
+        project, plan, build, action, before, after, reason, baseline)
     db.session.commit()
     flash(f"Build {build.state.label.lower()}.", "info")
     return _plan_detail_redirect(project, plan)
