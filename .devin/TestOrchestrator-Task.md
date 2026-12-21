@@ -99,6 +99,8 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T86 | GX: Delta-3 final acceptance pass — all section-12 criteria including performance evidence | pending | 0 |  |
 | T89 | UI: restructure sidebar project navigation — project block becomes a submenu under the Projects entry, labeled with the project name itself instead of the static 'Current project' caption | pending | 0 |  |
 | T90 | UI: divide administration settings into module groups — Settings/General, Settings/Drumlin, Settings/Firn instead of one flat mixed list | pending | 0 |  |
+| T91 | UI: redesign mandatory-reason input UX product-wide — reason/comment collected in a proper confirmation step, never as bare inline inputs crammed next to action buttons | pending | 0 |  |
+| T92 | FIX: specification tree drag-and-drop does not work — handles render (draggable=true, correct data attributes, script loads 200) but the drag interaction produces no move | pending | 0 |  |
 
 ## Task details
 
@@ -1944,3 +1946,80 @@ Required behavior:
   navigation/organization change, not a routing refactor, unless a
   small number of redirects makes the structure honest.
 - No new front-end libraries; server-rendered, design system.
+
+### T91
+
+User review feedback 2026-12-21 (two screenshots): mandatory-reason
+inputs are bare text fields crammed inline next to action buttons —
+the case detail header shows "Edit [Reason (10+ chars)] Delete Copy
+to..." in one row, and the Workflow section repeats a pair of
+reason/comment inputs beside every action button. The user verdict:
+"the field is so ugly", "same problem".
+
+This is a systemic pattern: at least 13 instances across case_detail,
+execute, extensions, _project_admin, issue_tracker/repository/
+requirement_source settings, _watch_button and more.
+
+Required redesign:
+
+- Action buttons render clean: Edit, Delete, Submit for review, Mark
+  obsolete — no permanent inline reason inputs anywhere.
+- Invoking a reason-requiring action opens a proper confirmation step:
+  a modal dialog (vanilla JS within the existing CSP — script-src
+  'self', no new libraries) or a server-rendered confirmation page,
+  whichever the codebase already has a pattern for; if neither exists,
+  build the modal once as a shared component. The dialog explains what
+  is being confirmed, collects the reason with a real label and
+  validation hint (10+ characters), plus the optional comment field
+  where the action supports one, and offers confirm/cancel.
+- One shared implementation — build the pattern once and apply it to
+  every reason-requiring action product-wide; do not leave the old
+  inline inputs in lesser-used templates.
+- Honest no-JS fallback: without JavaScript the action must still be
+  completable (server-rendered confirmation page or inline expansion —
+  the existing codebase convention for progressive enhancement).
+- Validation stays server-side authoritative; client-side validation
+  is convenience only.
+- Keyboard accessible: focus management, Escape cancels, Enter
+  confirms when the reason is valid.
+- Regression tests: every previously-reasoned action still refuses
+  without a valid reason (the GX-AUD-03 mandatory list must not
+  weaken), and the templates no longer render permanent inline reason
+  inputs.
+
+### T92
+
+User review feedback 2026-12-21: "Test Case drag and drop not working."
+
+Triage evidence already gathered: on the demo instance the spec tree
+renders 10 drag handles (7 cases, 3 suites) with draggable=true,
+correct data-drag-kind/data-case-id/data-suite-id attributes, visible
+sized spans with cursor:grab, the [data-spec-dnd] root present, and
+spec-tree-dnd.js serves 200 with correct include. So the markup and
+script wiring exist — the failure is in the interaction chain:
+dragstart handling, dragover/drop targeting, or the POST to the move
+endpoint.
+
+Reproduce in a real browser first (the demo instance at
+127.0.0.1:18080 is available, admin/Demo-Admin!1, project SHOP).
+Investigate as a runtime problem, not a markup one:
+
+- does dragstart fire and populate dragState (synthetic dispatch can
+  test the listener logic; manual browser testing tests the native
+  chain)?
+- do dragover listeners on document correctly identify drop targets
+  (the listeners attach to document, not the tree — verify target
+  resolution through closest() and event retargeting)?
+- does the drop POST fire, and what does the server answer (check
+  CSRF token completeness, the case_ids params, response codes)?
+- is anything overlaying the rows (invisible elements capturing
+  pointer events), or do interactive children (links, checkboxes,
+  buttons inside the treeitem) swallow the drag start?
+- check the console for JS errors at page load and during drag.
+
+Fix the root cause, add a regression test at the level that would
+have caught it (if the bug is in DOM structure or attributes, an
+integration test on rendered markup; if in the endpoint, a server
+test; consider a minimal browser-level check if the harness exists).
+The T66 keyboard alternative and server-side cycle rejection must
+keep working.
