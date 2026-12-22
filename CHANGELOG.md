@@ -683,6 +683,13 @@
   notes and explanatory action labels. Users in a UTC-equivalent timezone no
   longer see the same instant duplicated; other users continue to see
   one local time and one UTC time.
+- **System user directory redesign.** Administration → Users now uses the
+  full-width design-system layout with one consolidated user-administration
+  toolbar. The directory table has balanced fixed columns for identity,
+  role, status, time zone, project access and actions; password reset opens
+  in an aligned row panel, while destructive account actions are grouped in
+  a compact Manage disclosure and continue to use the shared audited
+  confirmation step.
 
 ### Changed
 - Users gain Arktos Drumlin access and role fields; existing

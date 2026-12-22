@@ -1,146 +1,208 @@
 {% extends "base.html" %}
 {% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Users · {{ product_display_name }}{% endblock %}
-{% block content_class %}wide{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
-<h1>System &rarr; Users</h1>
-<p><a class="button secondary" href="{{ url_for('directory.pick') }}">Add from connected directory</a>
-   <small class="muted">import users from a configured SSO directory (SCIM), with role and project assignment</small></p>
-{% with messages = get_flashed_messages(with_categories=true) %}
-  {% for category, message in messages %}
-  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
-  {% endfor %}
-{% endwith %}
-
-<section class="card">
-  <table class="audit-table users-table">
-    <thead><tr><th>Username</th><th>Role</th><th>Status</th><th>Time zone</th><th>Project access</th><th>Actions</th></tr></thead>
-    <tbody>
-      {% for u in users %}
-      <tr>
-        <td><strong>{{ u.username }}</strong>
-          {% if u.display_name %}<br><small class="muted">{{ u.display_name }}</small>{% endif %}</td>
-        <td><span class="badge {{ 'accent' if u.role.value == 'admin' }}">{{ u.role.label }}</span></td>
-        <td>
-          {% if u.is_active %}<span class="badge success">active</span>
-          {% else %}<span class="badge danger">disabled</span>{% endif %}
-          {% if u.must_change_password %}<span class="badge warn">must change</span>{% endif %}
-        </td>
-        <td>
-          <input type="checkbox" class="tz-toggle" id="tzt-{{ u.id }}"
-                 aria-label="Edit time zone for {{ u.username }}">
-          <div class="tz-view">
-            <code>{{ u.timezone or "UTC" }}</code>
-            <label for="tzt-{{ u.id }}" class="button secondary sm">Edit</label>
-          </div>
-          <form method="post" class="tz-edit"
-                action="{{ url_for('system.save_user_timezone', user_id=u.id) }}">
-            {{ tz_row_form.csrf_token }}
-            <input type="hidden" name="next" value="users">
-            {% set current = u.timezone or "UTC" %}
-            {% set select_id = "tz-" ~ u.id %}
-            {% set compact = true %}
-            {% set aria_label = "Time zone for " ~ u.username %}
-            {% include "_tz_select.html" %}
-            <button type="submit" class="button secondary sm">Save</button>
-            <label for="tzt-{{ u.id }}" class="button ghost sm">Cancel</label>
-          </form>
-        </td>
-        <td>
-          <div class="cell-actions access-cell">
-          {% if u.role.value == "admin" %}
-            <span class="muted">All projects <small>(via role)</small></span>
-          {% elif u.assigned_project_ids() %}
-            <span class="badge">{{ u.assigned_project_ids()|length }} assigned</span>
-          {% else %}
-            <span class="badge warn">none — needs assignment</span>
-          {% endif %}
-          <a class="button secondary sm" href="{{ url_for('system.user_access', user_id=u.id) }}">Edit</a>
-          </div>
-        </td>
-        <td>
-          <div class="cell-actions users-actions">
-          <input type="checkbox" class="reset-toggle"
-                 id="reset-{{ u.id }}" aria-label="Reset password panel">
-          <label for="reset-{{ u.id }}" class="button secondary sm">Reset</label>
-          {% if u.is_active %}
-          <form method="post" action="{{ url_for('system.deactivate_user', user_id=u.id) }}" class="inline">
-            {{ apply_form.csrf_token }}
-            {{ reason_ui.reason_confirm("Deactivate", "Deactivate user " ~ u.username,
-                    'Deactivating blocks sign-in while preserving the user and audit history.',
-                    button_class="button secondary sm") }}
-          </form>
-          {% endif %}
-          <form method="post" action="{{ url_for('system.delete_user', user_id=u.id) }}" class="inline">
-            {{ apply_form.csrf_token }}
-            {{ reason_ui.reason_confirm("Delete", "Delete user " ~ u.username,
-                    'Deleting removes the account where possible; users with an audit footprint are deactivated instead.',
-                    button_class="button danger sm") }}
-          </form>
-          <form method="post" action="{{ url_for('system.pseudonymise_user', user_id=u.id) }}" class="inline">
-            {{ apply_form.csrf_token }}
-            {{ reason_ui.reason_confirm("Pseudonymise", "Pseudonymise user " ~ u.username,
-                    'Pseudonymising rewrites audit identity entries and deactivates the account.',
-                    button_class="button secondary sm") }}
-          </form>
-          </div>
-        </td>
-      </tr>
-      <tr class="reset-row">
-        <td colspan="6">
-          <form method="post" class="reset-panel"
-                action="{{ url_for('system.reset_user', user_id=u.id) }}">
-            {{ reset_form.csrf_token }}
-            <strong>Reset password for {{ u.username }}</strong>
-            <input type="password" name="temporary_password"
-                   id="tpw-{{ u.id }}"
-                   aria-label="New temporary password for {{ u.username }}"
-                   minlength="12" required
-                   placeholder="New temporary password (min. 12 chars)">
-            <button type="submit" class="button sm">Reset password</button>
-            <label for="reset-{{ u.id }}" class="button sm">Cancel</label>
-          </form>
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-</section>
-
-<details class="add-block card">
-  <summary class="button">Create user</summary>
-  <form method="post" class="add-form" action="{{ url_for('system.create_user') }}">
-    {{ form.csrf_token }}
-    <div class="field">{{ form.username.label }} {{ form.username() }}</div>
-    <div class="field">{{ form.display_name.label }} {{ form.display_name() }}</div>
-    <div class="field">{{ form.timezone.label }}
-      {% set current = form.timezone.data or "UTC" %}
-      {% set aria_label = none %}
-      {% include "_tz_select.html" %}
-      <p class="muted">Major-city IANA zones grouped by region, like OS
-         pickers — the shown offset is current and varies by date.
-         Defaults to UTC.</p></div>
-    <fieldset class="field"><legend>{{ form.role.label }}</legend>
-      {% for sub in form.role %}<div class="checkbox">{{ sub() }} {{ sub.label }}</div>{% endfor %}
-    </fieldset>
-    <fieldset class="field"><legend>Project access</legend>
-      <p class="muted">Non-admin users see only assigned projects.
-         Administrators access all projects through the role.</p>
-      {% for p in projects %}
-      <div class="checkbox">
-        <input type="checkbox" name="project_ids" value="{{ p.id }}"
-               id="newproj-{{ p.id }}">
-        <label for="newproj-{{ p.id }}">{{ p.name }}</label>
-      </div>
-      {% endfor %}
-      {% if not projects %}<p class="muted">No projects exist yet.</p>{% endif %}
-    </fieldset>
-    <div class="field">{{ form.temporary_password.label }} {{ form.temporary_password() }}
-      <p class="muted">At least 12 characters; the user must replace it on
-         first sign-in.</p>
+<div class="users-page">
+  <div class="page-head users-header">
+    <div>
+      <h1>System &rarr; Users</h1>
+      <p class="muted">Manage local accounts, project access, passwords and lawful-erasure actions from one aligned directory.</p>
     </div>
-    <button type="submit" class="button">Create</button>
-    <button type="button" class="button danger" data-cancel-details>Cancel</button>
-  </form>
-</details>
+  </div>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+    <p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>
+    {% endfor %}
+  {% endwith %}
+
+  <section class="card users-toolbar-card" aria-labelledby="users-toolbar-heading">
+    <div class="users-toolbar">
+      <div class="users-toolbar-copy">
+        <h2 id="users-toolbar-heading">User administration</h2>
+        <p class="muted">Create a local account, or import accounts from a connected SSO directory with role and project assignment.</p>
+      </div>
+      <div class="users-toolbar-actions">
+        <div class="users-directory-action">
+          <a class="button secondary" href="{{ url_for('directory.pick') }}">Add from connected directory</a>
+          <p class="users-directory-note muted">Uses the configured SCIM directory connection; imported users can still be edited here.</p>
+        </div>
+        <details class="users-create-details">
+          <summary class="button primary">Create user</summary>
+          <form method="post" class="add-form users-create-form" action="{{ url_for('system.create_user') }}">
+            {{ form.csrf_token }}
+            <div class="field">{{ form.username.label }} {{ form.username() }}</div>
+            <div class="field">{{ form.display_name.label }} {{ form.display_name() }}</div>
+            <div class="field users-create-timezone">{{ form.timezone.label }}
+              {% set current = form.timezone.data or "UTC" %}
+              {% set aria_label = none %}
+              {% include "_tz_select.html" %}
+              <p class="muted">Major-city IANA zones grouped by region. The shown offset is current and varies by date; the default is UTC.</p>
+            </div>
+            <div class="field users-create-password">{{ form.temporary_password.label }} {{ form.temporary_password() }}
+              <p class="muted">At least 12 characters; the user must replace it on first sign-in.</p>
+            </div>
+            <fieldset class="field users-create-role">
+              <legend>{{ form.role.label.text }}</legend>
+              <div class="users-choice-grid">
+                {% for sub in form.role %}<div class="checkbox">{{ sub() }} {{ sub.label }}</div>{% endfor %}
+              </div>
+            </fieldset>
+            <fieldset class="field users-create-projects">
+              <legend>Project access</legend>
+              <p class="muted">Non-admin users see only assigned projects. Administrators access all projects through the role.</p>
+              <div class="users-choice-grid">
+                {% for p in projects %}
+                <div class="checkbox">
+                  <input type="checkbox" name="project_ids" value="{{ p.id }}" id="newproj-{{ p.id }}">
+                  <label for="newproj-{{ p.id }}">{{ p.name }}</label>
+                </div>
+                {% endfor %}
+              </div>
+              {% if not projects %}<p class="muted">No projects exist yet.</p>{% endif %}
+            </fieldset>
+            <div class="form-actions users-create-actions">
+              <button type="submit" class="button primary">Create</button>
+              <button type="button" class="button danger" data-cancel-details>Cancel</button>
+            </div>
+          </form>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section class="card users-list-card" aria-labelledby="users-list-heading">
+    <div class="card-head users-list-head">
+      <div>
+        <h2 id="users-list-heading">User directory</h2>
+        <p class="muted">Account state, workspace time zone and project access at a glance.</p>
+      </div>
+      <span class="badge">{{ users|length }} user{{ 's' if users|length != 1 else '' }}</span>
+    </div>
+    <div class="users-table-wrap">
+      <table class="data-table users-table">
+        <thead>
+          <tr>
+            <th scope="col">User</th>
+            <th scope="col">Role</th>
+            <th scope="col">Status</th>
+            <th scope="col">Time zone</th>
+            <th scope="col">Project access</th>
+            <th scope="col" class="users-actions-head">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for u in users %}
+          <tr class="users-row">
+            <td class="users-identity-cell">
+              <div class="users-identity">
+                <strong>{{ u.username }}</strong>
+                {% if u.display_name %}<span class="users-display-name muted">{{ u.display_name }}</span>{% endif %}
+              </div>
+            </td>
+            <td class="users-role-cell"><span class="badge {{ 'accent' if u.role.value == 'admin' }}">{{ u.role.label }}</span></td>
+            <td class="users-status-cell">
+              <div class="users-status-badges">
+                {% if u.is_active %}<span class="badge success">active</span>
+                {% else %}<span class="badge danger">disabled</span>{% endif %}
+                {% if u.must_change_password %}<span class="badge warn">must change</span>{% endif %}
+              </div>
+            </td>
+            <td class="users-timezone-cell">
+              <input type="checkbox" class="tz-toggle" id="tzt-{{ u.id }}"
+                     aria-label="Edit time zone for {{ u.username }}">
+              <div class="tz-view">
+                <code>{{ u.timezone or "UTC" }}</code>
+                <label for="tzt-{{ u.id }}" class="button secondary sm">Edit</label>
+              </div>
+              <form method="post" class="tz-edit"
+                    action="{{ url_for('system.save_user_timezone', user_id=u.id) }}">
+                {{ tz_row_form.csrf_token }}
+                <input type="hidden" name="next" value="users">
+                {% set current = u.timezone or "UTC" %}
+                {% set select_id = "tz-" ~ u.id %}
+                {% set compact = true %}
+                {% set aria_label = "Time zone for " ~ u.username %}
+                {% include "_tz_select.html" %}
+                <button type="submit" class="button secondary sm">Save</button>
+                <label for="tzt-{{ u.id }}" class="button ghost sm">Cancel</label>
+              </form>
+            </td>
+            <td class="users-access-cell">
+              <div class="users-access-cell-content">
+                <div class="users-access-summary">
+                  {% if u.role.value == "admin" %}
+                  <span class="users-access-primary">All projects</span>
+                  <small class="muted">via role</small>
+                  {% elif u.assigned_project_ids() %}
+                  <span class="badge">{{ u.assigned_project_ids()|length }} assigned</span>
+                  {% else %}
+                  <span class="badge warn">none — needs assignment</span>
+                  {% endif %}
+                </div>
+                <a class="button secondary sm" href="{{ url_for('system.user_access', user_id=u.id) }}" aria-label="Edit project access for {{ u.username }}">Edit</a>
+              </div>
+            </td>
+            <td class="users-actions-cell">
+              <div class="users-row-actions">
+                <input type="checkbox" class="reset-toggle"
+                       id="reset-{{ u.id }}" aria-label="Reset password panel for {{ u.username }}">
+                <label for="reset-{{ u.id }}" class="button secondary sm">Reset</label>
+                <details class="users-action-menu">
+                  <summary class="button secondary sm" aria-label="Open account actions for {{ u.username }}">Manage</summary>
+                  <div class="users-action-menu-panel">
+                    {% if u.is_active %}
+                    <form method="post" action="{{ url_for('system.deactivate_user', user_id=u.id) }}" class="inline">
+                  {{ apply_form.csrf_token }}
+                  {{ reason_ui.reason_confirm("Deactivate", "Deactivate user " ~ u.username,
+                          'Deactivating blocks sign-in while preserving the user and audit history.',
+                          button_class="button secondary sm") }}
+                    </form>
+                    {% endif %}
+                    <form method="post" action="{{ url_for('system.delete_user', user_id=u.id) }}" class="inline">
+                  {{ apply_form.csrf_token }}
+                  {{ reason_ui.reason_confirm("Delete", "Delete user " ~ u.username,
+                          'Deleting removes the account where possible; users with an audit footprint are deactivated instead.',
+                          button_class="button danger sm") }}
+                    </form>
+                    <form method="post" action="{{ url_for('system.pseudonymise_user', user_id=u.id) }}" class="inline">
+                  {{ apply_form.csrf_token }}
+                  {{ reason_ui.reason_confirm("Pseudonymise", "Pseudonymise user " ~ u.username,
+                          'Pseudonymising rewrites audit identity entries and deactivates the account.',
+                          button_class="button secondary sm") }}
+                    </form>
+                  </div>
+                </details>
+              </div>
+            </td>
+          </tr>
+          <tr class="reset-row users-reset-row">
+            <td colspan="6">
+              <form method="post" class="reset-panel users-reset-panel"
+                    action="{{ url_for('system.reset_user', user_id=u.id) }}">
+                {{ reset_form.csrf_token }}
+                <span class="users-reset-copy">
+                  <strong>Reset password for {{ u.username }}</strong>
+                  <small class="muted">The user must replace the temporary password; existing sessions are revoked.</small>
+                </span>
+                <label class="users-reset-input-label">
+                  <span class="visually-hidden">New temporary password for {{ u.username }}</span>
+                  <input type="password" name="temporary_password"
+                         id="tpw-{{ u.id }}"
+                         minlength="12" required
+                         placeholder="New temporary password (min. 12 chars)">
+                </label>
+                <span class="users-reset-actions">
+                  <button type="submit" class="button primary sm">Reset password</button>
+                  <label for="reset-{{ u.id }}" class="button ghost sm">Cancel</label>
+                </span>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
 {% endblock %}

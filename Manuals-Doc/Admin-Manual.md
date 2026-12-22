@@ -1220,9 +1220,13 @@ network, or a licence in use elsewhere.
 
 ### 7.1 Users and roles **[verified]**
 
-**Administration → Settings → Users**: create users with role Admin / Test Manager /
-Tester / PO and a temporary password (≥12 chars, must be replaced at
-first sign-in); reset or deactivate accounts. Passwords are
+**Administration → Settings → Users**: the full-width user directory
+shows identity, role, status, display time zone and project access in
+aligned columns. Use the page toolbar to create users with role Admin /
+Test Manager / Tester / PO and a temporary password (≥12 chars, must be
+replaced at first sign-in), or to import accounts from a connected SCIM
+directory. Row actions reset passwords or open the Manage disclosure for
+deactivation, deletion and lawful-erasure pseudonymisation. Passwords are
 argon2-hashed; a session-version counter invalidates sessions on
 credential change.
 
@@ -1610,11 +1614,13 @@ evidence download.
 
 ### 7.5 User administration actions
 
-**Reset password** on the users page issues a new initial password
-for the account — communicate it out of band; the user must replace
-it at first sign-in. **Save project access** on the user-access page
-applies the per-project grants for the selected user — project
-visibility updates immediately.
+**Reset password** on the users page expands an aligned row panel and
+issues a new initial password for the account — communicate it out of
+band; the user must replace it at first sign-in. Deactivate, delete and
+pseudonymise are deliberately grouped under the row's **Manage** action
+and use the shared audited confirmation step. **Save project access** on
+the user-access page applies the per-project grants for the selected user —
+project visibility updates immediately.
 
 ## 8. Backup, restore, and upgrades
 
@@ -2042,8 +2048,10 @@ card):
 
 ### 12.3 Add a user and assign a role
 
-1. **Administration → Settings → Users → New user**: *Username* (unique, ≤64 chars),
-   *Display name*, *Role* (radio), *Temporary password* (≥12 chars).
+1. **Administration → Settings → Users → Create user**: *Username*
+   (unique, ≤64 chars), *Display name*, *Display time zone*, *Role*
+   (radio), optional starting *Project access*, and *Temporary password*
+   (≥12 chars).
 
    ![Create user form — username, display name, role, temporary password](Screenshot-Doc/admin/user-new.png)
 2. Hand the temporary password to the user — **first login forces a
