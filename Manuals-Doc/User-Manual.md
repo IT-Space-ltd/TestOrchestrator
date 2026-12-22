@@ -2698,6 +2698,12 @@ attachments, custom-field values, review comments and workflow state remain
 editable within the normal permission rules even when the core content is
 locked.
 
+Case and requirement history tables use the full content width and keep
+version/state/signature badges, keyword or title context, timestamp, change
+note and actions in separate aligned columns. When deletion is unavailable,
+the action column explains which execution, baseline, coverage, signature or
+plan reference preserves the version.
+
 Use **Compare versions** from a case or requirement history to review any
 two versions. The comparison is read-only and can switch between a
 side-by-side two-column view and a unified inline view. It highlights word
@@ -3671,9 +3677,11 @@ it discards nothing by itself; unsaved forms warn before closing.
 The account page (your name in the navigation) holds your
 preferences: display timezone, theme, and password change.
 **Use detected** fills the timezone from your browser; **Save
-preferences** stores them. Timezone affects every timestamp you see:
-instants are shown as your local time with its numeric offset and zone
-name, immediately followed by the same instant in UTC. The stored data is
+preferences** stores them. Timezone affects every timestamp you see: for
+a non-UTC display zone, instants are shown as your local time with its
+numeric offset and zone name, followed once by the same instant in UTC. In
+a fixed UTC-equivalent zone the two representations would be identical, so
+the timestamp is shown once instead of duplicated. The stored data is
 always UTC and the display zone is yours alone.
 
 ### B.18 Project access panel (admin)

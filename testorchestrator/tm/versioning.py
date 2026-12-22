@@ -9,6 +9,20 @@ from .models import (TMCaseVersionKeyword, TMPlanEntry, TMReqCaseLink,
                      TMReviewComment, TMStep, TMTestCase, TMTestCaseVersion,
                      TMMainStatus)
 
+_VERSION_BLOCKER_MISSING = "missing version"
+_VERSION_BLOCKER_RESULTS = "execution results"
+_VERSION_BLOCKER_BASELINE = "a baseline"
+_VERSION_BLOCKER_SIGNATURE = "an electronic signature"
+_VERSION_BLOCKER_PLAN_ENTRY = "a plan entry reference"
+_VERSION_BLOCKER_ONLY_CASE = "the case's only version"
+_VERSION_BLOCKER_NOT_NEWEST = "not the newest version"
+_VERSION_BLOCKER_MISSING_CASE = "missing test case"
+_VERSION_BLOCKER_EXTERNAL_MASTER = (
+    "the external requirement source is the master")
+_VERSION_BLOCKER_COVERAGE_OR_BASELINE = "coverage links or a baseline"
+_VERSION_BLOCKER_ONLY_REQUIREMENT = "the requirement's only version"
+_VERSION_BLOCKER_MISSING_REQUIREMENT = "missing requirement"
+
 
 def _content_hash_payload(payload) -> str:
     import hashlib
@@ -206,50 +220,76 @@ def _version_signature_exists(object_type, object_id, version_number) -> bool:
 
 def case_version_delete_blocker(version) -> str:
     if version is None:
-        return "missing version"
+        return _VERSION_BLOCKER_MISSING
     if case_version_has_results(version):
-        return "execution results"
+        return _VERSION_BLOCKER_RESULTS
     if case_version_in_baseline(version):
-        return "a baseline"
+        return _VERSION_BLOCKER_BASELINE
     if _version_signature_exists("case", version.case_id, version.version):
-        return "an electronic signature"
+        return _VERSION_BLOCKER_SIGNATURE
     if TMPlanEntry.query.filter_by(pinned_version_id=version.id).count():
-        return "a plan entry reference"
+        return _VERSION_BLOCKER_PLAN_ENTRY
     case = db.session.get(TMTestCase, version.case_id)
     versions = TMTestCaseVersion.query.filter_by(case_id=version.case_id).all()
     if len(versions) <= 1:
-        return "the case's only version"
+        return _VERSION_BLOCKER_ONLY_CASE
     newest = max(row.version for row in versions)
     if version.version != newest:
-        return "not the newest version"
+        return _VERSION_BLOCKER_NOT_NEWEST
     if case is None:
-        return "missing test case"
+        return _VERSION_BLOCKER_MISSING_CASE
     return ""
 
 
 def requirement_version_delete_blocker(version) -> str:
     if version is None:
-        return "missing version"
+        return _VERSION_BLOCKER_MISSING
     from .ers_models import TMRequirementSourceItem
     if TMRequirementSourceItem.query.filter_by(
             requirement_id=version.requirement_id).first() is not None:
-        return "the external requirement source is the master"
+        return _VERSION_BLOCKER_EXTERNAL_MASTER
     if requirement_version_locked(version):
-        return "coverage links or a baseline"
+        return _VERSION_BLOCKER_COVERAGE_OR_BASELINE
     if _version_signature_exists(
             "requirement", version.requirement_id, version.version):
-        return "an electronic signature"
+        return _VERSION_BLOCKER_SIGNATURE
     requirement = db.session.get(TMRequirement, version.requirement_id)
     versions = TMRequirementVersion.query.filter_by(
         requirement_id=version.requirement_id).all()
     if len(versions) <= 1:
-        return "the requirement's only version"
+        return _VERSION_BLOCKER_ONLY_REQUIREMENT
     newest = max(row.version for row in versions)
     if version.version != newest:
-        return "not the newest version"
+        return _VERSION_BLOCKER_NOT_NEWEST
     if requirement is None:
-        return "missing requirement"
+        return _VERSION_BLOCKER_MISSING_REQUIREMENT
     return ""
+
+
+def version_delete_blocker_explanation(blocker: str) -> str:
+    """Human-readable version-history explanation for a central delete
+    blocker. The blocker values themselves remain stable machine/API
+    strings; this presentation text turns them into a sentence fragment."""
+    explanations = {
+        _VERSION_BLOCKER_MISSING: "the version is missing",
+        _VERSION_BLOCKER_RESULTS: "execution results preserve this version",
+        _VERSION_BLOCKER_BASELINE: "a baseline includes this version",
+        _VERSION_BLOCKER_SIGNATURE:
+            "an electronic signature is bound to this version",
+        _VERSION_BLOCKER_PLAN_ENTRY: "a plan entry pins this version",
+        _VERSION_BLOCKER_ONLY_CASE: "it is the case's only version",
+        _VERSION_BLOCKER_NOT_NEWEST:
+            "only the newest unused version can be deleted",
+        _VERSION_BLOCKER_MISSING_CASE: "the owning test case is missing",
+        _VERSION_BLOCKER_EXTERNAL_MASTER:
+            _VERSION_BLOCKER_EXTERNAL_MASTER,
+        _VERSION_BLOCKER_COVERAGE_OR_BASELINE:
+            "coverage links or a baseline preserve this version",
+        _VERSION_BLOCKER_ONLY_REQUIREMENT:
+            "it is the requirement's only version",
+        _VERSION_BLOCKER_MISSING_REQUIREMENT: "the owning requirement is missing",
+    }
+    return explanations.get(blocker, blocker)
 
 
 def retire_version_step_attachment_files(project_id, version) -> None:

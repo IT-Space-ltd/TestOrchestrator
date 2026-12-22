@@ -35,7 +35,8 @@ from .versioning import (allocate_next_requirement_version,
                          delete_requirement_version,
                          requirement_content_copy_required,
                          requirement_version_delete_blocker,
-                         requirement_version_locked)
+                         requirement_version_locked,
+                         version_delete_blocker_explanation)
 
 REQUIREMENTS_MANAGE_PERMISSION = "requirements.manage"
 TITLE_REQUIRED_MESSAGE = "Title is required."
@@ -653,6 +654,7 @@ def req_detail(project_id, req_id):
                 "locked": requirement_version_locked(row),
                 "delete_blocker": requirement_version_delete_blocker(row),
             } for row in versions},
+        blocker_explanation=version_delete_blocker_explanation,
         signature_map=signature_map,
         current_signatures=signature_map.get(req.current_version, []),
         copy_available=can_any_active_project(

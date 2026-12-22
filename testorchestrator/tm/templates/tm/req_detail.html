@@ -5,6 +5,7 @@
 {% import "tm/_signature_list.html" as signature_ui %}
 {% import "tm/_extension_panels.html" as extension_ui %}
 {% block title %}{{ req.identifier }} · {{ project.name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <h1>{{ req.identifier }} — {{ version.title if version else '—' }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
@@ -128,19 +129,45 @@
     <div class="form-actions"><button type="submit" class="button secondary sm">Compare versions</button></div>
   </form>
   {% endif %}
-  <table class="data-table"><thead><tr><th>Version</th><th>Title</th><th>Author</th><th>Note</th><th>When</th><th>Actions</th></tr></thead>
-  <tbody>{% for v in versions %}
-    {% set state = version_states.get(v.version, {}) %}
-    <tr><td>v{{ v.version }}{% if state.locked %} <span class="badge">content locked</span>{% endif %}{% for sig in signature_map.get(v.version, []) %}<br><span class="badge success">{{ sig.meaning }} signed</span> <small class="muted">{{ sig.signer_printed_name }} · {{ sig.signed_at|localtime }}</small>{% endfor %}</td><td>{{ v.title }}</td><td>{{ v.author }}</td>
-    <td class="muted">{{ v.change_note }}</td><td class="muted">{{ v.created_at|localtime }}</td>
-    <td>{% if editable and not state.delete_blocker %}
-      <form method="post" action="{{ url_for('tm.req_version_delete', project_id=project.id, req_id=req.id, version_number=v.version) }}" class="inline">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        {{ reason_ui.reason_confirm('Delete version', 'Delete requirement version ' ~ v.version,
-            'Deleting this draft version is audited and its number is never reused.',
-            confirm_label='Delete version', button_class='button danger sm') }}
-      </form>
-    {% elif state.delete_blocker %}<span class="muted">{{ state.delete_blocker }}</span>{% endif %}</td></tr>{% endfor %}
-  </tbody></table>
+  <div class="version-history-table-wrap">
+    <table class="data-table version-history-table">
+      <thead><tr><th scope="col">Version</th><th scope="col">Title</th><th scope="col">Author</th><th scope="col">When</th><th scope="col">Change note</th><th scope="col" class="version-history-actions-head">Actions</th></tr></thead>
+      <tbody>
+        {% for v in versions %}
+        {% set state = version_states.get(v.version, {}) %}
+        {% set v_signatures = signature_map.get(v.version, []) %}
+        <tr class="version-history-row" data-version="{{ v.version }}">
+          <td class="version-history-version-cell">
+            <div class="version-history-primary">
+              <span class="version-history-number">v{{ v.version }}</span>
+              {% if v.version == req.current_version %}<span class="badge accent">current</span>{% endif %}
+              {% if state.locked %}<span class="badge warning">content locked</span>{% endif %}
+              {% for sig in v_signatures %}<span class="version-history-signature"><span class="badge success">{{ sig.meaning }} signed</span> <small class="muted">{{ sig.signer_printed_name }} · {{ sig.signed_at|localtime_short }}</small></span>{% endfor %}
+            </div>
+          </td>
+          <td class="version-history-title">{{ v.title }}</td>
+          <td class="version-history-author">{{ v.author or '—' }}</td>
+          <td class="version-history-when">{{ v.created_at|localtime }}</td>
+          <td class="version-history-note{% if not v.change_note %} muted{% endif %}">{{ v.change_note or '—' }}</td>
+          <td class="version-history-actions">
+            {% if editable and not state.delete_blocker %}
+            <form method="post" action="{{ url_for('tm.req_version_delete', project_id=project.id, req_id=req.id, version_number=v.version) }}" class="inline">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              {{ reason_ui.reason_confirm('Delete version', 'Delete requirement version ' ~ v.version,
+                  'Deleting this draft version is audited and its number is never reused.',
+                  confirm_label='Delete version', button_class='button danger sm') }}
+            </form>
+            {% elif state.delete_blocker %}
+            <div class="version-history-unavailable">
+              <strong>Cannot delete</strong>
+              <small class="muted">{{ blocker_explanation(state.delete_blocker) }}</small>
+            </div>
+            {% else %}<span class="muted">—</span>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </section>
 {% endblock %}

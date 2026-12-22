@@ -416,8 +416,8 @@ def create_app(config_object=Config) -> Flask:
         settings_breadcrumb=settings_breadcrumb,
     )
     # Per-user display zone: event instants render in the signed-in
-    # user's saved IANA zone with a numeric offset and zone name, paired
-    # with the same instant in UTC (never a `Z`).
+    # user's saved IANA zone with a numeric offset and zone name; non-UTC
+    # zones are paired once with the same instant in UTC (never a `Z`).
     from . import usertz as _utz
     app.jinja_env.filters["localtime"] = (
         lambda dt: _utz.fmt_instant(dt, _utz.request_tz()) or "—")

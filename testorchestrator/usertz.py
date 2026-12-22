@@ -15,7 +15,7 @@ Rules enforced here:
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 OCEANIA_PACIFIC = 'Oceania & Pacific'
@@ -206,22 +206,39 @@ def fmt_local(dt, tz: ZoneInfo, seconds: bool = True) -> str:
     return f"{base} {_offset_str(local)}"
 
 
+def _is_utc_zone(tz) -> bool:
+    """Whether `tz` is fixed UTC rather than a local zone that merely has
+    a zero offset at one particular instant."""
+    if zone_display_name(tz).lower() in {
+            "utc", "etc/utc", "etc/universal", "etc/zulu", "universal", "zulu"}:
+        return True
+    try:
+        return (tz.utcoffset(None) == timedelta(0)
+                and tz.dst(None) in {None, timedelta(0)})
+    except (AttributeError, TypeError):
+        return False
+
+
 def fmt_instant(dt, tz: ZoneInfo, seconds: bool = True) -> str:
     """Compliance display form: local clock time, numeric offset and zone
-    name, immediately followed by the same instant in UTC.
+    name; non-UTC zones also carry the same instant once in UTC.
 
     ``fmt_local`` deliberately remains the compact local-only cell value for
     export formats that already carry separate UTC and zone columns; interactive
     screens and printouts use this dual form so neither representation is
-    implied or hidden in metadata.
+    implied or hidden in metadata. When the display zone itself is UTC the
+    two representations would be identical, so the instant is rendered once.
     """
     local = to_local(dt, tz)
     if local is None:
         return ""
     pattern = "%Y-%m-%d %H:%M:%S" if seconds else "%Y-%m-%d %H:%M"
+    local_text = (f"{local.strftime(pattern)} {_offset_str(local)} "
+                  f"{zone_display_name(tz)}")
+    if _is_utc_zone(tz):
+        return local_text
     utc = _aware_utc(dt).astimezone(timezone.utc)
-    return (f"{local.strftime(pattern)} {_offset_str(local)} "
-            f"{zone_display_name(tz)} · UTC {utc.strftime(pattern)} +00:00")
+    return f"{local_text} · UTC {utc.strftime(pattern)} +00:00"
 
 
 def fmt_local_date(dt, tz: ZoneInfo) -> str:

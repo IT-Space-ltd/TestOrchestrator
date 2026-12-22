@@ -667,6 +667,13 @@
   enhancement: without JavaScript a no-script inline form of the same fields remains
   available, and server-side validation remains authoritative either way.
 
+- **Version-history presentation.** Test-case and requirement version
+  histories now use wide, clearly aligned tables with compact state badges,
+  keyword or title context, single-column timestamps, readable change
+  notes and explanatory action labels. Users in a UTC-equivalent timezone no
+  longer see the same instant duplicated; other users continue to see
+  one local time and one UTC time.
+
 ### Changed
 - Users gain Arktos Drumlin access and role fields; existing
   administrators and Test Managers map to the Drumlin Test Manager role,

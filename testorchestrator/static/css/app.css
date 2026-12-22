@@ -4274,6 +4274,112 @@ a.tm-home-coverage-row:focus-visible .mono {
   .rich-editor-toolbar .template-insert-panel select { max-width: 100%; }
 }
 
+/* Version-history tables on case and requirement detail pages: a wide,
+   fixed-column data table with compact inline state/keyword chips and a
+   standard right-aligned action cell. */
+.version-history-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+.version-history-table {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 60rem;
+  font-size: var(--fs-sm);
+}
+.version-history-table th:nth-child(1),
+.version-history-table td:nth-child(1) { width: 16%; }
+.version-history-table th:nth-child(2),
+.version-history-table td:nth-child(2) { width: 17%; }
+.version-history-table th:nth-child(3),
+.version-history-table td:nth-child(3) { width: 9%; }
+.version-history-table th:nth-child(4),
+.version-history-table td:nth-child(4) { width: 25%; }
+.version-history-table th:nth-child(5),
+.version-history-table td:nth-child(5) { width: 20%; }
+.version-history-table th:nth-child(6),
+.version-history-table td:nth-child(6) { width: 13%; }
+.version-history-table th,
+.version-history-table td {
+  padding: 0.65rem 0.75rem;
+  vertical-align: top;
+}
+.version-history-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--panel);
+}
+.version-history-table td {
+  overflow-wrap: anywhere;
+}
+.version-history-table tbody tr:hover {
+  background: var(--bg);
+}
+.version-history-row {
+  transition: background-color 0.12s ease;
+}
+.version-history-version-cell {
+  min-width: 0;
+}
+.version-history-primary,
+.version-history-signature,
+.version-history-keyword-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+.version-history-primary {
+  row-gap: 0.3rem;
+}
+.version-history-number {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.version-history-signature {
+  font-size: var(--fs-xs);
+  gap: 0.25rem;
+}
+.version-history-keywords,
+.version-history-title,
+.version-history-author,
+.version-history-note {
+  line-height: 1.45;
+}
+.version-history-keyword-list {
+  gap: 0.25rem;
+}
+.version-history-when {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  line-height: 1.45;
+}
+.version-history-actions-head,
+.version-history-actions {
+  text-align: right;
+}
+.version-history-actions .inline {
+  margin: 0;
+}
+.version-history-unavailable {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.15rem;
+  line-height: 1.35;
+  text-align: right;
+}
+.version-history-unavailable small {
+  font-size: var(--fs-xs);
+}
+@media (max-width: 64rem) {
+  .version-history-table th,
+  .version-history-table td {
+    padding: 0.55rem 0.6rem;
+  }
+}
+
 /* Projects list page layout: wide directory composition, integrated filters,
    fixed-column enriched table and token-based responsive empty states. */
 .projects-page {

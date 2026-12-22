@@ -369,7 +369,7 @@ def _report_tz(report):
 
 
 def _report_instant_display(value, report):
-    """Local instant with zone name and the same instant in UTC.
+    """Local instant with zone name, plus UTC once for non-UTC zones.
 
     Report CSV schemas are stable, so the additive local columns cannot
     always be repositioned directly beside their pre-existing UTC columns.

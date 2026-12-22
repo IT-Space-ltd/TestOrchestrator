@@ -23,6 +23,9 @@ from tests.conftest import login
 
 
 NTP_SOURCE = "ntp.example.com"
+UTC_INSTANT_TEXT = "2026-11-22 10:30:05 +00:00 UTC"
+BUDAPEST_INSTANT_TEXT = ("2026-11-22 11:30:05 +01:00 Europe/Budapest · "
+                         "UTC 2026-11-22 10:30:05 +00:00")
 
 
 @pytest.fixture(autouse=True)
@@ -77,18 +80,30 @@ def _execution_scenario():
             "entry": entry.id, "build": build.id, "version": version.id}
 
 
-def test_fmt_instant_pairs_zone_name_with_same_instant_in_utc(app):
+def test_fmt_instant_pairs_nonutc_zone_once_with_same_instant_in_utc(app):
     budapest = usertz.coerce_zone("Europe/Budapest")
     instant = datetime(2026, 11, 22, 10, 30, 5)  # naive storage value = UTC
-    assert usertz.fmt_instant(instant, budapest) == (
-        "2026-11-22 11:30:05 +01:00 Europe/Budapest · "
-        "UTC 2026-11-22 10:30:05 +00:00")
+    rendered = usertz.fmt_instant(instant, budapest)
+    assert rendered == BUDAPEST_INSTANT_TEXT
+    assert rendered.count("2026-11-22 11:30:05") == 1
+    assert rendered.count("UTC 2026-11-22 10:30:05") == 1
+
+
+def test_fmt_instant_utc_zone_renders_one_clean_timestamp(app):
+    instant = datetime(2026, 11, 22, 10, 30, 5)  # naive storage value = UTC
     assert usertz.fmt_instant(instant, usertz.UTC, seconds=False) == (
-        "2026-11-22 10:30 +00:00 UTC · UTC 2026-11-22 10:30 +00:00")
+        "2026-11-22 10:30 +00:00 UTC")
+    assert usertz.fmt_instant(instant, usertz.coerce_zone("Etc/UTC")) == (
+        "2026-11-22 10:30:05 +00:00 Etc/UTC")
+    assert usertz.fmt_instant(instant, usertz.coerce_zone("Etc/GMT")) == (
+        "2026-11-22 10:30:05 +00:00 Etc/GMT")
+    assert "· UTC" in usertz.fmt_instant(
+        instant, usertz.coerce_zone("Europe/London"))
     with app.test_request_context("/"):
         rendered = render_template_string("{{ value|localtime }}", value=instant)
-    assert "UTC" in rendered
-    assert "UTC 2026-11-22 10:30:05 +00:00" in rendered
+    assert rendered == UTC_INSTANT_TEXT
+    assert rendered.count("2026-11-22 10:30:05") == 1
+    assert "· UTC" not in rendered
 
 
 def test_export_time_columns_carry_local_utc_and_zone(app):
@@ -103,7 +118,7 @@ def test_export_time_columns_carry_local_utc_and_zone(app):
     assert usertz.utc_iso(aware_local) == "2026-11-22T10:30:05+00:00"
 
 
-def test_generated_document_uses_dual_printout_timestamp(app):
+def test_generated_document_uses_zone_appropriate_printout_timestamp(app):
     import csv
     import io
 
@@ -112,9 +127,9 @@ def test_generated_document_uses_dual_printout_timestamp(app):
 
     instant = datetime(2026, 11, 22, 10, 30, 5)
     with app.test_request_context("/"):
-        assert _generated_display(instant) == (
-            "2026-11-22 10:30:05 +00:00 UTC · "
-            "UTC 2026-11-22 10:30:05 +00:00")
+        assert _generated_display(instant) == UTC_INSTANT_TEXT
+    assert _generated_display(
+        instant, usertz.coerce_zone("Europe/Budapest")) == BUDAPEST_INSTANT_TEXT
     content = {"generated_at": instant, "timezone": "Europe/Budapest",
                "export_table": {"headers": ["case"], "rows": [["case-1"]]}}
     row = next(csv.DictReader(io.StringIO(
@@ -146,12 +161,8 @@ def test_portal_execution_report_csv_has_dual_local_and_utc_columns():
               "filters": {}}
     parsed = next(csv.DictReader(io.StringIO(execution_csv(report))))
     assert parsed["created_at_utc"].startswith("2026-11-22T10:30:05")
-    assert parsed["created_at_local"] == (
-        "2026-11-22 10:30:05 +00:00 UTC · "
-        "UTC 2026-11-22 10:30:05 +00:00")
-    assert parsed["generated_at_local"] == (
-        "2026-11-22 10:30:05 +00:00 UTC · "
-        "UTC 2026-11-22 10:30:05 +00:00")
+    assert parsed["created_at_local"] == UTC_INSTANT_TEXT
+    assert parsed["generated_at_local"] == UTC_INSTANT_TEXT
     assert parsed["tz"] == "UTC"
 
 

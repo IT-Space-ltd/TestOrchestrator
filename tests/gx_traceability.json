@@ -258,9 +258,10 @@
       "tests/test_tm_time_handling.py::test_api_intake_preserves_source_time_but_server_assigns_recorded_at"
     ],
     "GX-TIM-02": [
-      "tests/test_tm_time_handling.py::test_fmt_instant_pairs_zone_name_with_same_instant_in_utc",
+      "tests/test_tm_time_handling.py::test_fmt_instant_pairs_nonutc_zone_once_with_same_instant_in_utc",
+      "tests/test_tm_time_handling.py::test_fmt_instant_utc_zone_renders_one_clean_timestamp",
       "tests/test_tm_time_handling.py::test_export_time_columns_carry_local_utc_and_zone",
-      "tests/test_tm_time_handling.py::test_generated_document_uses_dual_printout_timestamp"
+      "tests/test_tm_time_handling.py::test_generated_document_uses_zone_appropriate_printout_timestamp"
     ],
     "GX-TIM-03": [
       "tests/test_tm_time_handling.py::test_time_source_validation_and_threshold_bounds",

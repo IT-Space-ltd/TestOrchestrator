@@ -45,7 +45,8 @@ from .versioning import (case_content_signature,
                          case_version_delete_blocker, case_version_locked,
                          copy_case_version, delete_case_version,
                          initial_status_for_copied_case_version,
-                         retire_version_step_attachment_files)
+                         retire_version_step_attachment_files,
+                         version_delete_blocker_explanation)
 from .workflow import (WorkflowError, apply_case_transition,
                        content_copy_required, transition_action_for_status,
                        validate_case_transition)
@@ -1150,6 +1151,8 @@ def case_detail(project_id, case_id):
                                    "locked": case_version_locked(row),
                                    "delete_blocker": case_version_delete_blocker(row),
                                } for row in case.versions},
+                           blocker_explanation=(
+                               version_delete_blocker_explanation),
                            signature_map=signature_map,
                            current_signatures=signature_map.get(
                                case.current_version, []),
