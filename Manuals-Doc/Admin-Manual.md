@@ -3127,6 +3127,14 @@ background in the sections **About Arktos Cryosphere** and **The two
 products**. The page is informational only and does not alter licensing or
 module availability.
 
+Separately, **Administration → About** appears directly after **Licence**
+in the Administration sidebar and opens the same product, company, version
+and build information as the user-menu About dialog, rendered as a full
+page. That sidebar entry is the canonical administration location; the
+user-menu entry remains a second access path because About is available to
+every signed-in role. The Settings About page above remains the
+administrator-only suite and product naming story.
+
 
 ### 25.9 Validation support
 

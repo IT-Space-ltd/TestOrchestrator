@@ -88,6 +88,16 @@ EXPECTED_DRUMLIN_PRIMARY_NAV = (
 )
 
 
+EXPECTED_ADMINISTRATION_SIDEBAR_ENTRIES = (
+    ("/system/audit", "Audit"),
+    ("/system/logs", "Operational Logs"),
+    ("/about/notices", "Third-party notices & licences"),
+    ("/system/changelog", "Changelog"),
+    ("/system/licence", "Licence"),
+    ("/about", "About"),
+)
+
+
 def _main_nav(text):
     match = re.search(
         r'<nav aria-label="Main navigation">(?P<nav>.*?)</nav>',
@@ -561,6 +571,41 @@ def test_workspace_section_label_tokens_are_theme_aware_and_readable():
         border_ratio = _contrast_ratio(border, background)
         assert border_ratio >= 3.0, (
             f"{theme} sidebar section border contrast is {border_ratio:.2f}:1")
+
+
+def _administration_details(text):
+    root = _parse_nav(text)
+    matches = [node for node in _descendants(root, "details")
+               if "data-nav-admin" in node.attrs]
+    assert len(matches) == 1
+    return matches[0]
+
+
+def _administration_direct_items(details):
+    lists = _direct_elements(details, "ul")
+    assert len(lists) == 1
+    return _direct_elements(lists[0], "li")
+
+
+def test_administration_sidebar_direct_entries_are_stable(client):
+    login(client, "admin")
+
+    page = client.get("/")
+    assert page.status_code == 200
+    text = page.get_data(as_text=True)
+    administration = _administration_details(text)
+
+    assert ('<a role="menuitem" href="/about" id="about-menu-item">'
+            'About</a>') in text
+    assert _summary_text(administration) == "Administration"
+    items = _administration_direct_items(administration)
+    assert len(items) == len(EXPECTED_ADMINISTRATION_SIDEBAR_ENTRIES) + 1
+    settings_details = _direct_elements(items[0], "details")
+    assert len(settings_details) == 1
+    assert "data-nav-settings" in settings_details[0].attrs
+    actual = [(link.attrs.get("href"), link.text())
+              for link in [_direct_link(item) for item in items[1:]]]
+    assert actual == list(EXPECTED_ADMINISTRATION_SIDEBAR_ENTRIES)
 
 
 def _settings_details(text):

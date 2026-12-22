@@ -662,6 +662,10 @@
   their group in a breadcrumb. The inventory includes audit, alarm,
   operational-log retention, audit-review and reconciliation configuration
   alongside the existing suite and module destinations.
+- **Administration About entry.** The Administration sidebar now includes
+  About directly after Licence, opening the same product and release
+  information as the existing user-menu About dialog in a full page. The
+  user-menu entry remains as a second access path for every signed-in role.
 - **Audited-reason confirmation step.** Actions that require a mandatory
   audited reason or action-specific comment — deletions, corrections, workflow
   transitions, membership, acknowledgement and configuration changes across

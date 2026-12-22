@@ -147,11 +147,10 @@ The left sidebar is the whole application:
   inventory, suites, schedules, imports, and releases.
 - **Executions** — the global execution history with filters.
 - **Administration** (administrators only) — a collapsible menu with a
-  nested **Settings** submenu (Overview, Health & services,
-  Network & certificates, Database, Users, SSO & authentication,
-  Workers & runtimes, Infrastructure, Credentials, Reconciliation,
-  Backup & restore) plus Audit, Operational Logs, Third-party
-  notices & licences, Changelog, and Licence directly beneath it.
+  nested **Settings** submenu grouped into General, Drumlin and Firn
+  sections plus Audit, Operational Logs, Third-party notices & licences,
+  Changelog, Licence, and About directly beneath it. The user menu also
+  keeps an About shortcut as a second access path for every signed-in role.
 
 In both project workspaces, data-heavy working screens — lists, tables,
 trees, detail and report pages — use the available content width rather
