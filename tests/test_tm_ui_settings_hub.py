@@ -182,7 +182,6 @@ def test_settings_catalog_is_unique_complete_and_routable(app):
         ("general", "backup"),
         ("general", "validation"),
         ("general", "licence"),
-        ("general", "about"),
         ("general", "users"),
         ("general", "sso"),
         ("general", "secrets"),

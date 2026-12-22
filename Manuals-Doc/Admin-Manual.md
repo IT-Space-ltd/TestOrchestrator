@@ -3125,26 +3125,22 @@ verification. **Run verification** re-checks the step's requirements
 and reports exactly what is missing — a green verification per step
 is required before the system serves traffic.
 
-### 25.8 Settings About
+### 25.8 About
 
-The **About** card in the **General** section of **Administration →
-Settings** opens an administrator-only information page directly after
-**Licence** in the hub ordering. It renders the running version and build
-from the bundled release metadata and presents the suite/product naming
-background in the sections **About Arktos Cryosphere** and **The two
-products**. The page is informational only and does not alter licensing or
-module availability.
+**Administration → About** appears directly after **Licence** in the
+Administration sidebar and opens the same product, company, version and
+build information as the user-menu About dialog, rendered as a full page.
+Both shared surfaces give a concise explanation of the Cryosphere, Drumlin
+and Firn names and show whether each module is currently switched on or
+off. That sidebar entry is the canonical administration location; the
+user-menu entry remains a second access path because About is available to
+every signed-in role.
 
-Separately, **Administration → About** appears directly after **Licence**
-in the Administration sidebar and opens the same product, company, version
-and build information as the user-menu About dialog, rendered as a full
-page. Both shared surfaces also give a concise explanation of the
-Cryosphere, Drumlin and Firn names and show whether each module is
-currently switched on or off. That sidebar entry is the canonical
-administration location; the user-menu entry remains a second access path
-because About is available to every signed-in role. The Settings About
-page above remains the administrator-only long-form suite and product
-naming story.
+There is deliberately no separate About card under **Administration →
+Settings → General**. The legacy `/system/about` address redirects
+administrators to the canonical shared About page rather than exposing a
+separate settings-specific page. About is informational only and does not
+alter licensing or module availability.
 
 
 ### 25.9 Validation support

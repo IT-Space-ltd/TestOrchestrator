@@ -118,14 +118,11 @@ def test_about_module_enabled_states_are_explicit_and_current(client, app):
     assert platform_html.count(DISABLED_STATE_TEXT) == 1
 
 
-def test_naming_copy_is_not_hardcoded_in_about_templates():
+def test_naming_copy_is_not_hardcoded_in_about_template():
     shared = Path("testorchestrator/templates/main/_about_content.html").read_text(
         encoding="utf-8")
-    settings = Path("testorchestrator/templates/system/about.html").read_text(
-        encoding="utf-8")
 
-    for template in (shared, settings):
-        assert "Arktos" not in template
-        assert "drumlin is" not in template.lower()
-        assert "firn is" not in template.lower()
-        assert "cryosphere" not in template.lower()
+    assert "Arktos" not in shared
+    assert "drumlin is" not in shared.lower()
+    assert "firn is" not in shared.lower()
+    assert "cryosphere" not in shared.lower()

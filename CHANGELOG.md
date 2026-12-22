@@ -389,11 +389,6 @@
   are grouped separately. Module sections disappear while the corresponding
   module is switched off, and the Drumlin home dashboard no longer duplicates
   the administration link list.
-- **Settings About page:** System settings include an About destination
-  directly after Licence. The wide branded page reads the running version
-  and build from the bundled release metadata and explains the Arktos
-  Cryosphere, Drumlin and Firn naming story in clear suite and product
-  sections.
 - **Project settings layout:** Drumlin project settings now use the wide
   workspace layout with grouped Areas and integrations and Administration
   sections. Destination and lifecycle actions render as uniform responsive
@@ -672,14 +667,17 @@
   About directly after Licence, opening the same product and release
   information as the existing user-menu About dialog in a full page. The
   user-menu entry remains as a second access path for every signed-in role.
+- **Duplicate Settings About destination removed.** Settings → General no
+  longer offers a second About entry. The legacy `/system/about` address
+  redirects administrators to the canonical shared About page instead of
+  exposing a separate broken settings page.
 - **About naming explanations.** The shared About page and user-menu dialog
   now explain the Arktos Cryosphere suite name and the meaning of the
   Drumlin and Firn module names. Drumlin is identified as the manual and
   hybrid test-management module and Firn as the automated test-orchestration
   module, with the current module on/off state shown so disabled
   functionality is not presented as active. The naming copy is centralized
-  with the product branding, including the longer administrator Settings
-  About story.
+  with the product branding.
 - **Audited-reason confirmation step.** Actions that require a mandatory
   audited reason or action-specific comment — deletions, corrections, workflow
   transitions, membership, acknowledgement and configuration changes across

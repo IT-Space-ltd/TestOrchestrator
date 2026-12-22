@@ -1,19 +1,19 @@
-"""Regression tests for the Settings About page."""
+"""Regression tests for the retired duplicate Settings About destination."""
 
 import html as html_lib
 import re
+from pathlib import Path
 
 import pytest
 
 from testorchestrator import modules
-from testorchestrator.models import User
 from tests.conftest import login
 
 
 ACTOR = "test"
 ADMIN = "admin"
-ABOUT_PATH = "/system/about"
-STORY_HEADING = "About Arktos Cryosphere"
+LEGACY_ABOUT_PATH = "/system/about"
+CANONICAL_ABOUT_PATH = "/about"
 
 
 @pytest.fixture(autouse=True)
@@ -38,13 +38,7 @@ def _visible_text(page_html):
     return re.sub(r"\s+", " ", html_lib.unescape(without_tags))
 
 
-def _about_html(client):
-    page = client.get(ABOUT_PATH)
-    assert page.status_code == 200
-    return page.get_data(as_text=True)
-
-
-def test_settings_hub_places_about_card_after_licence(client, app):
+def test_settings_hub_general_group_omits_duplicate_about_card(client, app):
     _enable_both_modules(app)
     login(client, ADMIN)
 
@@ -55,73 +49,69 @@ def test_settings_hub_places_about_card_after_licence(client, app):
     general_end = page_html.index('id="settings-section-drumlin"')
     general = page_html[general_start:general_end]
 
+    assert "<h3>About</h3>" not in general
+    assert f'href="{LEGACY_ABOUT_PATH}"' not in general
+    assert (
+        "Current version and the story behind the suite and product names."
+        not in general)
     licence = general.index("<h3>Licence</h3>")
-    about = general.index("<h3>About</h3>")
     users = general.index("<h3>Users &amp; access</h3>")
-    assert licence < about < users
-    assert f'href="{ABOUT_PATH}"' in general
-    assert "Current version and the story behind the suite and product names." in general
+    assert licence < users
 
 
-def test_settings_about_uses_brand_hero_and_dynamic_release_version(
+def test_legacy_settings_about_redirects_to_canonical_about(client, app):
+    _enable_both_modules(app)
+    login(client, ADMIN)
+
+    response = client.get(LEGACY_ABOUT_PATH)
+
+    assert response.status_code == 302
+    assert response.headers["Location"] == CANONICAL_ABOUT_PATH
+
+    page = client.get(LEGACY_ABOUT_PATH, follow_redirects=True)
+    assert page.status_code == 200
+    page_html = page.get_data(as_text=True)
+    text = _visible_text(page_html)
+    assert "Product and module names" in text
+    assert "Arktos Cryosphere" in text
+    assert "Arktos Drumlin" in text
+    assert "Arktos Firn" in text
+    assert "System → About" not in text
+    assert "The two products" not in text
+
+
+def test_legacy_settings_about_redirect_is_stable_across_workspaces(
         client, app):
-    _enable_both_modules(app)
-    login(client, ADMIN)
-    sentinel_version = "9.9.0-settings-about-test"
-    app.config["RELEASE_METADATA"]["version"] = sentinel_version
-
-    page_html = _about_html(client)
-
-    assert 'class="content wide"' in page_html
-    assert '<div class="brand-hero">' in page_html
-    assert '<h1>System &rarr; About</h1>' in page_html
-    assert f"<dd>{sentinel_version}</dd>" in page_html
-    assert "2.9.0" not in _visible_text(page_html)
-
-
-def test_settings_about_renders_owner_product_story_verbatim(client, app):
-    _enable_both_modules(app)
-    login(client, ADMIN)
-
-    text = _visible_text(_about_html(client))
-
-    assert STORY_HEADING in text
-    assert "The two products" in text
-    for passage in (
-        "Arktos Cryosphere is the name of our complete test suite. It combines two words, and each one tells part of the story.",
-        "Arktos is the ancient Greek word for \"bear\". It also came to mean \"north\", because the constellation of the Great Bear (Ursa Major) points toward the North Star. That is why our logo shows a polar bear, a globe and the North Star's light.",
-        "Cryosphere (pronounced KRY-oh-sfeer) is the Earth science term for all the frozen parts of our planet: glaciers, ice sheets, sea ice, snow and permafrost. It comes from the Greek kryos, meaning \"icy cold\", and sphaira, meaning \"sphere\".",
-        "Put together, the name means roughly \"the bear's frozen world\". Arktos Cryosphere is the one place where both of our products live. You can switch between them in Settings, and each one works on its own or together with the other.",
-        "The product names come from the same frozen landscape, and each one describes what the product does.",
-        "Arktos Drumlin (DRUM-lin) is our test management product. A drumlin is a smooth hill that a moving glacier leaves behind. In the same way, Arktos Drumlin holds the lasting record of your testing: specifications, plans and results.",
-        "Arktos Firn (pronounced like \"fern\") is our test orchestration product, also known as TestOrchestrator. Firn is the granular snow that gradually packs down into glacier ice. In the same way, Arktos Firn takes your work in motion, such as test runs and executions, and turns it into solid, reliable results.",
-        "Both drumlins and firn are part of the cryosphere, so the product names fit naturally inside the suite name. Firn becomes ice, the ice moves, and the drumlin is what it leaves behind.",
-    ):
-        assert passage in text
-
-
-def test_settings_about_renders_after_entering_both_workspaces(client, app):
     _enable_both_modules(app)
     login(client, ADMIN)
 
     assert client.get("/tm/").status_code == 200
-    drumlin_html = _about_html(client)
-    with app.app_context():
-        admin = User.query.filter_by(username=ADMIN).one()
-        assert admin.last_workspace == modules.MODULE_TM
-    assert STORY_HEADING in _visible_text(drumlin_html)
+    drumlin_response = client.get(LEGACY_ABOUT_PATH)
+    assert drumlin_response.status_code == 302
+    assert drumlin_response.headers["Location"] == CANONICAL_ABOUT_PATH
 
     assert client.get("/").status_code == 200
-    firn_html = _about_html(client)
-    with app.app_context():
-        admin = User.query.filter_by(username=ADMIN).one()
-        assert admin.last_workspace == modules.MODULE_TO
-    assert STORY_HEADING in _visible_text(firn_html)
-    assert app.config["RELEASE_METADATA"]["version"] in firn_html
+    firn_response = client.get(LEGACY_ABOUT_PATH)
+    assert firn_response.status_code == 302
+    assert firn_response.headers["Location"] == CANONICAL_ABOUT_PATH
 
 
-def test_settings_about_remains_admin_only(client, app):
+def test_retired_settings_about_template_is_removed_and_unlinked():
+    templates = Path("testorchestrator/templates")
+    assert not (templates / "system" / "about.html").exists()
+    template_roots = (
+        templates,
+        Path("testorchestrator/tm/templates"),
+    )
+    for root in template_roots:
+        for template in root.rglob("*.html"):
+            body = template.read_text(encoding="utf-8")
+            assert "system.settings_about" not in body, template
+            assert 'href="/system/about"' not in body, template
+
+
+def test_legacy_settings_about_remains_admin_only(client, app):
     _enable_both_modules(app)
     login(client, "tester")
 
-    assert client.get(ABOUT_PATH).status_code == 403
+    assert client.get(LEGACY_ABOUT_PATH).status_code == 403

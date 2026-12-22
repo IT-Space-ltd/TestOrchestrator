@@ -652,7 +652,6 @@ EXPECTED_SETTINGS_SIDEBAR_GROUPS = {
             ("/system/backup", "Backup & restore"),
             ("/system/validation", "Validation"),
             ("/system/licence", "Licence"),
-            ("/system/about", "About"),
             ("/system/users", "Users"),
             ("/system/sso/", "SSO & authentication"),
             ("/system/secrets", "Credentials"),

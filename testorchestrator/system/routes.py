@@ -15,7 +15,7 @@ from flask import (Response, abort, current_app, flash, redirect,
 from flask_login import current_user, login_required
 
 from ..audit import record_page_view
-from ..branding import PRODUCT_DISPLAY_NAME, naming_story
+from ..branding import PRODUCT_DISPLAY_NAME
 from .. import audit_catalogue as audit_events
 from ..extensions import db
 from ..install_identity import (
@@ -1939,11 +1939,8 @@ def settings_home():
 @system_bp.route("/about")
 @role_required(Role.ADMIN)
 def settings_about():
-    """Settings About page: release identity and suite/product naming story."""
-    return render_template(
-        "system/about.html",
-        release=current_app.config["RELEASE_METADATA"],
-        naming_story=naming_story())
+    """Legacy Settings About destination retired in favour of canonical About."""
+    return redirect(url_for("main.about"))
 
 
 # ---------- system health & application-managed services ----------

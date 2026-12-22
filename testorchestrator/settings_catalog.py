@@ -57,10 +57,6 @@ GENERAL_ENTRIES = (
         "Licence status, activation and customer validity information.",
         "licence"),
     _item(
-        "about", "system.settings_about", "About",
-        "Current version and the story behind the suite and product names.",
-        "info"),
-    _item(
         "users", "system.users", "Users & access",
         "Accounts, roles, activation, project access and module defaults.",
         "users", sidebar_label="Users"),
