@@ -733,12 +733,12 @@ def periodic_report_content(period_start: datetime, period_end: datetime) -> dic
     backup_events = [_audit_event_summary(row) for row, code in backup_candidates
                      if code in ("system.backup_created", "system.backup_restored")]
 
-    signature_counts = dict(
-        (meaning or "", count) for meaning, count in db.session.query(
+    signature_counts = {
+        meaning or "": count for meaning, count in db.session.query(
             ElectronicSignature.meaning, func.count(ElectronicSignature.id))
         .filter(ElectronicSignature.signed_at >= start,
                 ElectronicSignature.signed_at < end)
-        .group_by(ElectronicSignature.meaning).all())
+        .group_by(ElectronicSignature.meaning).all()}
 
     total_events = events_in_period.count()
     reviewed_count = db.session.query(func.count(AuditReviewEntry.audit_event_id)) \

@@ -74,11 +74,8 @@ def _scope_choices():
 
 
 def _parse_scope_form(form):
-    try:
-        start = parse_datetime(form.get("scope_start"), "scope start")
-        end = parse_datetime(form.get("scope_end"), "scope end", end=True)
-    except AuditReviewError:
-        raise
+    start = parse_datetime(form.get("scope_start"), "scope start")
+    end = parse_datetime(form.get("scope_end"), "scope end", end=True)
     critical_filters = form.getlist("critical_filters")
     return {
         "scope_start": start,
@@ -218,7 +215,7 @@ def audit_review_exception_flag(review_id):
             owner_username=request.form.get("owner_username") or "")
         db.session.commit()
         flash("Exception flagged.", "info")
-    except (AuditReviewError, TypeError, ValueError) as exc:
+    except (TypeError, ValueError) as exc:
         db.session.rollback()
         flash(str(exc), "error")
     return redirect(url_for(AUDIT_REVIEW_DETAIL_ENDPOINT, review_id=review.id,

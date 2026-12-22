@@ -520,7 +520,7 @@ def verify_archive_files(data_path: Path, manifest_path: Path, row_count: int,
     try:
         parsed = [json.loads(line.decode("utf-8")) for line in lines]
         manifest = json.loads(manifest_bytes.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as exc:
+    except ValueError as exc:
         raise ArchiveVerificationError("archive JSON is unreadable on read-back") from exc
     sequences = [row.get("sequence_no") for row in parsed
                  if row.get("sequence_no") is not None]
@@ -719,14 +719,11 @@ def _delete_archived_audit_rows(rows: list[AuditEvent],
             db.session.expunge(row)
         return
     permit_token = _stage_sqlite_delete_permit(rows, archive)
-    try:
-        for row in rows:
-            db.session.delete(row)
-        db.session.flush()
-    except Exception:
-        # Leave transaction rollback to the caller; the uncommitted permits vanish
-        # with it, so there is no persistent deletion window.
-        raise
+    # Leave transaction rollback to the caller on failure; the uncommitted
+    # permits vanish with it, so there is no persistent deletion window.
+    for row in rows:
+        db.session.delete(row)
+    db.session.flush()
     _clear_delete_permit(permit_token)
 
 

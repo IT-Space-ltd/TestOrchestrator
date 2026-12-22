@@ -1198,8 +1198,7 @@ def _emit_oplog_config_event(message: str, code: str, severity: str = "info",
 @system_bp.route("/logs/retention/save", methods=["POST"])
 @role_required(Role.ADMIN)
 def operational_log_retention_save():
-    from ..op_log_retention import (RetentionConfigError,
-                                    save_retention_configuration)
+    from ..op_log_retention import save_retention_configuration
     ApplyForm().validate_on_submit()
     try:
         values = {category: request.form.get(f"retention_{category}", "")
@@ -1211,7 +1210,7 @@ def operational_log_retention_save():
             actor_key=current_user.username, actor_user=current_user,
             reason=request.form.get("reason", ""))
         db.session.commit()
-    except (RetentionConfigError, ValueError) as exc:
+    except ValueError as exc:
         db.session.rollback()
         flash(str(exc), "error")
         return _oplog_retention_page()
@@ -1230,15 +1229,14 @@ def operational_log_retention_save():
 @system_bp.route("/logs/retention/review", methods=["POST"])
 @role_required(Role.ADMIN)
 def operational_log_retention_review():
-    from ..op_log_retention import (RetentionConfigError,
-                                    confirm_retention_review)
+    from ..op_log_retention import confirm_retention_review
     ApplyForm().validate_on_submit()
     try:
         confirm_retention_review(
             actor_key=current_user.username, actor_user=current_user,
             reason=request.form.get("reason", ""))
         db.session.commit()
-    except (RetentionConfigError, ValueError) as exc:
+    except ValueError as exc:
         db.session.rollback()
         flash(str(exc), "error")
         return _oplog_retention_page()
@@ -1256,7 +1254,7 @@ def operational_log_retention_review():
 @system_bp.route("/logs/legal-hold", methods=["POST"])
 @role_required(Role.ADMIN)
 def operational_log_legal_hold_save():
-    from ..op_log_retention import RetentionConfigError, set_legal_hold
+    from ..op_log_retention import set_legal_hold
     ApplyForm().validate_on_submit()
     enabled = request.form.get("enabled") == "1"
     try:
@@ -1264,7 +1262,7 @@ def operational_log_legal_hold_save():
                        actor_user=current_user,
                        reason=request.form.get("reason", ""))
         db.session.commit()
-    except (RetentionConfigError, ValueError) as exc:
+    except ValueError as exc:
         db.session.rollback()
         flash(str(exc), "error")
         return _oplog_retention_page()
@@ -2251,7 +2249,7 @@ def system_alarm_acknowledge(alarm_id):
 @role_required(Role.ADMIN)
 def system_alarm_settings_save():
     """Save alarm re-raise and detection thresholds with audit evidence."""
-    from ..alarms import AlarmConfigurationError, save_alarm_configuration
+    from ..alarms import save_alarm_configuration
     ApplyForm().validate_on_submit()
     try:
         save_alarm_configuration({
@@ -2266,7 +2264,7 @@ def system_alarm_settings_save():
         }, actor_key=current_user.username, actor_user=current_user,
             reason=request.form.get("reason", ""))
         db.session.commit()
-    except (AlarmConfigurationError, ValueError) as exc:
+    except ValueError as exc:
         db.session.rollback()
         flash(str(exc), "error")
         return redirect(url_for(SYSTEM_SYSTEM_HEALTH) + SYSTEM_ALARMS_FRAGMENT)
@@ -4235,7 +4233,7 @@ def validation_baseline_compare_upload():
         payload = json.loads(raw.decode("utf-8"))
         if not isinstance(payload, dict) or not isinstance(payload.get("tables"), dict):
             raise ValueError("not an exported configuration baseline")
-    except (UnicodeDecodeError, ValueError) as exc:
+    except ValueError as exc:
         flash(f"Configuration baseline file invalid: {exc}", "error")
         return redirect(url_for(SYSTEM_VALIDATION_OVERVIEW))
     from ..validation_svc import compare_configuration_baseline

@@ -451,6 +451,12 @@
   task verification. New Major-or-higher diagnostics in changed Python files
   fail the gate; only explicitly justified minor/low findings may be recorded
   in the versioned baseline.
+- **Whole-codebase static-analysis cleanup:** the Python production and
+  regression-test tree now analyzes cleanly under the standing SonarLint
+  gate. Remaining minor maintainability findings in audit retention, audit
+  review, system administration, REST API and validation reporting were
+  removed through behavior-preserving exception-handling and comprehension
+  cleanup; the justified-finding baseline remains empty.
 - **Version integrity hardening:** executed test-case versions and exactly
   coverage-linked requirement versions are content-locked. Editing locked
   content creates an audited copy version with a mandatory change note,

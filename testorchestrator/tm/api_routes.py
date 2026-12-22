@@ -1580,7 +1580,7 @@ def api_audit_exception_create(review_id):
             current_api_user(), review, int(data.get("audit_event_id") or 0),
             comment=str(data.get("comment") or ""),
             owner_username=str(data.get("owner_username") or ""))
-    except (AuditReviewError, TypeError, ValueError) as exc:
+    except (TypeError, ValueError) as exc:
         db.session.rollback()
         raise APIError(400, "validation", str(exc)) from exc
     db.session.commit()
@@ -2167,8 +2167,7 @@ def api_operational_log_retention():
     _require_audit_admin()
     if request.method == "GET":
         return jsonify(_operational_retention_json())
-    from ..op_log_retention import (RetentionConfigError,
-                                    save_retention_configuration)
+    from ..op_log_retention import save_retention_configuration
     data = json_body()
     raw_policies = data.get("policies", data.get("retention_days", {}))
     if not isinstance(raw_policies, dict):
@@ -2185,7 +2184,7 @@ def api_operational_log_retention():
             actor_user=current_api_user(), reason=data.get("reason", ""),
             source="api")
         db.session.commit()
-    except (RetentionConfigError, ValueError) as exc:
+    except ValueError as exc:
         db.session.rollback()
         raise APIError(400, "validation", str(exc)) from exc
     _emit_operational_config_event(
@@ -2199,8 +2198,7 @@ def api_operational_log_retention():
 def api_operational_log_retention_review():
     """Confirm upgrade-carried operational-log retention configuration."""
     _require_audit_admin()
-    from ..op_log_retention import (RetentionConfigError,
-                                    confirm_retention_review)
+    from ..op_log_retention import confirm_retention_review
     data = json_body()
     try:
         confirm_retention_review(
@@ -2208,7 +2206,7 @@ def api_operational_log_retention_review():
             actor_user=current_api_user(), reason=data.get("reason", ""),
             source="api")
         db.session.commit()
-    except (RetentionConfigError, ValueError) as exc:
+    except ValueError as exc:
         db.session.rollback()
         raise APIError(400, "validation", str(exc)) from exc
     _emit_operational_config_event(
@@ -2235,7 +2233,7 @@ def api_operational_log_legal_hold():
     if request.method == "GET":
         return jsonify(_operational_retention_json()["legal_hold"] or
                        {"enabled": False})
-    from ..op_log_retention import RetentionConfigError, set_legal_hold
+    from ..op_log_retention import set_legal_hold
     data = json_body()
     if "enabled" not in data or not isinstance(data.get("enabled"), bool):
         raise APIError(400, "validation", "enabled must be a boolean")
@@ -2245,7 +2243,7 @@ def api_operational_log_legal_hold():
                        actor_user=current_api_user(),
                        reason=data.get("reason", ""), source="api")
         db.session.commit()
-    except (RetentionConfigError, ValueError) as exc:
+    except ValueError as exc:
         db.session.rollback()
         raise APIError(400, "validation", str(exc)) from exc
     _emit_operational_config_event(
