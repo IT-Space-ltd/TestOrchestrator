@@ -3753,14 +3753,17 @@ is saved again.
 Open **Administration → Settings** and use the **Arktos Drumlin** section
 for every row in this table. The settings overview groups suite-wide controls
 under **General**, test-management controls under **Arktos Drumlin**, and
-automation controls under **Arktos Firn**; a module section disappears while
-that module is switched off. The Drumlin home dashboard is operational and
-does not duplicate the administration link list.
+automation controls under **Arktos Firn**; the left Settings menu uses the
+same inventory in nested **General**, **Drumlin** and **Firn** disclosures,
+and a module section disappears while that module is switched off. Settings
+pages show the same scope in their breadcrumb. The Drumlin home dashboard is
+operational and does not duplicate the administration link list.
 
 | Settings page | What it controls | Operational note |
 |---|---|---|
 | **Project options and priority** | Result precedence for manual vs automated evidence, defaults for new-project feature switches, and priority-class thresholds. | Changing priority thresholds recalculates displayed classes without rewriting stored importance/urgency. |
 | **Review workflow** | Whether only Approved cases can enter plans and which roles perform each review transition. | This is a narrowing control. Test the intended state machine with a pilot user before rollout. |
+| **Audit review settings** | Review-procedure reference, unreviewed-age alarm limit, and saved critical-event filters. | These controls govern Drumlin audit-review work queues and alarms; they do not weaken the immutable audit trail. |
 | **Attachment settings** | Allowed MIME types, maximum upload size, execution-evidence retention days, and the explicit evidence pruning sweep. | Type matching uses content sniffing. The sweep deletes bytes irreversibly after confirmation; metadata remains. |
 | **Storage settings** | Destination selection for new attachments and generated documents, tested-destination health, and checksum-verified migration jobs. | Select only tested destinations. Migration is resumable; do not delete source copies outside the verified job. |
 | **Copy settings** | Background threshold, maximum objects per operation, default conflict rule, and cross-project status reset default. | Both immediate and background copies use the same atomic transaction. A low threshold gives users visible progress for large jobs. |

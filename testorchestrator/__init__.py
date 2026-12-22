@@ -407,10 +407,13 @@ def create_app(config_object=Config) -> Flask:
     _configure_jinja_helpers(app)
     from .branding import (PRODUCT_DISPLAY_NAME, TM_DISPLAY_NAME,
                            TO_DISPLAY_NAME)
+    from .settings_catalog import SETTINGS_GROUPS, settings_breadcrumb
     app.jinja_env.globals.update(
         product_display_name=PRODUCT_DISPLAY_NAME,
         tm_display_name=TM_DISPLAY_NAME,
         to_display_name=TO_DISPLAY_NAME,
+        settings_nav_groups=SETTINGS_GROUPS,
+        settings_breadcrumb=settings_breadcrumb,
     )
     # Per-user display zone: event instants render in the signed-in
     # user's saved IANA zone with a numeric offset and zone name, paired

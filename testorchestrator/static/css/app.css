@@ -751,6 +751,8 @@ pre.example {
  * items indent one step further. */
 .nav-sub-nested > summary { padding-left: 2.4rem; font-weight: 400; }
 .nav-sub-list-deep a { padding-left: 3.2rem; }
+.nav-settings-group > summary { padding-left: 3.2rem; font-weight: 400; }
+.nav-settings-group-list a { padding-left: 4rem; }
 
 .nav-project-tree {
   list-style: none;
@@ -2848,7 +2850,7 @@ html[data-theme="dark"] {
 .project-tabs .tab:focus-visible {
   box-shadow: inset var(--focus-ring);
 }
-.project-breadcrumb {
+.project-breadcrumb, .settings-breadcrumb {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2857,7 +2859,8 @@ html[data-theme="dark"] {
   color: var(--muted);
   font-size: var(--fs-sm);
 }
-.project-breadcrumb a { color: var(--accent); }
+.project-breadcrumb a, .settings-breadcrumb a { color: var(--accent); }
+.settings-breadcrumb { margin-top: 0; margin-bottom: var(--space-3); }
 
 /* Project settings landing page: deliberate four-column tile grids on
    desktop, collapsing predictably instead of letting buttons size ad hoc. */

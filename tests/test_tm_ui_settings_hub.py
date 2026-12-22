@@ -157,3 +157,95 @@ def test_settings_hub_remains_admin_only(client, app):
     login(client, "tester")
 
     assert client.get("/system/settings").status_code == 403
+
+
+def test_settings_catalog_is_unique_complete_and_routable(app):
+    from testorchestrator.settings_catalog import SETTINGS_GROUPS
+
+    assert [group["key"] for group in SETTINGS_GROUPS] == [
+        "general", "drumlin", "firn"]
+    seen = set()
+    navigable = []
+    for group in SETTINGS_GROUPS:
+        for entry in group["entries"]:
+            children = entry.get("children", ())
+            for item in (entry, *children):
+                assert item["key"] not in seen
+                seen.add(item["key"])
+                assert item["endpoint"] in app.view_functions
+                if item.get("nav", False):
+                    navigable.append((group["key"], item["key"]))
+    assert navigable == [
+        ("general", "modules"),
+        ("general", "network"),
+        ("general", "database"),
+        ("general", "backup"),
+        ("general", "validation"),
+        ("general", "licence"),
+        ("general", "about"),
+        ("general", "users"),
+        ("general", "sso"),
+        ("general", "secrets"),
+        ("general", "health"),
+        ("general", "audit-settings"),
+        ("general", "alarm-settings"),
+        ("general", "operational-log-retention"),
+        ("drumlin", "attachments"),
+        ("drumlin", "storage"),
+        ("drumlin", "review"),
+        ("drumlin", "project-options"),
+        ("drumlin", "copy"),
+        ("drumlin", "documents"),
+        ("drumlin", "home-page"),
+        ("drumlin", "watching"),
+        ("drumlin", "custom-fields"),
+        ("drumlin", "issue-trackers"),
+        ("drumlin", "repositories"),
+        ("drumlin", "requirement-sources"),
+        ("drumlin", "templates"),
+        ("drumlin", "api"),
+        ("drumlin", "extensions"),
+        ("drumlin", "audit-review"),
+        ("firn", "infrastructure"),
+        ("firn", "integrations"),
+        ("firn", "reporting"),
+        ("firn", "reconciliation"),
+    ]
+
+
+def test_settings_hub_contains_complete_grouped_settings_inventory(client, app):
+    _set_modules(app, tm=True, to=True)
+    login(client, ADMIN)
+
+    html = _settings_html(client)
+    general = _section(html, "settings-section-general", DRUMLIN_SECTION)
+    drumlin = _section(html, DRUMLIN_SECTION, FIRN_SECTION)
+    firn = _section(html, FIRN_SECTION)
+
+    assert "Audit settings" in general
+    assert "Alarm settings" in general
+    assert 'href="/system/health#system-alarms"' in general
+    assert "Operational log retention" in general
+    assert 'href="/system/logs/retention"' in general
+    assert "Audit review settings" in drumlin
+    assert 'href="/tm/settings/audit-review"' in drumlin
+    assert "Reconciliation" in firn
+    assert 'href="/reconciliation"' in firn
+
+
+def test_settings_breadcrumb_follows_settings_subflow_paths(app):
+    from testorchestrator.settings_catalog import settings_breadcrumb
+
+    with app.test_request_context("/system/users/1/access"):
+        trail = settings_breadcrumb(
+            "system.user_access", "/system/users/1/access")
+    assert trail["group_label"] == "General"
+    assert trail["entry_label"] == "Users"
+
+    with app.test_request_context(
+            "/tm/settings/storage/migrations/job-1"):
+        trail = settings_breadcrumb(
+            "tm.storage_migration_detail",
+            "/tm/settings/storage/migrations/job-1")
+    assert trail["group_label"] == "Arktos Drumlin"
+    assert trail["entry_label"] == "Storage destinations"

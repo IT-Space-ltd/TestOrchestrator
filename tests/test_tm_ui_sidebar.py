@@ -561,3 +561,162 @@ def test_workspace_section_label_tokens_are_theme_aware_and_readable():
         border_ratio = _contrast_ratio(border, background)
         assert border_ratio >= 3.0, (
             f"{theme} sidebar section border contrast is {border_ratio:.2f}:1")
+
+
+def _settings_details(text):
+    root = _parse_nav(text)
+    matches = [node for node in _descendants(root, "details")
+               if "data-nav-settings" in node.attrs]
+    assert len(matches) == 1
+    return matches[0]
+
+
+def _summary_text(details):
+    summaries = _direct_elements(details, "summary")
+    assert len(summaries) == 1
+    return summaries[0].text()
+
+
+def _details_link_entries(details):
+    lists = _direct_elements(details, "ul")
+    assert len(lists) == 1
+    return [(link.attrs.get("href"), link.text())
+            for link in _descendants(lists[0], "a")]
+
+
+def _settings_group_details(text):
+    settings = _settings_details(text)
+    outer_lists = _direct_elements(settings, "ul")
+    assert len(outer_lists) == 1
+    groups = {}
+    for item in _direct_elements(outer_lists[0], "li"):
+        for details in _direct_elements(item, "details"):
+            key = details.attrs.get("data-nav-settings-group")
+            if key:
+                groups[key] = details
+    return settings, outer_lists[0], groups
+
+
+EXPECTED_SETTINGS_SIDEBAR_GROUPS = {
+    "general": (
+        "General",
+        [
+            ("/system/modules", "Modules"),
+            ("/system/network", "Network & certificates"),
+            ("/system/database", "Database"),
+            ("/system/backup", "Backup & restore"),
+            ("/system/validation", "Validation"),
+            ("/system/licence", "Licence"),
+            ("/system/about", "About"),
+            ("/system/users", "Users"),
+            ("/system/sso/", "SSO & authentication"),
+            ("/system/secrets", "Credentials"),
+            ("/system/health", "Health & services"),
+            ("/system/audit-settings", "Audit settings"),
+            ("/system/health#system-alarms", "Alarm settings"),
+            ("/system/logs/retention", "Operational log retention"),
+        ],
+    ),
+    "drumlin": (
+        "Drumlin",
+        [
+            ("/tm/settings/attachments", "Attachment settings"),
+            ("/tm/settings/storage", "Storage destinations"),
+            ("/tm/settings/review", "Review workflow"),
+            ("/tm/settings/project-options", "Project option defaults"),
+            ("/tm/settings/copy", "Copy settings"),
+            ("/tm/settings/documents", "Document settings"),
+            ("/tm/settings/home-page", "Home page widgets"),
+            ("/tm/settings/watching", "Watching"),
+            ("/tm/settings/custom-fields", "Custom fields"),
+            ("/tm/settings/issue-trackers", "Issue trackers"),
+            ("/tm/settings/repositories", "Code repositories"),
+            ("/tm/settings/requirement-sources", "Requirement sources"),
+            ("/tm/settings/templates", "Text templates"),
+            ("/tm/settings/api", "REST API settings"),
+            ("/tm/settings/extensions", "Extensions"),
+            ("/tm/settings/audit-review", "Audit review settings"),
+        ],
+    ),
+    "firn": (
+        "Firn",
+        [
+            ("/system/infrastructure", "Workers & runtimes"),
+            ("/system/integrations", "Infrastructure"),
+            ("/system/reporting", "Reports, storage & retention"),
+            ("/reconciliation", "Reconciliation"),
+        ],
+    ),
+}
+
+
+def test_settings_sidebar_uses_module_groups_with_exact_destinations(client):
+    login(client, "admin")
+
+    page = client.get("/system/settings")
+    assert page.status_code == 200
+    settings, outer_list, groups = _settings_group_details(
+        page.get_data(as_text=True))
+
+    assert _summary_text(settings) == "Settings"
+    direct_links = [link for item in _direct_elements(outer_list, "li")
+                    for link in _direct_elements(item, "a")]
+    assert [(link.attrs.get("href"), link.text()) for link in direct_links] == [
+        ("/system/settings", "Overview")]
+    assert list(groups) == ["general", "drumlin", "firn"]
+    for key, (label, links) in EXPECTED_SETTINGS_SIDEBAR_GROUPS.items():
+        assert _summary_text(groups[key]) == label
+        assert _details_link_entries(groups[key]) == links
+
+
+def test_settings_sidebar_group_visibility_follows_module_states(client, app):
+    login(client, "admin")
+    with app.app_context():
+        modules.set_enabled(modules.MODULE_TM, False, "test")
+        modules.invalidate_cache()
+
+    text = client.get("/system/settings").get_data(as_text=True)
+    _, _, groups = _settings_group_details(text)
+    assert list(groups) == ["general", "firn"]
+
+    with app.app_context():
+        modules.set_enabled(modules.MODULE_TM, True, "test")
+        modules.set_enabled(modules.MODULE_TO, False, "test")
+        modules.invalidate_cache()
+    text = client.get("/system/settings").get_data(as_text=True)
+    _, _, groups = _settings_group_details(text)
+    assert list(groups) == ["general", "drumlin"]
+
+    with app.app_context():
+        modules.set_enabled(modules.MODULE_TO, True, "test")
+        modules.invalidate_cache()
+
+
+def test_settings_sidebar_group_open_state_uses_per_group_cookies(client):
+    login(client, "admin")
+    client.set_cookie("to_settings_nav_drumlin_open", "1")
+
+    text = client.get("/system/settings").get_data(as_text=True)
+    _, _, groups = _settings_group_details(text)
+
+    assert "open" not in groups["general"].attrs
+    assert "open" in groups["drumlin"].attrs
+    assert "open" not in groups["firn"].attrs
+
+
+def test_settings_pages_render_module_group_breadcrumb(client):
+    login(client, "admin")
+    expectations = (
+        ("/system/network", "General", "Network & certificates"),
+        ("/tm/settings/copy", "Arktos Drumlin", "Copy settings"),
+        ("/system/reporting", "Arktos Firn", "Reports, storage & retention"),
+    )
+    for path, group, label in expectations:
+        page = client.get(path)
+        assert page.status_code == 200, path
+        text = page.get_data(as_text=True)
+        assert 'class="settings-breadcrumb"' in text
+        assert '>Settings</a>' in text
+        assert group in text
+        escaped_label = label.replace("&", "&amp;")
+        assert f'aria-current="page">{escaped_label}</span>' in text

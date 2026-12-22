@@ -15,6 +15,7 @@ import pytest
 from testorchestrator import modules
 from testorchestrator.extensions import db
 from testorchestrator.models import User
+from testorchestrator.settings_catalog import SETTINGS_GROUPS
 from testorchestrator.tm.permissions import MATRIX
 from tests.conftest import login
 
@@ -206,7 +207,10 @@ def test_delta2_interface_controls_keep_keyboard_accessible_native_shape():
         encoding="utf-8")
     assert "Watched changes" in base
     assert "My templates" in base
-    assert "tm.global_text_templates" in base
+    assert "settings_nav_groups" in base
+    assert any(entry["endpoint"] == "tm.global_text_templates"
+               for group in SETTINGS_GROUPS
+               for entry in group["entries"])
 
     script = (ROOT / "testorchestrator" / "static" / "js" / "ui-inline.js").read_text(
         encoding="utf-8")

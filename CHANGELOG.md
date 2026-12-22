@@ -646,6 +646,15 @@
   automatic verification state may complete asynchronously. Equivalent
   endpoints are exposed through the REST API with OpenAPI documentation.
 
+- **Grouped administration settings.** The settings overview and the
+  Administration → Settings sidebar now use one shared inventory grouped as
+  General, Arktos Drumlin and Arktos Firn. The sidebar presents the same
+  scope grouping in persisted nested disclosures, module sections disappear
+  while the corresponding module is switched off, and settings pages show
+  their group in a breadcrumb. The inventory includes audit, alarm,
+  operational-log retention, audit-review and reconciliation configuration
+  alongside the existing suite and module destinations.
+
 ### Changed
 - Users gain Arktos Drumlin access and role fields; existing
   administrators and Test Managers map to the Drumlin Test Manager role,

@@ -92,19 +92,28 @@
                   <summary>Settings</summary>
                   <ul class="nav-sub-list nav-sub-list-deep">
                     <li><a href="{{ url_for('system.settings_home') }}">Overview</a></li>
-                    <li><a href="{{ url_for('system.system_health') }}">Health &amp; services</a></li>
-                    <li><a href="{{ url_for('system.network') }}">Network &amp; certificates</a></li>
-                    <li><a href="{{ url_for('system.database_status') }}">Database</a></li>
-                    <li><a href="{{ url_for('system.users') }}">Users</a></li>
-                    <li><a href="{{ url_for('sso_admin.providers') }}">SSO &amp; authentication</a></li>
-                    <li><a href="{{ url_for('system.infrastructure') }}">Workers &amp; runtimes</a></li>
-                    <li><a href="{{ url_for('system.integrations_page') }}">Infrastructure</a></li>
-                    <li><a href="{{ url_for('system.secrets') }}">Credentials</a></li>
-                    <li><a href="{{ url_for('portal.reconciliation') }}">Reconciliation</a></li>
-                    <li><a href="{{ url_for('system.backup_page') }}">Backup &amp; restore</a></li>
-                    <li><a href="{{ url_for('system.validation_overview') }}">Validation</a></li>
-                    <li><a href="{{ url_for('system.modules_page') }}">Modules</a></li>
-                    {% if module_states.tm %}<li><a href="{{ url_for('tm.global_text_templates') }}">Text templates</a></li>{% endif %}
+                    {% for group in settings_nav_groups %}
+                    {% if not group.module or module_states[group.module] %}
+                    <li>
+                      <details class="nav-sub nav-sub-nested nav-settings-group"
+                               data-nav-settings-group="{{ group.key }}"
+                               {% if request.cookies.get('to_settings_nav_' ~ group.key ~ '_open') == '1' %}open{% endif %}>
+                        <summary>{{ group.label }}</summary>
+                        <ul class="nav-sub-list nav-settings-group-list">
+                          {% for entry in group.entries %}
+                          {% if entry.children %}
+                          {% for child in entry.children if child.nav %}
+                          <li><a href="{{ url_for(child.endpoint) }}{{ child.fragment }}">{{ child.sidebar_label }}</a></li>
+                          {% endfor %}
+                          {% elif entry.nav %}
+                          <li><a href="{{ url_for(entry.endpoint) }}{{ entry.fragment }}">{{ entry.sidebar_label }}</a></li>
+                          {% endif %}
+                          {% endfor %}
+                        </ul>
+                      </details>
+                    </li>
+                    {% endif %}
+                    {% endfor %}
                   </ul>
                 </details>
               </li>
@@ -151,6 +160,16 @@
   </aside>
   {% endif %}
   <main class="content {% block content_class %}{% endblock %}" id="main-content">
+    {% set settings_trail = settings_breadcrumb(request.endpoint, request.path) %}
+    {% if current_user.is_authenticated and settings_trail %}
+    <nav class="settings-breadcrumb" aria-label="Settings breadcrumb">
+      {% if current_user.is_admin %}<a href="{{ url_for('system.settings_home') }}">Settings</a>{% else %}<span>Settings</span>{% endif %}
+      <span aria-hidden="true">/</span>
+      <span>{{ settings_trail.group_label }}</span>
+      <span aria-hidden="true">/</span>
+      <span aria-current="page">{{ settings_trail.entry_label }}</span>
+    </nav>
+    {% endif %}
     {% if current_user.is_authenticated and current_user.is_admin and system_alarm_banner_count %}
     <section class="alarm-banner" role="alert" aria-label="Active system alarms">
       <div class="alarm-banner-summary">

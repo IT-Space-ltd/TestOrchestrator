@@ -41,6 +41,20 @@
       }
     });
   }
+  var settingsGroups = document.querySelectorAll("[data-nav-settings-group]");
+  Array.prototype.forEach.call(settingsGroups, function (groupNav) {
+    var groupKey = groupNav.getAttribute("data-nav-settings-group");
+    var groupCookie = "to_settings_nav_" + groupKey + "_open";
+    groupNav.addEventListener("toggle", function (e) {
+      if (e.target !== groupNav) { return; }
+      document.cookie = groupCookie + "=" + (groupNav.open ? "1" : "0") +
+        "; path=/; SameSite=Lax";
+      if (groupNav.open) {
+        document.cookie = "to_settings_nav_open=1; path=/; SameSite=Lax";
+        document.cookie = "to_admin_nav_open=1; path=/; SameSite=Lax";
+      }
+    });
+  });
   // --- data-confirm: former onsubmit/onclick="return confirm('…')" ---
   document.addEventListener("submit", function (e) {
     var msg = e.target.getAttribute &&

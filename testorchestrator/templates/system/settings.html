@@ -56,8 +56,8 @@
   {% endif %}
 </svg>
 {% endmacro %}
-{% macro settings_card(endpoint, title, description, icon) %}
-<a class="card link-card hub" href="{{ url_for(endpoint) }}">
+{% macro settings_card(endpoint, title, description, icon, fragment="") %}
+<a class="card link-card hub" href="{{ url_for(endpoint) }}{{ fragment }}">
   {{ hub_icon(icon) }}
   <div class="hub-text">
     <h3>{{ title }}</h3>
@@ -77,141 +77,37 @@
   {% endfor %}
 {% endwith %}
 
-<section class="settings-hub-section" aria-labelledby="settings-section-general">
+{% for group in settings_nav_groups %}
+{% if not group.module or module_states[group.module] %}
+<section class="settings-hub-section" aria-labelledby="settings-section-{{ group.key }}">
   <div class="settings-hub-section-head">
-    <h2 id="settings-section-general">General</h2>
-    <p class="muted">Suite-wide platform configuration, access, protection
-      and diagnostics.</p>
+    <h2 id="settings-section-{{ group.key }}">{{ group.overview_label }}</h2>
+    <p class="muted">{{ group.description }}</p>
   </div>
   <div class="card-grid">
-    {{ settings_card("system.modules_page", "Modules",
-        "Switch the Arktos Drumlin and Arktos Firn modules on or off — data is always retained.",
-        "modules") }}
-    {{ settings_card("system.network", "Server & security",
-        "Reachable address, HTTPS certificate, and ports — validated before apply.",
-        "shield") }}
-    {{ settings_card("system.database_status", "Database",
-        "Active backend status, PostgreSQL connection and migration — validated before any data moves.",
-        "database") }}
-    {{ settings_card("system.backup_page", "Backup & restore",
-        "Encrypted settings backups, restore validation and recovery reports.",
-        "archive") }}
-    {{ settings_card("system.validation_overview", "Validation",
-        "System information, installation verification, configuration baselines and validation evidence reports.",
-        "report") }}
-    {{ settings_card("system.licence_admin", "Licence",
-        "Licence status, activation and customer validity information.",
-        "licence") }}
-    {{ settings_card("system.settings_about", "About",
-        "Current version and the story behind the suite and product names.",
-        "info") }}
-    {{ settings_card("system.users", "Users & access",
-        "Accounts, roles, activation, project access and module defaults.",
-        "users") }}
-    {{ settings_card("sso_admin.providers", "SSO & authentication",
-        "OIDC, SAML 2.0, and LDAP/Active Directory providers, group-to-role mapping, directory import.",
-        "lock") }}
-    {{ settings_card("system.secrets", "Credentials & secrets",
-        "Named encrypted secrets referenced by source-control bindings, module integrations and runtimes — values never shown.",
-        "key") }}
-    {{ settings_card("system.system_health", "System health & services",
-        "Status of application services, guarded restart, recovery guidance.",
-        "health") }}
+    {% for entry in group.entries %}
+    {% if entry.children %}
     <details class="card adv-card">
       <summary>
-        {{ hub_icon("wrench") }}
+        {{ hub_icon(entry.icon) }}
         <span class="hub-text">
-          <h3>Advanced / diagnostics</h3>
-          <p class="muted">Audit, operational logs, changelog and third-party
-            notices.</p>
+          <h3>{{ entry.label }}</h3>
+          <p class="muted">{{ entry.description }}</p>
         </span>
       </summary>
       <ul>
-        <li><a href="{{ url_for('main.audit') }}">Audit</a></li>
-        <li><a href="{{ url_for('system.audit_settings') }}">Audit settings</a></li>
-        <li><a href="{{ url_for('system.operational_logs') }}">Operational logs</a></li>
-        <li><a href="{{ url_for('main.changelog') }}">Changelog</a></li>
-        <li><a href="{{ url_for('main.notices') }}">Notices &amp; licences</a></li>
+        {% for child in entry.children %}
+        <li><a href="{{ url_for(child.endpoint) }}{{ child.fragment }}">{{ child.label }}</a></li>
+        {% endfor %}
       </ul>
     </details>
-  </div>
-</section>
-
-{% if module_states.tm %}
-<section class="settings-hub-section" aria-labelledby="settings-section-drumlin">
-  <div class="settings-hub-section-head">
-    <h2 id="settings-section-drumlin">Arktos Drumlin</h2>
-    <p class="muted">Test-management module configuration, integrations and
-      administrator defaults.</p>
-  </div>
-  <div class="card-grid">
-    {{ settings_card("tm.attachment_settings", "Attachment settings",
-        "Allowed attachment types and sizes, evidence retention and explicit pruning controls.",
-        "attachment") }}
-    {{ settings_card("tm.storage_settings", "Storage destinations",
-        "Attachment and generated-document destinations, migration jobs and connection-test state.",
-        "database") }}
-    {{ settings_card("tm.review_settings", "Review workflow",
-        "Case review transitions, actor permissions and approved-only planning controls.",
-        "workflow") }}
-    {{ settings_card("tm.project_option_settings", "Project option defaults",
-        "Feature defaults for new projects and priority-class limits.",
-        "modules") }}
-    {{ settings_card("tm.copy_settings", "Copy settings",
-        "Copy limits, background-job thresholds and administrator defaults.",
-        "copy") }}
-    {{ settings_card("tm.document_settings", "Document settings",
-        "Generated-document branding, header and footer text, confidentiality markings.",
-        "report") }}
-    {{ settings_card("tm.home_settings", "Home page widgets",
-        "Optional assignment and plan-progress widgets on the Arktos Drumlin home dashboard.",
-        "home") }}
-    {{ settings_card("tm.watch_settings", "Watching",
-        "Retention of in-app watched-change feed entries.",
-        "watch") }}
-    {{ settings_card("tm.cf_admin", "Custom fields",
-        "System-level custom-field definitions, validation and visibility rules.",
-        "fields") }}
-    {{ settings_card("tm.issue_tracker_settings", "Issue trackers",
-        "Reusable tracker connections, capability checks and credential references.",
-        "issue") }}
-    {{ settings_card("tm.repository_settings", "Code repositories",
-        "Reusable repository connections used by test-management automation links.",
-        "repo") }}
-    {{ settings_card("tm.requirement_source_settings", "Requirement sources",
-        "External requirement-source connections and synchronisation credentials.",
-        "plug") }}
-    {{ settings_card("tm.global_text_templates", "Text templates",
-        "Global reusable rich-text templates and per-field defaults.",
-        "report") }}
-    {{ settings_card("tm.api_settings", "REST API settings",
-        "API enablement, token expiry defaults and per-token rate limits.",
-        "api") }}
-    {{ settings_card("tm.extension_settings", "Extensions",
-        "Installed extensions, compatibility state and administrator-controlled lifecycle.",
-        "extensions") }}
+    {% else %}
+    {{ settings_card(entry.endpoint, entry.label, entry.description,
+        entry.icon, entry.fragment) }}
+    {% endif %}
+    {% endfor %}
   </div>
 </section>
 {% endif %}
-
-{% if module_states.to %}
-<section class="settings-hub-section" aria-labelledby="settings-section-firn">
-  <div class="settings-hub-section-head">
-    <h2 id="settings-section-firn">Arktos Firn</h2>
-    <p class="muted">Automation-orchestration runtime, integration and
-      reporting configuration.</p>
-  </div>
-  <div class="card-grid">
-    {{ settings_card("system.infrastructure", "Workers & Test Framework Runtimes",
-        "Local and remote workers, agentless SSH targets, KRE and framework runtime registrations, installer downloads, status.",
-        "workers") }}
-    {{ settings_card("system.integrations_page", "Orchestrator integrations",
-        "Git evidence export, CI API tokens and execution-notification webhooks.",
-        "plug") }}
-    {{ settings_card("system.reporting_page", "Reports, storage & retention",
-        "Report generation (bundled JRE auto-detected), publication, storage and retention.",
-        "report") }}
-  </div>
-</section>
-{% endif %}
+{% endfor %}
 {% endblock %}
