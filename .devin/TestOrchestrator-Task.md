@@ -109,6 +109,10 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T98 | UI: drag-and-drop interaction redesign — full tree row draggable instead of arrow-only handle (remove the handle), plus visible drop-position indicator line | pending | 0 |  |
 | T99 | FIX: remove the About entry from Settings/General — duplicates the Administration > Licence > About entry and points at /system/about which returns 500 | pending | 0 |  |
 | T100 | FEATURE: electronic signature project settings UI — the per-action signature requirement options (GX-SIG-04) exist in the model and enforcement but have no settings screen, so signatures can never be enabled | pending | 0 |  |
+| T101 | QUALITY: full-codebase SonarLint remediation pass — scan every Python file, fix all unbaselined findings down to Minor severity, re-justify or eliminate baseline entries | pending | 0 |  |
+| T102 | QUALITY: memory and CPU leak audit — systematically review resource lifecycle (connections, sessions, caches, timers, background threads, file handles) and fix real leaks with regression evidence | pending | 0 |  |
+| T103 | SECURITY: full security review — injection, XSS output encoding, CSRF coverage, CSP adherence, permission-check completeness, secret handling, dependency CVE scan; fix findings or document precise blockers | pending | 0 |  |
+| T104 | MAINTENANCE: update Python dependencies where safe — audit pinned wheels for available updates, apply security-relevant and compatible updates with full verification, keep exact pins | pending | 0 |  |
 
 ## Task details
 
@@ -2335,3 +2339,127 @@ Required:
 - Regression tests: toggling an option persists, is audited with
   reason, and enforcement actually requires the signature on the next
   affected action.
+
+### T101
+
+User directive 2026-12-22: after the current batch, run SonarLint and
+fix all issues.
+
+Scope beyond the per-task gate: the verify pipeline already gates
+Major-or-higher findings in CHANGED files per row, but minor/low
+findings accumulate and the baseline (tools/sonar-baseline.json) may
+hide stale entries. This row is the deliberate whole-codebase pass:
+
+- Run the full scan per tools/sonar_scan.py documented usage (memory
+  capped): scan + gate against the baseline, then work through ALL
+  findings in testorchestrator/ and tests/ — including Minor-severity
+  ones the per-row gate tolerates.
+- Fix rather than suppress. The baseline may only shrink or keep
+  entries that are genuinely justified with a documented reason; every
+  baseline entry must be re-examined: if the code it references has
+  changed or the justification is stale, fix the underlying issue and
+  drop the entry.
+- Do not weaken rules or adjust the scanner configuration to make
+  findings disappear — the gate semantics are load-bearing.
+- Large mechanical findings (e.g. widespread style patterns) may be
+  fixed mechanically but each fix must preserve behavior; focused
+  tests must pass for every touched area.
+- Report the before/after finding counts by severity and rule in the
+  row notes.
+
+### T102
+
+User directive 2026-12-22: check for memory leaks and CPU leaks.
+
+This is a Flask/SQLAlchemy server-rendered application with background
+scheduler and worker duties. Audit systematically, not symbolically:
+
+- Database sessions/connections: verify request-scoped teardown
+  releases sessions on all paths including exceptions; look for
+  long-lived sessions held by background threads or module-level
+  objects; check connection pool sizing and overflow behavior.
+- Caches and registries: find unbounded growth — module-level dicts,
+  memoization without eviction, the modules cache, any audit/log
+  buffering (the store-and-forward buffer must be bounded per GX-LOG
+  design), template or editor asset caches.
+- Background work: scheduler jobs, worker threads, timers — verify no
+  thread is spawned per-request without joining, no job reschedules
+  itself unboundedly, no retry loop busy-spins (CPU leak) on failure.
+- File handles/subprocesses: export jobs, backup/restore staging,
+  attachment streaming — closed on all paths.
+- Look for the accumulating-retention pattern: tables that grow
+  without the configured retention ever sweeping them.
+- Methodology: static review first, then targeted measurement where
+  cheap (e.g. repeated-request loop watching RSS, or object-count
+  deltas in sqlite tables). A small repeated-load memory profile for
+  key pages is worthwhile; do not build a large profiling harness.
+- Fix real leaks with regression tests where the leak class is
+  testable (teardown, bounded collections). Document honestly what was
+  audited and found clean.
+
+### T103
+
+User directive 2026-12-22: check for security issues as well.
+
+Full security review of the application, fixing findings in-row where
+the fix is small and safe, queuing precise follow-ups otherwise:
+
+- Injection: SQL through SQLAlchemy raw paths (text(), execute(),
+  order_by/column interpolation), shell/os command construction, path
+  traversal in file-serving and attachment/archive handling, template
+  injection through user-controlled template names.
+- XSS/output encoding: audit Jinja |safe usage, the rich-text
+  sanitisation path (server-side authoritative per the Tiptap work),
+  JSON-in-script embedding, attribute injection.
+- CSRF: verify every state-changing POST/PUT/DELETE route is covered
+  including the REST API surface and the newer Delta-3 endpoints.
+- Authentication/session: session fixation/cookie flags, lockout
+  correctness, the signing re-authentication window enforcement
+  (GX-SIG-01), SSO linking edge cases.
+- Authorization: the fixed permission matrix — look for missing
+  checks on newer routes (audit export, integrity controls, alarm
+  acknowledgement, signature actions, project settings), with special
+  attention to the non-member-404 rule and workspace isolation.
+- Secrets: nothing secret in logs/audit/exports (GX-AUD-04
+  compliance), secret-store access patterns, no secrets in error
+  messages.
+- CSP/security headers: script-src 'self' preserved (no new inline
+  scripts slipped in during the UI batch), other headers intact.
+- Dependency CVEs: pip-audit (or safety if already used in repo)
+  against the pinned dependency set; combine with T104's update pass
+  rather than duplicating — this row runs first if both are queued,
+  so hand off CVE findings as update requirements.
+- Rate/size limits on expensive endpoints (audit search 5M rows,
+  exports, verification triggers) — authenticated DoS surface.
+
+Each finding gets: severity, evidence, fix or documented acceptance
+with reason. Do not water down the fixed permission matrix or the
+read-only audit/log guarantees while fixing anything.
+
+### T104
+
+User directive 2026-12-22: update any Python wheel that can be updated.
+
+Deliberate, conservative dependency maintenance:
+
+- Inventory the pinned dependency set (requirements files / lock
+  artifacts — check what the repo actually uses) and for each pinned
+  wheel determine the latest compatible version.
+- Apply updates that are: security-relevant (especially anything
+  flagged in T103's CVE scan), bug-fix or compatible minor/patch
+  releases within the project's supported ranges. Be cautious with
+  major-version jumps of load-bearing frameworks (Flask, SQLAlchemy,
+  alembic, waitress) — evaluate honestly, but a major bump with real
+  migration cost is documented and deferred rather than rushed.
+- Never update to a release published less than 7 days ago — freshly
+  published versions are a supply-chain risk window; pick the newest
+  version that is at least 7 days old.
+- Keep exact pins — no floating ranges introduced.
+- After updates: full verification (the heavyweight external suite),
+  fresh-database migration chain check, and a smoke pass of key
+  surfaces. Python-version compatibility must be confirmed for every
+  updated wheel.
+- Vendored front-end assets (Tiptap etc.) are NOT Python wheels —
+  out of scope here.
+- Report per-dependency: old pin, new pin, reason updated or reason
+  held back.
