@@ -105,9 +105,10 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T94 | UI: page width consistency audit — data-heavy pages (Test Plans and all similar list/table pages) must use the full content width instead of the narrow 60rem default | done | 2 | Done: systemic page-width audit finalized. The shared 60rem default remains because unrelated system, error and dialog-style pages rely on it; instead every audited Drumlin and Firn shell page is explicitly classified and structurally pinned. All Drumlin shell pages resolve to content-wide except the small copy-source handoff and generated-document status panel, including list, tree, detail, report, execution, settings and object create/edit pages. Firn data-heavy list, table, detail, matrix, access and complex editor pages use content-wide, with only four small handoff or confirmation screens narrow. Test-plan and issue-tracker mapping forms no longer reimpose the 56rem sectioned-form measure, the embedded build editor no longer reimposes 44rem, and document-generation options use a responsive two-column layout rather than one stretched checkbox column. tests/test_tm_ui_page_width.py adds exhaustive shell-page inventories, key page and object-form contracts, narrow-screen no-table proofs and CSS expansion checks; administration-form and plan-form regressions were updated. External heavyweight verification PASSED 2026-12-22T13:46:09+01:00: py_compile of the 3 changed Python files, all-template Jinja parse, fresh-SQLite alembic migration chain, memory-capped TM/module/workspace regression core 971 passed plus 1 skipped in 911.61s with 135 warnings limited to existing deprecation/test-collection categories, and SonarLint scanned 496 files with 0 file errors, no Major-or-higher findings and no findings in the changed Python files; 14 gate-passing Minor/Low diagnostics remain confined to unchanged pre-existing files. Finalize added only the user-manual width-convention note plus tracker/task-state documentation. Caveats: evidence is server-rendered markup/static CSS contracts rather than browser-runner or pixel inspection, and migration-chain evidence is fresh SQLite although no schema migration was added. No known in-scope functional gap. |
 | T95 | UI: move About into the Administration sidebar group under Licence — currently only reachable from the user menu, not where users expect product/compliance info | done | 2 | Done: Administration sidebar now links About directly after Licence to the canonical full-page /about content shared with the user-menu About dialog; the user-menu entry deliberately remains a second all-role access path. Existing direct entry order and the T90 nested Settings General/Drumlin/Firn grouping are unchanged. tests/test_tm_ui_sidebar.py pins the exact direct Administration entries and retained user-menu path. CHANGELOG, User/Admin manuals and the D20 tracker are updated. External heavyweight verification PASSED 2026-12-22T14:26:43+01:00: py_compile tests/test_tm_ui_sidebar.py, all-template Jinja parse, fresh-SQLite alembic migration chain, memory-capped TM/module/workspace regression core 972 passed plus 1 skipped in 805.94s with 135 deprecation/test-collection warnings, and SonarLint scanned 496 files with 0 file errors, no Major-or-higher findings and no findings in the one changed Python file; scan-wide 14 Minor/Low diagnostics are confined to unchanged pre-existing files. No schema migration. Caveats: evidence validates server-rendered navigation markup/static structure rather than browser-pixel appearance; migration-chain evidence is fresh SQLite although no migration was added. No known in-scope functional gap. |
 | T96 | UI: System Users page redesign — actions column is a misaligned jumble of buttons and bare inline reason inputs; needs the wide table treatment and T91's confirmation pattern | done | 2 | Done: System Users redesign finalized. The page now uses content-wide with a consolidated user-administration toolbar combining connected-directory import guidance and the Create user disclosure; the directory is a fixed-column design-system data table covering user identity/display name, role, status, time zone, project access and actions. Reset expands an aligned full-width row panel, destructive account actions are grouped under a compact Manage disclosure, and Deactivate/Delete/Pseudonymise all use T91's shared audited confirmation component rather than permanent inline reason inputs. Administrator-only denial remains unchanged. CHANGELOG.md, Manuals-Doc/Admin-Manual.md and the D20 tracker are updated; tests/test_tm_ui_system_users.py pins layout, toolbar, exact column widths, row structure, confirmation adoption and access denial. Focused implementation feedback passed tests/test_tm_ui_system_users.py 6 passed, tests/test_tm_reason_confirmation_ui.py 4 passed and tests/test_tm_template_lint.py 5 passed. External heavyweight verification PASSED 2026-12-22T15:18:11+01:00: py_compile of tests/test_tm_ui_system_users.py, all-template Jinja parse, fresh-SQLite alembic migration chain, memory-capped TM/module/workspace regression core 978 passed plus 1 skipped in 828.18s with 138 existing deprecation/test-collection warnings, and SonarLint scanned 497 files with 0 file errors, no Major-or-higher findings and no findings in the one changed Python file; scan-wide 14 Minor/Low diagnostics are confined to unchanged pre-existing files. No schema migration. Caveats: evidence is server-rendered markup/static CSS contract coverage rather than browser-pixel inspection; migration-chain evidence is fresh SQLite although no migration was added. No known in-scope functional gap. |
-| T97 | UI: About page must explain the product and module names — what Arktos Cryosphere is and what the Drumlin and Firn module names mean | in_progress | 1 |  |
+| T97 | UI: About page must explain the product and module names — what Arktos Cryosphere is and what the Drumlin and Firn module names mean | verify | 1 | Implemented: shared full-page About and user-menu dialog now include a compact Product and module names section sourced from branding.py. It explains Arktos Cryosphere as the complete self-hosted manual/hybrid/automated testing suite, Drumlin as manual/hybrid test management with the glacier-formed ridge meaning, and Firn as automated test orchestration with the snow-to-glacier-ice meaning. Module registry purpose descriptions reuse the same branding constants, current enabled/disabled badges prevent switched-off modules appearing active, and the owner-approved long-form Settings About story is centralized without rendered-copy change. CHANGELOG, User/Admin manuals and the D20 tracker are updated. Focused implementation feedback passed py_compile plus tests/test_tm_about_naming.py 4 passed, tests/test_tm_ui_settings_about.py 5 passed, tests/test_tm_license_display_separation.py 6 passed, tests/test_tm_product_rename.py 2 passed and tests/test_tm_ui_modules_settings.py 3 passed. No schema migration. External heavyweight verification not run in this phase. |
 | T98 | UI: drag-and-drop interaction redesign — full tree row draggable instead of arrow-only handle (remove the handle), plus visible drop-position indicator line | pending | 0 |  |
 | T99 | FIX: remove the About entry from Settings/General — duplicates the Administration > Licence > About entry and points at /system/about which returns 500 | pending | 0 |  |
+| T100 | FEATURE: electronic signature project settings UI — the per-action signature requirement options (GX-SIG-04) exist in the model and enforcement but have no settings screen, so signatures can never be enabled | pending | 0 |  |
 
 ## Task details
 
@@ -2295,3 +2296,42 @@ Required:
   nothing about that.
 - Update the T90/T68 structural regression pins so the removed entry
   cannot silently reappear.
+
+### T100
+
+User review feedback 2026-12-22: "Is there any digital signature
+settings? As in the requirements it has a field."
+
+Investigation confirms a genuine T83 gap: SIGNABLE_ACTIONS defines the
+per-action options (opt_sign_case_approval, opt_sign_requirement_
+approval, opt_sign_plan_approval/completion, opt_sign_build_closure,
+opt_sign_baseline_creation, opt_sign_result_recording/correction), the
+columns exist in models.py, and enforcement reads them — but grep shows
+NO template and NO settings route ever writes them. SIGNABLE_ACTION_
+CHOICES is defined but never consumed by any form. The per-action
+project options required by GX-SIG-04 are unreachable: users cannot
+enable signature requirements anywhere, making the whole signature
+feature dead weight except audit review completion/exception resolution
+(which are always required regardless).
+
+Required:
+
+- Add the signature options to the project settings surface (the
+  project-scoped settings area — check where project options already
+  live, e.g. the review-before-build-close option from GX-REV-08, and
+  put signature options in the same coherent place): one clearly
+  labeled toggle per signable action using the SIGNABLE_ACTIONS labels.
+- Changes are configuration changes: mandatory reason per GX-AUD-03,
+  audited, and the audit event catalogue already covers this.
+- Enabling an option must take effect honestly: the affected actions
+  then require fresh re-authentication at signing (the T83 machinery
+  already implements this — this row only wires the settings).
+- Also verify the converse: with all options off (default), actions
+  remain unsigned-possible as specified — do not accidentally make
+  signatures mandatory everywhere.
+- REST parity per GX-G04: the options must be readable/writable
+  through the project settings API with identical permission checks,
+  OpenAPI updated.
+- Regression tests: toggling an option persists, is audited with
+  reason, and enforcement actually requires the signature on the next
+  affected action.
