@@ -10,9 +10,17 @@
   var caseMoveUrl = tree.getAttribute("data-case-move-url");
   var csrfToken = tree.getAttribute("data-csrf-token") || "";
   var errorBox = document.querySelector("[data-spec-dnd-error]");
+  var rootDrop = document.querySelector("[data-spec-root-drop]");
+  var scrollArea = tree.closest(".spec-tree-scroll");
   var dragState = null;
+  var dragOrigin = null;
   var currentTarget = null;
+  var dropLine = null;
   var pending = false;
+  var interactiveSelector = [
+    "a", "button", "input", "select", "textarea", "label", "summary",
+    "[contenteditable]"
+  ].join(",");
 
   function showError(message) {
     if (!errorBox) { return; }
@@ -24,6 +32,11 @@
     if (!errorBox) { return; }
     errorBox.textContent = "";
     errorBox.hidden = true;
+  }
+
+  function eventElement(target) {
+    if (target && target.nodeType === Node.TEXT_NODE) { return target.parentElement; }
+    return target && target.nodeType === Node.ELEMENT_NODE ? target : null;
   }
 
   function itemFrom(element) {
@@ -39,55 +52,238 @@
     return ids.length ? ids : [fallbackId];
   }
 
-  function clearCurrentTarget() {
-    if (!currentTarget) { return; }
-    currentTarget.element.classList.remove("spec-drop-target");
-    currentTarget.element.classList.remove("spec-drop-invalid");
-    currentTarget = null;
+  function ensureDropLine() {
+    if (!scrollArea) { return null; }
+    if (!dropLine) {
+      dropLine = document.createElement("div");
+      dropLine.className = "spec-drop-position";
+      dropLine.hidden = true;
+      scrollArea.appendChild(dropLine);
+    }
+    return dropLine;
   }
 
-  function containingSuiteRow(element) {
-    var item = itemFrom(element);
-    while (item && tree.contains(item)) {
-      if (item.getAttribute("data-drag-kind") === "suite") {
-        var row = item.querySelector(":scope > [data-drop-suite-id]");
-        if (row) { return row; }
+  function hideDropLine() {
+    if (dropLine) { dropLine.hidden = true; }
+  }
+
+  function suiteRow(item) {
+    return item ? item.querySelector(":scope > .spec-tree-row") : null;
+  }
+
+  function parentSuiteItem(item) {
+    var group = item ? item.parentElement : null;
+    var parent = group ? group.parentElement : null;
+    return parent && parent.getAttribute &&
+      parent.getAttribute("data-drag-kind") === "suite" ? parent : null;
+  }
+
+  function parentSuiteId(item) {
+    var parent = parentSuiteItem(item);
+    return parent ? parent.getAttribute("data-suite-id") : "";
+  }
+
+  function directItems(parentItem, kind) {
+    var group = parentItem ?
+      parentItem.querySelector(":scope > ul[role='group']") :
+      tree.querySelector(":scope > ul.tree-root");
+    if (!group) { return []; }
+    return Array.prototype.slice.call(group.children).filter(function (child) {
+      return child.getAttribute && child.getAttribute("data-drag-kind") === kind &&
+        child.offsetParent !== null;
+    });
+  }
+
+  function insertionReference(parentItem, kind) {
+    var movingIds = dragState && dragState.kind === kind ? dragState.ids : [];
+    var notMoving = function (item) {
+      var id = kind === "case" ? item.getAttribute("data-case-id") :
+        item.getAttribute("data-suite-id");
+      return movingIds.indexOf(id) === -1;
+    };
+    var suites = directItems(parentItem, "suite").filter(notMoving);
+    var cases = directItems(parentItem, "case").filter(notMoving);
+    if (kind === "suite") {
+      if (suites.length) {
+        return { element: suites[suites.length - 1], edge: "after" };
       }
-      var parent = item.parentElement;
-      item = parent && parent.closest ?
-        parent.closest('[role="treeitem"]') : null;
+      if (cases.length) {
+        return { element: cases[0], edge: "before" };
+      }
+    } else {
+      if (cases.length) {
+        return { element: cases[cases.length - 1], edge: "after" };
+      }
+      if (suites.length) {
+        return { element: suites[suites.length - 1], edge: "after" };
+      }
     }
+    if (parentItem) {
+      return {
+        element: suiteRow(parentItem),
+        edge: "after",
+        leftOffset: 22
+      };
+    }
+    return { element: rootDrop || tree, edge: "after" };
+  }
+
+  function withInsertionLine(target, parentItem, kind) {
+    var line = insertionReference(parentItem, kind);
+    target.referenceElement = line.element;
+    target.edge = line.edge;
+    target.leftOffset = line.leftOffset || 0;
+    return target;
+  }
+
+  function appendTarget(parentItem, kind) {
+    var row = parentItem ? suiteRow(parentItem) : rootDrop;
+    return withInsertionLine({
+      parentSuiteId: parentItem ? parentItem.getAttribute("data-suite-id") : "",
+      anchorCaseId: "",
+      anchorSuiteId: "",
+      position: "",
+      appendAtEnd: true,
+      element: row || rootDrop || tree
+    }, parentItem, kind);
+  }
+
+  function pointerPosition(event, row) {
+    if (!row || typeof event.clientY !== "number") { return "after"; }
+    var rect = row.getBoundingClientRect();
+    return event.clientY < rect.top + (rect.height / 2) ? "before" : "after";
+  }
+
+  function suitePointerZone(event, row) {
+    if (!row || typeof event.clientY !== "number") { return null; }
+    var rect = row.getBoundingClientRect();
+    if (!rect.height) { return null; }
+    var ratio = (event.clientY - rect.top) / rect.height;
+    if (ratio <= 0.28) { return "before"; }
+    if (ratio >= 0.72) { return "after"; }
     return null;
+  }
+
+  function caseAnchorTarget(caseItem, event) {
+    var parentItem = parentSuiteItem(caseItem);
+    var parentRow = parentItem ? suiteRow(parentItem) : rootDrop;
+    var position = pointerPosition(event, caseItem);
+    return {
+      parentSuiteId: parentSuiteId(caseItem),
+      anchorCaseId: caseItem.getAttribute("data-case-id"),
+      anchorSuiteId: "",
+      position: position,
+      appendAtEnd: false,
+      element: parentRow || caseItem,
+      referenceElement: caseItem,
+      edge: position,
+      leftOffset: 0
+    };
+  }
+
+  function suiteAnchorTarget(suiteItem, position) {
+    var parentItem = parentSuiteItem(suiteItem);
+    var parentRow = parentItem ? suiteRow(parentItem) : rootDrop;
+    return {
+      parentSuiteId: parentItem ? parentItem.getAttribute("data-suite-id") : "",
+      anchorCaseId: "",
+      anchorSuiteId: suiteItem.getAttribute("data-suite-id"),
+      position: position,
+      appendAtEnd: false,
+      element: parentRow || suiteRow(suiteItem) || suiteItem,
+      referenceElement: suiteItem,
+      edge: position,
+      leftOffset: 0
+    };
+  }
+
+  function rootTarget() {
+    return appendTarget(null, dragState.kind);
+  }
+
+  function suiteTargetFromSuite(suiteItem, event, element) {
+    var row = suiteRow(suiteItem);
+    if (row && row.contains(element)) {
+      var siblingPosition = suitePointerZone(event, row);
+      if (siblingPosition) {
+        return suiteAnchorTarget(suiteItem, siblingPosition);
+      }
+    }
+    return appendTarget(suiteItem, "suite");
   }
 
   function targetFromEvent(event) {
-    var element = event.target;
-    if (element && element.nodeType === Node.TEXT_NODE) { element = element.parentElement; }
+    var element = eventElement(event.target);
     if (!element || !element.closest) { return null; }
-    var suiteRow = element.closest("[data-drop-suite-id]");
-    if (suiteRow && !tree.contains(suiteRow)) { suiteRow = null; }
-    if (!suiteRow) {
-      suiteRow = containingSuiteRow(element);
+    if (element.closest("[data-spec-root-drop]")) { return rootTarget(); }
+    var hoveredItem = itemFrom(element);
+    if (!hoveredItem || !tree.contains(hoveredItem)) {
+      return element.closest("[data-spec-dnd]") ? rootTarget() : null;
     }
-    if (suiteRow) {
-      return {
-        type: "suite",
-        id: suiteRow.getAttribute("data-drop-suite-id"),
-        element: suiteRow
-      };
+    var hoveredKind = hoveredItem.getAttribute("data-drag-kind");
+    if (dragState.kind === "case") {
+      if (hoveredKind === "case") { return caseAnchorTarget(hoveredItem, event); }
+      return appendTarget(hoveredItem, "case");
     }
-    var root = element.closest("[data-spec-root-drop]");
-    if (root) {
-      return {type: "root", id: "", element: root};
+    if (hoveredKind === "suite") {
+      return suiteTargetFromSuite(hoveredItem, event, element);
     }
-    return null;
+    return appendTarget(parentSuiteItem(hoveredItem), "suite");
+  }
+
+  function suiteItemById(suiteId) {
+    return tree.querySelector('[data-suite-id="' + suiteId + '"]');
   }
 
   function validTarget(target) {
     if (!target || !dragState) { return false; }
-    if (target.type !== "suite" || dragState.kind !== "suite") { return true; }
-    var targetItem = itemFrom(target.element);
-    return targetItem !== dragState.item && !dragState.item.contains(targetItem);
+    if (dragState.kind === "case") {
+      return !target.anchorCaseId ||
+        dragState.ids.indexOf(target.anchorCaseId) === -1;
+    }
+    if (target.anchorSuiteId === dragState.id) { return false; }
+    if (!target.parentSuiteId) { return true; }
+    if (target.parentSuiteId === dragState.id) { return false; }
+    var parentItem = suiteItemById(target.parentSuiteId);
+    return !parentItem || !dragState.item.contains(parentItem);
+  }
+
+  function showDropLine(target) {
+    var line = ensureDropLine();
+    if (!line) { return; }
+    var reference = target.referenceElement || target.element;
+    if (!reference) {
+      hideDropLine();
+      return;
+    }
+    var rect = reference.getBoundingClientRect();
+    if (!rect.width && !rect.height && target.element) {
+      reference = target.element;
+      rect = reference.getBoundingClientRect();
+    }
+    var areaRect = scrollArea.getBoundingClientRect();
+    var treeRect = tree.getBoundingClientRect();
+    var edge = target.edge === "before" ? rect.top : rect.bottom;
+    var left = rect.left + (target.leftOffset || 0) - areaRect.left +
+      scrollArea.scrollLeft - scrollArea.clientLeft;
+    var top = edge - areaRect.top + scrollArea.scrollTop -
+      scrollArea.clientTop;
+    var right = Math.max(treeRect.right, rect.right) - areaRect.left +
+      scrollArea.scrollLeft - scrollArea.clientLeft;
+    var width = Math.max(64, right - left);
+    line.style.left = Math.max(0, Math.round(left)) + "px";
+    line.style.top = Math.round(top - 1) + "px";
+    line.style.width = Math.round(width) + "px";
+    line.hidden = false;
+  }
+
+  function clearCurrentTarget() {
+    if (currentTarget) {
+      currentTarget.element.classList.remove("spec-drop-target");
+      currentTarget.element.classList.remove("spec-drop-invalid");
+      currentTarget = null;
+    }
+    hideDropLine();
   }
 
   function paintTarget(target) {
@@ -96,6 +292,7 @@
     var valid = validTarget(target);
     target.element.classList.add(valid ? "spec-drop-target" : "spec-drop-invalid");
     currentTarget = target;
+    if (valid) { showDropLine(target); }
   }
 
   function clearDrag() {
@@ -103,6 +300,7 @@
       dragState.item.classList.remove("spec-dragging");
     }
     dragState = null;
+    dragOrigin = null;
     clearCurrentTarget();
   }
 
@@ -145,11 +343,20 @@
       dragState.ids.forEach(function (caseId) {
         params.append("case_ids", caseId);
       });
-      params.set("target_suite_id", target.type === "suite" ? target.id : "");
+      params.set("target_suite_id", target.parentSuiteId);
+      if (target.anchorCaseId) {
+        params.set("anchor_case_id", target.anchorCaseId);
+        params.set("drop_position", target.position);
+      }
     } else {
       url = dragState.item.getAttribute("data-move-url");
-      params.set("parent_id", target.type === "suite" ? target.id : "");
+      params.set("parent_id", target.parentSuiteId);
+      if (target.anchorSuiteId) {
+        params.set("anchor_suite_id", target.anchorSuiteId);
+        params.set("drop_position", target.position);
+      }
     }
+    if (target.appendAtEnd) { params.set("append_at_end", "1"); }
     if (!url) {
       showError("The move endpoint is unavailable.");
       return;
@@ -164,15 +371,36 @@
     });
   }
 
+  function rememberDragOrigin(event) {
+    dragOrigin = eventElement(event.target);
+  }
+
+  function beganOnInteractiveControl(event, row) {
+    var origin = dragOrigin && tree.contains(dragOrigin) ? dragOrigin :
+      eventElement(event.target);
+    if (!origin || !origin.closest) { return false; }
+    var interactive = origin.closest(interactiveSelector);
+    return !!(interactive && row.contains(interactive));
+  }
+
+  tree.addEventListener("pointerdown", rememberDragOrigin, true);
+  tree.addEventListener("mousedown", rememberDragOrigin, true);
+
   tree.addEventListener("dragstart", function (event) {
-    var handle = event.target && event.target.closest ?
-      event.target.closest("[data-spec-drag-handle]") : null;
-    if (!handle || !tree.contains(handle)) { return; }
+    var source = eventElement(event.target);
+    var row = source && source.closest ?
+      source.closest("[data-spec-drag-row]") : null;
+    if (!row || !tree.contains(row)) { return; }
+    if (beganOnInteractiveControl(event, row)) {
+      event.preventDefault();
+      dragOrigin = null;
+      return;
+    }
     if (pending) {
       event.preventDefault();
       return;
     }
-    var item = itemFrom(handle);
+    var item = itemFrom(row);
     if (!item) { return; }
     var kind = item.getAttribute("data-drag-kind");
     var id = kind === "case" ? item.getAttribute("data-case-id") :
@@ -223,8 +451,9 @@
     if (event.relatedTarget && currentTarget.element.contains(event.relatedTarget)) {
       return;
     }
-    if (event.target === currentTarget.element ||
-        currentTarget.element.contains(event.target)) {
+    var target = eventElement(event.target);
+    if (target === currentTarget.element ||
+        (target && currentTarget.element.contains(target))) {
       clearCurrentTarget();
     }
   });

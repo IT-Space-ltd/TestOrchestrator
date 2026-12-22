@@ -3794,21 +3794,57 @@ html[data-theme="dark"] {
   margin: 0.2rem 0 0;
 }
 .spec-case-node .spec-case-link {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   width: auto;
+  min-width: 0;
   padding-left: 0;
 }
-.spec-drag-handle {
-  flex: 0 0 auto;
-  min-width: 1.1rem;
-  color: var(--muted);
-  cursor: grab;
-  user-select: none;
-  text-align: center;
+.spec-case-node .spec-tree-case-title {
+  flex: 0 1 auto;
+}
+.spec-case-drag-space {
+  flex: 1 0 1.5rem;
+  align-self: stretch;
+  min-width: 1.5rem;
   border-radius: var(--radius-sm);
 }
-.spec-drag-handle:active { cursor: grabbing; }
-.spec-drag-handle:hover { color: var(--accent); }
+.spec-case-node[draggable="true"],
+.spec-tree-row[draggable="true"] {
+  cursor: grab;
+  user-select: none;
+}
+.spec-case-node[draggable="true"]:active,
+.spec-tree-row[draggable="true"]:active {
+  cursor: grabbing;
+}
+.spec-case-node[draggable="true"] a,
+.spec-case-node[draggable="true"] input,
+.spec-tree-row[draggable="true"] a,
+.spec-tree-row[draggable="true"] button {
+  cursor: pointer;
+}
+.spec-tree-scroll { position: relative; }
+.spec-drop-position {
+  position: absolute;
+  z-index: 20;
+  height: 0;
+  border-top: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
+  box-shadow: 0 0 0 1px var(--panel),
+    0 0 7px color-mix(in srgb, var(--accent) 65%, transparent);
+}
+.spec-drop-position::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: -5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--panel);
+}
 .spec-dragging { opacity: 0.55; }
 .spec-drop-target {
   outline: 2px solid var(--accent);
@@ -3834,18 +3870,17 @@ html[data-theme="dark"] {
 }
 .spec-tree .tree-root { margin: 0; }
 .spec-tree-node { min-width: 0; }
-.spec-tree-node > .tree-toggle {
-  float: left;
-  width: 1.55rem;
-  min-height: 1.7rem;
-}
 .spec-tree-row {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-1);
-  margin-left: 1.55rem;
   min-width: 0;
+}
+.spec-tree-row .tree-toggle {
+  flex: 0 0 1.55rem;
+  width: 1.55rem;
+  min-height: 1.7rem;
 }
 .spec-suite-link,
 .spec-case-link {

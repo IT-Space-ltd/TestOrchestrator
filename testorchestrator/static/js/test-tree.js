@@ -21,7 +21,8 @@
       if (!grp) return;
       grp.hidden = !expand;
       li.setAttribute("aria-expanded", String(expand));
-      const tog = li.querySelector(":scope > .tree-toggle");
+      const tog = li.querySelector(":scope > .tree-toggle") ||
+                  li.querySelector(":scope > .spec-tree-row .tree-toggle");
       if (tog) tog.textContent = expand ? "▾" : "▸";
     }
     tree.addEventListener("click", (e) => {

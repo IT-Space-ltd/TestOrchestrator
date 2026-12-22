@@ -149,8 +149,7 @@ def _display_specification_nodes(project_id, visible_cases, filtering=False,
     def build(suite):
         child_nodes = [build(child) for child in children.get(suite.id, [])
                        if child.id in include_ids]
-        cases = sorted(by_suite.get(suite.id, []),
-                       key=lambda row: row.identifier)
+        cases = sorted(by_suite.get(suite.id, []), key=_case_order_key)
         child_visible = sum(node["display_count"] for node in child_nodes)
         child_total = sum(node["total_count"] for node in child_nodes)
         return {
@@ -165,7 +164,7 @@ def _display_specification_nodes(project_id, visible_cases, filtering=False,
 
     nodes = [build(suite) for suite in children.get(None, [])
              if suite.id in include_ids]
-    return nodes, sorted(root_cases, key=lambda row: row.identifier)
+    return nodes, sorted(root_cases, key=_case_order_key)
 
 
 def _spec_node_map(nodes):
@@ -732,6 +731,157 @@ def _move_target_suite(project, raw_suite_id):
     return suite, None
 
 
+def _case_order_key(row):
+    return ((row.order or 0), row.identifier or "", row.id)
+
+
+def _ordered_cases_in_suite(project_id, suite_id):
+    rows = TMTestCase.query.filter_by(
+        project_id=project_id, suite_id=suite_id).all()
+    return sorted(rows, key=_case_order_key)
+
+
+def _ordered_suites_in_parent(project_id, parent_id):
+    rows = TMSuite.query.filter_by(
+        project_id=project_id, parent_id=parent_id).all()
+    return sorted(rows, key=lambda row: ((row.order or 0), row.name, row.id))
+
+
+def _resequence_cases(project_id, suite_id, moving_cases, anchor_case=None,
+                      drop_position=None):
+    """Write contiguous sibling order and return whether logical order changed."""
+    rows = _ordered_cases_in_suite(project_id, suite_id)
+    before_ids = [row.id for row in rows]
+    moving_ids = {row.id for row in moving_cases}
+    base = [row for row in rows if row.id not in moving_ids]
+    insert_at = len(base)
+    if anchor_case is not None:
+        for index, row in enumerate(base):
+            if row.id == anchor_case.id:
+                insert_at = index + (1 if drop_position == "after" else 0)
+                break
+    final_rows = base[:insert_at] + list(moving_cases) + base[insert_at:]
+    for index, row in enumerate(final_rows, 1):
+        row.order = index
+    return before_ids != [row.id for row in final_rows]
+
+
+def _resequence_suites(project_id, parent_id, moving_suite, anchor_suite=None,
+                       drop_position=None):
+    """Write contiguous sibling order and return whether logical order changed."""
+    rows = _ordered_suites_in_parent(project_id, parent_id)
+    before_ids = [row.id for row in rows]
+    base = [row for row in rows if row.id != moving_suite.id]
+    insert_at = len(base)
+    if anchor_suite is not None:
+        for index, row in enumerate(base):
+            if row.id == anchor_suite.id:
+                insert_at = index + (1 if drop_position == "after" else 0)
+                break
+    final_rows = base[:insert_at] + [moving_suite] + base[insert_at:]
+    for index, row in enumerate(final_rows, 1):
+        row.order = index
+    return before_ids != [row.id for row in final_rows]
+
+
+def _valid_drop_position(value):
+    return value in {"before", "after"}
+
+
+def _case_move_anchor(project, target_id, cases):
+    raw_anchor = (request.form.get("anchor_case_id") or "").strip()
+    position = (request.form.get("drop_position") or "").strip()
+    if not raw_anchor:
+        if position:
+            return None, None, "A drop position requires an anchor test case."
+        return None, None, None
+    if not _valid_drop_position(position):
+        return None, None, "Drop position must be before or after."
+    anchor_case = db.session.get(TMTestCase, raw_anchor)
+    if anchor_case is None or anchor_case.project_id != project.id:
+        return None, None, "Choose an anchor test case in this project."
+    if anchor_case.suite_id != target_id:
+        return None, None, "The anchor test case must be in the target location."
+    if anchor_case.id in {case.id for case in cases}:
+        return None, None, "A selected test case cannot be its own drop anchor."
+    return anchor_case, position, None
+
+
+def _suite_move_anchor(project, suite, requested_parent):
+    raw_anchor = (request.form.get("anchor_suite_id") or "").strip()
+    position = (request.form.get("drop_position") or "").strip()
+    if not raw_anchor:
+        if position:
+            return None, None, requested_parent, "A drop position requires an anchor suite."
+        return None, None, requested_parent, None
+    if not _valid_drop_position(position):
+        return None, None, requested_parent, "Drop position must be before or after."
+    anchor_suite = db.session.get(TMSuite, raw_anchor)
+    if anchor_suite is None or anchor_suite.project_id != project.id:
+        return None, None, requested_parent, "Choose an anchor suite in this project."
+    if anchor_suite.id == suite.id:
+        return None, None, requested_parent, "A suite cannot be its own drop anchor."
+    if requested_parent and requested_parent != anchor_suite.parent_id:
+        return None, None, requested_parent, "The anchor suite must be in the target parent location."
+    return anchor_suite, position, anchor_suite.parent_id, None
+
+
+def _validated_suite_move_target(project, suite):
+    requested_parent = (request.form.get("parent_id")
+                        or request.form.get("target_parent_id")
+                        or "").strip() or None
+    anchor_suite, drop_position, new_parent, anchor_error = _suite_move_anchor(
+        project, suite, requested_parent)
+    if anchor_error:
+        return (anchor_suite, drop_position, new_parent,
+                _move_response(project, anchor_error, 400))
+    if new_parent:
+        parent = db.session.get(TMSuite, new_parent)
+        if parent is None or parent.project_id != project.id:
+            return (anchor_suite, drop_position, new_parent,
+                    _move_response(
+                        project, "Choose a parent suite in this project.", 400))
+    if _suite_parent_cycle(suite, new_parent):
+        return (anchor_suite, drop_position, new_parent,
+                _move_response(
+                    project,
+                    "A suite cannot be moved into itself or its own descendant.",
+                    409))
+    return anchor_suite, drop_position, new_parent, None
+
+
+def _apply_suite_move(project, suite, new_parent, anchor_suite=None,
+                      drop_position=None):
+    old_parent = suite.parent_id
+    append_at_end = request.form.get("append_at_end") == "1"
+    if old_parent == new_parent and anchor_suite is None and not append_at_end:
+        return _move_response(
+            project, "The suite is already in that location.", 200,
+            {"moved": 0, "parent_id": new_parent})
+    order_changed = _resequence_suites(
+        project.id, new_parent, suite, anchor_suite, drop_position)
+    if old_parent == new_parent and not order_changed:
+        return _move_response(
+            project, "The suite is already in that location.", 200,
+            {"moved": 0, "parent_id": new_parent,
+             "anchor_suite_id": anchor_suite.id if anchor_suite else None,
+             "drop_position": drop_position})
+    labels = _suite_location_labels((old_parent, new_parent))
+    suite.parent_id = new_parent
+    record_audit(
+        current_user.username, "tm.suite.moved",
+        f"{project.code}: {suite.name}: "
+        f"{labels.get(old_parent, UNKNOWN_SUITE_LABEL)} -> "
+        f"{labels.get(new_parent, UNKNOWN_SUITE_LABEL)}")
+    return _move_response(
+        project,
+        f"Moved suite {suite.name} to "
+        f"{labels.get(new_parent, 'the selected location')}.",
+        200, {"moved": 1, "parent_id": new_parent,
+              "anchor_suite_id": anchor_suite.id if anchor_suite else None,
+              "drop_position": drop_position})
+
+
 def _cases_requested_for_move(project):
     case_ids = list(dict.fromkeys(
         request.form.getlist("case_ids") + request.form.getlist("case_id")))
@@ -749,17 +899,33 @@ def _cases_requested_for_move(project):
     return cases, None
 
 
-def _apply_case_move(project, cases, target_id):
-    moved = [(case, case.suite_id) for case in cases
-             if case.suite_id != target_id]
+def _apply_case_move(project, cases, target_id, anchor_case=None,
+                     drop_position=None, append_at_end=False):
+    positional = anchor_case is not None
+    moving_cases = (list(cases) if positional or append_at_end else
+                    [case for case in cases if case.suite_id != target_id])
+    moved = [(case, case.suite_id, case.order) for case in moving_cases]
     labels = _suite_location_labels(
-        [target_id] + [old_suite for _case, old_suite in moved])
-    for case, _old_suite in moved:
-        case.suite_id = target_id
+        [target_id] + [old_suite for _case, old_suite, _order in moved])
     if not moved:
         return 0, labels
+    order_changed = _resequence_cases(
+        project.id, target_id, moving_cases, anchor_case, drop_position)
+    for case, _old_suite, _old_order in moved:
+        case.suite_id = target_id
+    effective = [
+        (case, old_suite, old_order)
+        for case, old_suite, old_order in moved
+        if old_suite != target_id or
+        ((positional or append_at_end) and order_changed)]
+    if not effective:
+        return 0, labels
     from ..audit_foundation import write_audit_record
-    for case, old_suite in moved:
+    for case, old_suite, old_order in effective:
+        changes = {"suite_id": {"old": old_suite or "",
+                                "new": target_id or ""}}
+        if old_order != case.order:
+            changes["order"] = {"old": old_order, "new": case.order}
         write_audit_record(
             current_user.username, "tm.case.moved",
             f"{project.code}: {case.identifier}: "
@@ -767,9 +933,8 @@ def _apply_case_move(project, cases, target_id):
             f"{labels.get(target_id, UNKNOWN_SUITE_LABEL)}",
             actor_user=current_user, object_type="test_case",
             object_id=case.id, project_id=project.id,
-            changes={"suite_id": {"old": old_suite or "",
-                                  "new": target_id or ""}})
-    return len(moved), labels
+            changes=changes)
+    return len(effective), labels
 
 
 def _move_result_message(count, labels, target_id):
@@ -804,11 +969,20 @@ def spec_cases_move(project_id):
     if target_error:
         return _move_response(project, target_error, 400)
     target_id = target_suite.id if target_suite is not None else None
-    count, labels = _apply_case_move(project, cases, target_id)
+    anchor_case, drop_position, anchor_error = _case_move_anchor(
+        project, target_id, cases)
+    if anchor_error:
+        return _move_response(project, anchor_error, 400)
+    count, labels = _apply_case_move(
+        project, cases, target_id, anchor_case, drop_position,
+        append_at_end=request.form.get("append_at_end") == "1")
     db.session.commit()
     message = _move_result_message(count, labels, target_id)
-    return _move_response(project, message, 200,
-                          {"moved": count, "target_suite_id": target_id})
+    return _move_response(
+        project, message, 200,
+        {"moved": count, "target_suite_id": target_id,
+         "anchor_case_id": anchor_case.id if anchor_case else None,
+         "drop_position": drop_position})
 
 
 @tm_bp.route("/projects/<project_id>/suites/<suite_id>/move", methods=["POST"])
@@ -826,36 +1000,12 @@ def suite_move(project_id, suite_id):
     suite = db.session.get(TMSuite, suite_id)
     if suite is None or suite.project_id != project.id:
         return _move_response(project, "Suite not found in this project.", 404)
-    new_parent = (request.form.get("parent_id")
-                  or request.form.get("target_parent_id") or "").strip() or None
-    parent = None
-    if new_parent:
-        parent = db.session.get(TMSuite, new_parent)
-        if parent is None or parent.project_id != project.id:
-            return _move_response(
-                project, "Choose a parent suite in this project.", 400)
-    if _suite_parent_cycle(suite, new_parent):
-        return _move_response(
-            project,
-            "A suite cannot be moved into itself or its own descendant.",
-            409)
-    old_parent = suite.parent_id
-    if old_parent == new_parent:
-        return _move_response(
-            project, "The suite is already in that location.", 200,
-            {"moved": 0, "parent_id": new_parent})
-    labels = _suite_location_labels((old_parent, new_parent))
-    suite.parent_id = new_parent
-    record_audit(
-        current_user.username, "tm.suite.moved",
-        f"{project.code}: {suite.name}: "
-        f"{labels.get(old_parent, UNKNOWN_SUITE_LABEL)} -> "
-        f"{labels.get(new_parent, UNKNOWN_SUITE_LABEL)}")
-    return _move_response(
-        project,
-        f"Moved suite {suite.name} to "
-        f"{labels.get(new_parent, 'the selected location')}.",
-        200, {"moved": 1, "parent_id": new_parent})
+    anchor_suite, drop_position, new_parent, target_error = (
+        _validated_suite_move_target(project, suite))
+    if target_error is not None:
+        return target_error
+    return _apply_suite_move(
+        project, suite, new_parent, anchor_suite, drop_position)
 
 
 @tm_bp.route("/projects/<project_id>/suites/<suite_id>/edit", methods=["POST"])

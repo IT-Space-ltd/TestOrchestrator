@@ -351,15 +351,21 @@
   handoff/status screens remain deliberately narrow, and document-generation
   options use a two-column layout instead of stretching into one long column.
 - **Specification tree drag-and-drop moves:** test cases, including a
-  checkbox-selected group, can be dragged between suites or back to the
-  specification root, and suites can be dragged to reparent their whole
-  subtree with server-side cycle protection and audited move history.
-  Dropping onto an existing case or empty row space inside an expanded
-  suite targets that containing suite rather than silently doing nothing.
-  Keyboard-accessible move dialogs provide the same operations without a
-  mouse, drop targets are visually highlighted, failures are surfaced in
-  the tree panel, and the create-suite action now sits directly beneath
-  the tree filter guidance.
+  checkbox-selected group, can be dragged by the tree row between suites or
+  back to the specification root, and suites can be dragged by their rows to
+  reparent their whole subtree with server-side cycle protection and audited
+  move history. The separate arrow drag handle is gone; links, checkboxes and
+  expand buttons remain normal controls rather than starting moves. While
+  dragging, an accent-coloured insertion line marks the real landing
+  position, with distinct styling for invalid targets. Dropping above or
+  below a case or suite reorders it at that position; dropping on a suite
+  container or the specification root appends at the honest end position
+  for that object type. Dropping onto an existing case or empty row space
+  inside an expanded suite targets that containing suite rather than
+  silently doing nothing. Keyboard-accessible move dialogs provide the
+  same operations without a mouse, failures are surfaced in the tree panel,
+  and the create-suite action now sits directly beneath the tree filter
+  guidance.
 - **Execution links in dashboard summaries:** latest/recent execution
   tables on the project dashboard and Arktos Drumlin home link the case
   title to the execution view in its exact plan, build, platform and case

@@ -158,6 +158,193 @@ def test_case_move_endpoint_returns_case_to_specification_root(
         assert "Child suite -> tree root" in audit.detail
 
 
+def test_case_move_with_anchor_reorders_cases_truthfully_in_target_suite(
+        client, app, scenario):
+    """A positional drop writes the sibling order that the tree renders."""
+    with app.app_context():
+        project = db.session.get(TMProject, scenario["project"])
+        made = []
+        for title, order in (("Target first", 1), ("Target second", 2)):
+            case = TMTestCase(
+                project_id=project.id, suite_id=scenario["other_suite"],
+                status=TMMainStatus.DRAFT, created_by="admin", order=order)
+            case.identifier = project.next_identifier("TC")
+            db.session.add(case)
+            db.session.flush()
+            db.session.add(TMTestCaseVersion(
+                case_id=case.id, version=1, title=title, author="admin"))
+            made.append(case.id)
+        db.session.commit()
+        first_id, second_id = made
+
+    alpha = scenario["cases"]["alpha"]
+    response = client.post(
+        f"/tm/projects/{scenario['project']}/spec/cases/move",
+        data={"case_ids": [alpha],
+              "target_suite_id": scenario["other_suite"],
+              "anchor_case_id": second_id,
+              "drop_position": "before"},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert response.status_code == 200
+    assert response.json["moved"] == 1
+    assert response.json["anchor_case_id"] == second_id
+    assert response.json["drop_position"] == "before"
+
+    with app.app_context():
+        rows = TMTestCase.query.filter_by(
+            project_id=scenario["project"],
+            suite_id=scenario["other_suite"]).order_by(
+                TMTestCase.order, TMTestCase.identifier).all()
+        assert [row.id for row in rows] == [first_id, alpha, second_id]
+        assert [row.order for row in rows] == [1, 2, 3]
+
+    page = client.get(f"/tm/projects/{scenario['project']}/spec")
+    assert page.status_code == 200
+    text = page.get_data(as_text=True)
+    first_pos = text.index(f'data-case-id="{first_id}"')
+    alpha_pos = text.index(f'data-case-id="{alpha}"')
+    second_pos = text.index(f'data-case-id="{second_id}"')
+    assert first_pos < alpha_pos < second_pos
+
+
+def test_case_move_with_anchor_reorders_within_same_suite(client, app, scenario):
+    alpha = scenario["cases"]["alpha"]
+    beta = scenario["cases"]["beta"]
+    response = client.post(
+        f"/tm/projects/{scenario['project']}/spec/cases/move",
+        data={"case_ids": [alpha],
+              "target_suite_id": scenario["child_suite"],
+              "anchor_case_id": beta,
+              "drop_position": "after"},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert response.status_code == 200
+    with app.app_context():
+        rows = TMTestCase.query.filter_by(
+            project_id=scenario["project"],
+            suite_id=scenario["child_suite"]).order_by(
+                TMTestCase.order, TMTestCase.identifier).all()
+        assert [row.id for row in rows] == [beta, alpha]
+
+
+def test_case_move_rejects_positional_anchor_outside_target_or_selection(
+        client, app, scenario):
+    alpha = scenario["cases"]["alpha"]
+    beta = scenario["cases"]["beta"]
+    wrong_suite = client.post(
+        f"/tm/projects/{scenario['project']}/spec/cases/move",
+        data={"case_ids": [alpha],
+              "target_suite_id": scenario["root_suite"],
+              "anchor_case_id": beta,
+              "drop_position": "before"},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert wrong_suite.status_code == 400
+    selected_anchor = client.post(
+        f"/tm/projects/{scenario['project']}/spec/cases/move",
+        data={"case_ids": [alpha, beta],
+              "target_suite_id": scenario["child_suite"],
+              "anchor_case_id": beta,
+              "drop_position": "before"},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert selected_anchor.status_code == 400
+    bad_position = client.post(
+        f"/tm/projects/{scenario['project']}/spec/cases/move",
+        data={"case_ids": [alpha],
+              "target_suite_id": scenario["child_suite"],
+              "anchor_case_id": beta,
+              "drop_position": "middle"},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert bad_position.status_code == 400
+    with app.app_context():
+        assert _case(app, alpha).suite_id == scenario["child_suite"]
+        assert _case(app, beta).suite_id == scenario["child_suite"]
+
+
+def test_suite_move_with_anchor_reorders_sibling_suites(client, app, scenario):
+    child = scenario["child_suite"]
+    other = scenario["other_suite"]
+    response = client.post(
+        f"/tm/projects/{scenario['project']}/suites/{child}/move",
+        data={"parent_id": "", "anchor_suite_id": other,
+              "drop_position": "before"},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert response.status_code == 200
+    assert response.json["moved"] == 1
+    assert response.json["parent_id"] is None
+    with app.app_context():
+        rows = TMSuite.query.filter_by(
+            project_id=scenario["project"], parent_id=None).order_by(
+                TMSuite.order, TMSuite.name).all()
+        assert [row.id for row in rows] == [
+            scenario["root_suite"], child, other]
+        assert [row.order for row in rows] == [1, 2, 3]
+
+    page = client.get(f"/tm/projects/{scenario['project']}/spec")
+    text = page.get_data(as_text=True)
+    assert text.index(f'data-suite-id="{scenario["root_suite"]}"') < \
+        text.index(f'data-suite-id="{child}"') < \
+        text.index(f'data-suite-id="{other}"')
+
+
+def test_suite_move_rejects_positional_anchor_outside_parent(
+        client, app, scenario):
+    child = scenario["child_suite"]
+    response = client.post(
+        f"/tm/projects/{scenario['project']}/suites/{child}/move",
+        data={"parent_id": scenario["other_suite"],
+              "anchor_suite_id": scenario["root_suite"],
+              "drop_position": "before"},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert response.status_code == 400
+    with app.app_context():
+        assert db.session.get(TMSuite, child).parent_id == scenario["root_suite"]
+
+
+def test_drag_append_reorders_case_to_end_without_an_anchor(
+        client, app, scenario):
+    alpha = scenario["cases"]["alpha"]
+    beta = scenario["cases"]["beta"]
+    response = client.post(
+        f"/tm/projects/{scenario['project']}/spec/cases/move",
+        data={"case_ids": [alpha],
+              "target_suite_id": scenario["child_suite"],
+              "append_at_end": "1"},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert response.status_code == 200
+    assert response.json["moved"] == 1
+    with app.app_context():
+        rows = TMTestCase.query.filter_by(
+            project_id=scenario["project"],
+            suite_id=scenario["child_suite"]).order_by(
+                TMTestCase.order, TMTestCase.identifier).all()
+        assert [row.id for row in rows] == [beta, alpha]
+
+    repeat = client.post(
+        f"/tm/projects/{scenario['project']}/spec/cases/move",
+        data={"case_ids": [alpha],
+              "target_suite_id": scenario["child_suite"],
+              "append_at_end": "1"},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert repeat.status_code == 200
+    assert repeat.json["moved"] == 0
+
+
+def test_drag_append_reorders_root_suite_to_end_without_an_anchor(
+        client, app, scenario):
+    root = scenario["root_suite"]
+    other = scenario["other_suite"]
+    response = client.post(
+        f"/tm/projects/{scenario['project']}/suites/{root}/move",
+        data={"parent_id": "", "append_at_end": "1"},
+        headers={"X-Requested-With": "XMLHttpRequest"})
+    assert response.status_code == 200
+    assert response.json["moved"] == 1
+    with app.app_context():
+        rows = TMSuite.query.filter_by(
+            project_id=scenario["project"], parent_id=None).order_by(
+                TMSuite.order, TMSuite.name).all()
+        assert [row.id for row in rows] == [other, root]
+
+
 def test_move_endpoints_deny_tester_and_leave_tree_unchanged(client, app, scenario):
     with app.app_context():
         tester = User.query.filter_by(username="tester").first()
@@ -282,7 +469,11 @@ def test_specification_tree_drag_affordances_create_button_and_keyboard_alternat
     assert "data-case-move-url" in text
     assert "data-drag-kind=\"case\"" in text
     assert "data-drag-kind=\"suite\"" in text
-    assert "data-spec-drag-handle" in text
+    assert "data-spec-drag-handle" not in text
+    assert "spec-drag-handle" not in text
+    assert "data-spec-drag-row" in text
+    assert "spec-case-drag-space" in text
+    assert text.count('draggable="true"') >= 4
     assert "data-drop-suite-id" in text
     assert "data-spec-root-drop" in text
     assert "data-spec-dnd-error" in text
@@ -311,9 +502,28 @@ def test_specification_tree_drag_affordances_create_button_and_keyboard_alternat
     assert "drop" in script
     assert "fetch" in script
     assert "spec-drop-target" in script
+    assert "spec-drop-position" in script
     assert "spec-case-check:checked" in script
-    assert "containingSuiteRow" in script
+    assert "data-spec-drag-row" in script
+    assert "beganOnInteractiveControl" in script
+    assert "interactiveSelector" in script
+    assert "pointerPosition" in script
+    assert "anchor_case_id" in script
+    assert "anchor_suite_id" in script
+    assert "drop_position" in script
+    assert "append_at_end" in script
+    assert "insertionReference" in script
+    assert "data-spec-drag-handle" not in script
     assert "window.location.reload" in script
+
+    stylesheet = Path("testorchestrator/static/css/app.css").read_text(
+        encoding="utf-8")
+    assert ".spec-drag-handle" not in stylesheet
+    assert ".spec-drop-position" in stylesheet
+    assert "cursor: grab" in stylesheet
+    assert "cursor: grabbing" in stylesheet
+    assert "border-top: 3px solid var(--accent)" in stylesheet
+    assert "user-select: none" in stylesheet
 
 
 def _available_chromium_executable(playwright_context):
@@ -336,13 +546,18 @@ def _available_chromium_executable(playwright_context):
             cache.glob("chromium-*/chrome-linux*/chrome"), reverse=True))
         candidates.extend(sorted(
             cache.glob("chromium-*/chrome-linux/chrome"), reverse=True))
+        candidates.extend(sorted(
+            cache.glob(
+                "chromium_headless_shell-*/chrome-headless-shell-linux*/"
+                "chrome-headless-shell"),
+            reverse=True))
     for candidate in candidates:
         if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
     return None
 
 
-def _mouse_drag_html5(page, source, target):
+def _mouse_drag_html5(page, source, target, target_y_fraction=0.5):
     """Perform enough real mouse motion for Chromium's HTML5 drag pipeline."""
     source.scroll_into_view_if_needed()
     target.scroll_into_view_if_needed()
@@ -353,7 +568,7 @@ def _mouse_drag_html5(page, source, target):
     start_x = source_box["x"] + source_box["width"] / 2
     start_y = source_box["y"] + source_box["height"] / 2
     end_x = target_box["x"] + target_box["width"] / 2
-    end_y = target_box["y"] + target_box["height"] / 2
+    end_y = target_box["y"] + target_box["height"] * target_y_fraction
     page.mouse.move(start_x, start_y)
     page.mouse.down()
     page.wait_for_timeout(100)
@@ -364,18 +579,21 @@ def _mouse_drag_html5(page, source, target):
             start_y + (end_y - start_y) * step / steps)
         page.wait_for_timeout(25)
     page.wait_for_timeout(300)
+    return end_x, end_y
 
 
 def test_browser_drag_case_onto_existing_case_moves_to_containing_suite(
         app, scenario, monkeypatch):
-    """Live-browser regression for the T92 targeting failure.
+    """Live-browser regression for row-body dragging and suite targeting.
 
     Dropping on an existing case inside a suite is a drop on that suite: the
     case rows occupy most of an expanded suite, so treating only the suite's
-    header row as valid made the common gesture silently do nothing.  This
-    test uses real mouse dragging and real CSRF validation. It is optional
-    because Chromium is not a Python-test dependency; set
-    TO_TEST_BROWSER_EXECUTABLE when no standard browser installation exists.
+    header row as valid made the common gesture silently do nothing. The drag
+    starts on non-interactive row body space rather than a handle, uses real
+    mouse dragging and real CSRF validation, and checks the visible insertion
+    line at the lower boundary of the hovered row. It is optional because
+    Chromium is not a Python-test dependency; set TO_TEST_BROWSER_EXECUTABLE
+    when no standard browser installation exists.
     """
     pytest.importorskip("playwright.sync_api", reason="playwright not installed")
     from playwright.sync_api import sync_playwright
@@ -421,24 +639,177 @@ def test_browser_drag_case_onto_existing_case_moves_to_containing_suite(
                 page.goto(f"{base_url}/tm/projects/{scenario['project']}/spec")
                 page.wait_for_load_state("networkidle")
 
-                source = page.locator(
-                    f"[data-case-id='{scenario['cases']['alpha']}'] "
-                    "[data-spec-drag-handle]")
+                assert page.locator("[data-spec-drag-handle]").count() == 0
+                source_case_row = page.locator(
+                    f"[data-case-id='{scenario['cases']['alpha']}']")
+                source_link = source_case_row.locator(".spec-case-link")
+                source_checkbox = source_case_row.locator(".spec-case-check")
+                source_link.click()
+                page.wait_for_timeout(250)
+                assert f"case={scenario['cases']['alpha']}" in page.url
+                page.goto(f"{base_url}/tm/projects/{scenario['project']}/spec")
+                page.wait_for_load_state("networkidle")
+                source_checkbox.check()
+                assert source_checkbox.is_checked()
+                source_checkbox.uncheck()
+                target_suite_item = page.locator(
+                    f"[data-suite-id='{scenario['other_suite']}']")
+                target_toggle = target_suite_item.locator(
+                    ":scope > .spec-tree-row .tree-toggle")
+                target_toggle.click()
+                assert target_suite_item.get_attribute("aria-expanded") == "false"
+                target_toggle.click()
+                assert target_suite_item.get_attribute("aria-expanded") == "true"
+
+                source = source_case_row.locator(".badge")
+                source_box = source.bounding_box()
+                assert source_box
+                layout_metrics = source_case_row.evaluate(
+                    """row => ({
+                        badge: row.querySelector('.badge').getBoundingClientRect().width,
+                        space: row.querySelector('.spec-case-drag-space').getBoundingClientRect().width
+                    })""")
+                assert (layout_metrics["badge"] +
+                        layout_metrics["space"]) >= 72
                 target_case_row = page.locator(
                     f"[data-case-id='{target_case_id}']")
                 target_suite_row = page.locator(
                     f"[data-drop-suite-id='{scenario['other_suite']}']")
+                indicator = page.locator(".spec-drop-position")
+
+                root_suite_row = page.locator(
+                    f"[data-drop-suite-id='{scenario['root_suite']}']")
+                child_suite_drop_row = page.locator(
+                    f"[data-drop-suite-id='{scenario['child_suite']}']")
+                root_suite_source = root_suite_row.locator(".spec-count").first
+                _mouse_drag_html5(
+                    page, root_suite_source, child_suite_drop_row,
+                    target_y_fraction=0.5)
+                assert "spec-drop-invalid" in (
+                    child_suite_drop_row.get_attribute("class") or "")
+                assert not indicator.is_visible()
+                page.mouse.up()
+                page.wait_for_timeout(400)
+                with app.app_context():
+                    unmoved_suite = db.session.get(
+                        TMSuite, scenario["root_suite"])
+                    assert unmoved_suite.parent_id is None
+
+                _mouse_drag_html5(
+                    page, source_link, target_case_row, target_y_fraction=0.75)
+                page.mouse.up()
+                page.wait_for_timeout(400)
+                assert "spec-dragging" not in (
+                    source_case_row.get_attribute("class") or "")
+                assert not indicator.is_visible()
+                with app.app_context():
+                    unmoved = db.session.get(
+                        TMTestCase, scenario["cases"]["alpha"])
+                    assert unmoved.suite_id == scenario["child_suite"]
+
+                source_checkbox.check()
+                beta_checkbox = page.locator(
+                    f"[data-case-id='{scenario['cases']['beta']}'] "
+                    ".spec-case-check")
+                beta_checkbox.check()
                 move_path = f"/tm/projects/{scenario['project']}/spec/cases/move"
                 with page.expect_response(
                         lambda response: response.request.method == "POST"
                         and move_path in response.url,
                         timeout=5000) as response_info:
-                    _mouse_drag_html5(page, source, target_case_row)
+                    drag_x, drag_y = _mouse_drag_html5(
+                        page, source, target_case_row, target_y_fraction=0.25)
                     assert "spec-drop-target" in (
                         target_suite_row.get_attribute("class") or "")
+                    assert indicator.is_visible()
+                    target_box = target_case_row.bounding_box()
+                    indicator_box = indicator.bounding_box()
+                    assert target_box
+                    assert indicator_box
+                    assert abs(indicator_box["y"] - target_box["y"]) < 5
+                    assert abs(indicator_box["x"] - target_box["x"]) < 3
+                    assert indicator_box["width"] > 64
+
+                    lower_y = target_box["y"] + target_box["height"] * 0.75
+                    for step in range(1, 5):
+                        page.mouse.move(
+                            drag_x, drag_y + (lower_y - drag_y) * step / 4)
+                        page.wait_for_timeout(30)
+                    page.wait_for_timeout(150)
+                    indicator_box = indicator.bounding_box()
+                    assert indicator_box
+                    expected_bottom = target_box["y"] + target_box["height"]
+                    assert abs(indicator_box["y"] - expected_bottom) < 5
                     page.mouse.up()
                 response = response_info.value
                 assert response.status == 200
+
+                page.wait_for_timeout(500)
+                page.wait_for_load_state("networkidle")
+                ordered_target_cases = target_suite_item.locator(
+                    ":scope > ul[role='group'] > .spec-case-node").evaluate_all(
+                    "rows => rows.map(row => row.getAttribute('data-case-id'))")
+                assert ordered_target_cases == [
+                    target_case_id, scenario["cases"]["alpha"],
+                    scenario["cases"]["beta"]]
+                child_suite_row = page.locator(
+                    f"[data-drop-suite-id='{scenario['child_suite']}']")
+                suite_source = child_suite_row.locator(".spec-count").first
+                root_drop = page.locator("[data-spec-root-drop]")
+                suite_move_path = (
+                    f"/tm/projects/{scenario['project']}/suites/"
+                    f"{scenario['child_suite']}/move")
+                with page.expect_response(
+                        lambda response: response.request.method == "POST"
+                        and suite_move_path in response.url,
+                        timeout=5000) as suite_response_info:
+                    _mouse_drag_html5(page, suite_source, root_drop)
+                    assert indicator.is_visible()
+                    indicator_box = indicator.bounding_box()
+                    other_suite_box = target_suite_item.bounding_box()
+                    assert indicator_box
+                    assert other_suite_box
+                    expected_suite_end = (
+                        other_suite_box["y"] + other_suite_box["height"])
+                    assert abs(indicator_box["y"] - expected_suite_end) < 5
+                    page.mouse.up()
+                suite_response = suite_response_info.value
+                assert suite_response.status == 200
+                page.wait_for_timeout(500)
+                page.wait_for_load_state("networkidle")
+                root_suite_order = page.locator(
+                    "[data-spec-dnd] > ul.tree-root > "
+                    "[data-drag-kind='suite']").evaluate_all(
+                    "rows => rows.map(row => row.getAttribute('data-suite-id'))")
+                assert root_suite_order == [
+                    scenario["root_suite"], scenario["other_suite"],
+                    scenario["child_suite"]]
+
+                with page.expect_response(
+                        lambda response: response.request.method == "POST"
+                        and suite_move_path in response.url,
+                        timeout=5000) as sibling_response_info:
+                    _mouse_drag_html5(
+                        page, suite_source, target_suite_row,
+                        target_y_fraction=0.2)
+                    assert indicator.is_visible()
+                    indicator_box = indicator.bounding_box()
+                    target_header_box = target_suite_row.bounding_box()
+                    assert indicator_box
+                    assert target_header_box
+                    assert abs(indicator_box["y"] - target_header_box["y"]) < 5
+                    page.mouse.up()
+                sibling_response = sibling_response_info.value
+                assert sibling_response.status == 200
+                page.wait_for_timeout(500)
+                page.wait_for_load_state("networkidle")
+                root_suite_order = page.locator(
+                    "[data-spec-dnd] > ul.tree-root > "
+                    "[data-drag-kind='suite']").evaluate_all(
+                    "rows => rows.map(row => row.getAttribute('data-suite-id'))")
+                assert root_suite_order == [
+                    scenario["root_suite"], scenario["child_suite"],
+                    scenario["other_suite"]]
                 assert not page_errors
             finally:
                 browser.close()
@@ -450,3 +821,7 @@ def test_browser_drag_case_onto_existing_case_moves_to_containing_suite(
     with app.app_context():
         moved = db.session.get(TMTestCase, scenario["cases"]["alpha"])
         assert moved.suite_id == scenario["other_suite"]
+        moved_beta = db.session.get(TMTestCase, scenario["cases"]["beta"])
+        assert moved_beta.suite_id == scenario["other_suite"]
+        moved_suite = db.session.get(TMSuite, scenario["child_suite"])
+        assert moved_suite.parent_id is None

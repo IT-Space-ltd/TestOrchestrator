@@ -2497,17 +2497,28 @@ Typical test-case work:
    operation confirms the affected count before it is applied.
 
 Users who may edit the specification can also reorganize it directly.
-Drag the **↕** handle of a case onto another suite row, onto any row
+Drag a case by its row — anywhere outside the case link, selection
+checkboxes and other controls — onto another suite row, onto any row
 or empty space inside that expanded suite, or onto the **Specification
 root** target. To move several cases at once, tick their
-checkboxes first and drag one of the selected cases. Dragging a suite
-handle re-parents that suite together with its whole subtree; the server
-refuses drops into the suite itself or one of its descendants. Drop
-targets are highlighted and failures are shown in the tree panel. The
-same operations are available without a mouse from **Move test case** or
-**Move suite** in the detail pane. Moving a case is organizational rather
-than content editing: it does not create a new version, change workflow
-state, or alter execution history, and successful moves are audited.
+checkboxes first and drag one of the selected cases by its row. Dragging
+a suite row re-parents that suite together with its whole subtree; the
+server refuses drops into the suite itself or one of its descendants.
+While dragging, an accent-coloured insertion line marks the real
+landing position, targets are highlighted, invalid targets use distinct
+danger styling and failures are shown in the tree panel. Dropping above
+or below a case places the dragged case(s) at that sibling position;
+dropping on a suite container appends cases after the suite's existing
+cases. Suites use the upper and lower edge of another suite row for
+sibling before/after placement, while the middle of the row drops inside
+that suite as its last child suite. Because suites are shown before cases
+within each parent, the line can move away from the pointer to the honest
+structural insertion point. Links, checkboxes and expand buttons remain
+ordinary controls and do not start moves. The same operations are
+available without a mouse from **Move test case** or **Move suite** in
+the detail pane. Moving a case is organizational rather than content
+editing: it does not create a new version, change workflow state, or
+alter execution history, and successful moves are audited.
 
 Case creation and editing use grouped sections for identity, ownership,
 narrative text and steps. The summary/objective, preconditions,
