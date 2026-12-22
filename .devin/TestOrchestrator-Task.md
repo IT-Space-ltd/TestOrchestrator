@@ -105,7 +105,8 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T94 | UI: page width consistency audit — data-heavy pages (Test Plans and all similar list/table pages) must use the full content width instead of the narrow 60rem default | done | 2 | Done: systemic page-width audit finalized. The shared 60rem default remains because unrelated system, error and dialog-style pages rely on it; instead every audited Drumlin and Firn shell page is explicitly classified and structurally pinned. All Drumlin shell pages resolve to content-wide except the small copy-source handoff and generated-document status panel, including list, tree, detail, report, execution, settings and object create/edit pages. Firn data-heavy list, table, detail, matrix, access and complex editor pages use content-wide, with only four small handoff or confirmation screens narrow. Test-plan and issue-tracker mapping forms no longer reimpose the 56rem sectioned-form measure, the embedded build editor no longer reimposes 44rem, and document-generation options use a responsive two-column layout rather than one stretched checkbox column. tests/test_tm_ui_page_width.py adds exhaustive shell-page inventories, key page and object-form contracts, narrow-screen no-table proofs and CSS expansion checks; administration-form and plan-form regressions were updated. External heavyweight verification PASSED 2026-12-22T13:46:09+01:00: py_compile of the 3 changed Python files, all-template Jinja parse, fresh-SQLite alembic migration chain, memory-capped TM/module/workspace regression core 971 passed plus 1 skipped in 911.61s with 135 warnings limited to existing deprecation/test-collection categories, and SonarLint scanned 496 files with 0 file errors, no Major-or-higher findings and no findings in the changed Python files; 14 gate-passing Minor/Low diagnostics remain confined to unchanged pre-existing files. Finalize added only the user-manual width-convention note plus tracker/task-state documentation. Caveats: evidence is server-rendered markup/static CSS contracts rather than browser-runner or pixel inspection, and migration-chain evidence is fresh SQLite although no schema migration was added. No known in-scope functional gap. |
 | T95 | UI: move About into the Administration sidebar group under Licence — currently only reachable from the user menu, not where users expect product/compliance info | done | 2 | Done: Administration sidebar now links About directly after Licence to the canonical full-page /about content shared with the user-menu About dialog; the user-menu entry deliberately remains a second all-role access path. Existing direct entry order and the T90 nested Settings General/Drumlin/Firn grouping are unchanged. tests/test_tm_ui_sidebar.py pins the exact direct Administration entries and retained user-menu path. CHANGELOG, User/Admin manuals and the D20 tracker are updated. External heavyweight verification PASSED 2026-12-22T14:26:43+01:00: py_compile tests/test_tm_ui_sidebar.py, all-template Jinja parse, fresh-SQLite alembic migration chain, memory-capped TM/module/workspace regression core 972 passed plus 1 skipped in 805.94s with 135 deprecation/test-collection warnings, and SonarLint scanned 496 files with 0 file errors, no Major-or-higher findings and no findings in the one changed Python file; scan-wide 14 Minor/Low diagnostics are confined to unchanged pre-existing files. No schema migration. Caveats: evidence validates server-rendered navigation markup/static structure rather than browser-pixel appearance; migration-chain evidence is fresh SQLite although no migration was added. No known in-scope functional gap. |
 | T96 | UI: System Users page redesign — actions column is a misaligned jumble of buttons and bare inline reason inputs; needs the wide table treatment and T91's confirmation pattern | done | 2 | Done: System Users redesign finalized. The page now uses content-wide with a consolidated user-administration toolbar combining connected-directory import guidance and the Create user disclosure; the directory is a fixed-column design-system data table covering user identity/display name, role, status, time zone, project access and actions. Reset expands an aligned full-width row panel, destructive account actions are grouped under a compact Manage disclosure, and Deactivate/Delete/Pseudonymise all use T91's shared audited confirmation component rather than permanent inline reason inputs. Administrator-only denial remains unchanged. CHANGELOG.md, Manuals-Doc/Admin-Manual.md and the D20 tracker are updated; tests/test_tm_ui_system_users.py pins layout, toolbar, exact column widths, row structure, confirmation adoption and access denial. Focused implementation feedback passed tests/test_tm_ui_system_users.py 6 passed, tests/test_tm_reason_confirmation_ui.py 4 passed and tests/test_tm_template_lint.py 5 passed. External heavyweight verification PASSED 2026-12-22T15:18:11+01:00: py_compile of tests/test_tm_ui_system_users.py, all-template Jinja parse, fresh-SQLite alembic migration chain, memory-capped TM/module/workspace regression core 978 passed plus 1 skipped in 828.18s with 138 existing deprecation/test-collection warnings, and SonarLint scanned 497 files with 0 file errors, no Major-or-higher findings and no findings in the one changed Python file; scan-wide 14 Minor/Low diagnostics are confined to unchanged pre-existing files. No schema migration. Caveats: evidence is server-rendered markup/static CSS contract coverage rather than browser-pixel inspection; migration-chain evidence is fresh SQLite although no migration was added. No known in-scope functional gap. |
-| T97 | UI: About page must explain the product and module names — what Arktos Cryosphere is and what the Drumlin and Firn module names mean | pending | 0 |  |
+| T97 | UI: About page must explain the product and module names — what Arktos Cryosphere is and what the Drumlin and Firn module names mean | in_progress | 1 |  |
+| T98 | UI: drag-and-drop interaction redesign — full tree row draggable instead of arrow-only handle (remove the handle), plus visible drop-position indicator line | pending | 0 |  |
 
 ## Task details
 
@@ -2231,3 +2232,40 @@ Required:
   presenting it as part of the product naming story is still correct
   (it is part of the product), but do not imply disabled functionality
   is active.
+
+### T98
+
+User review feedback 2026-12-22: "The drag and drop only works if I
+grab the updown arrow. That is not good enough. Remove the arrow and
+make the full line draggable. Also add a viewable line where it would
+go if I ungrab it after the move."
+
+Two interaction defects in the T92-specification-tree drag-and-drop:
+
+1. Only the small updown-arrow drag handle initiates a drag. Users
+   reasonably grab the row itself and nothing happens. Required: the
+   ENTIRE tree row/line is draggable and the arrow handle element is
+   removed completely (markup, styles, any keyboard-focus leftovers —
+   but note the keyboard move alternative from T66 is a separate
+   feature and must stay).
+   - Interactive children inside the row (case links, selection
+     checkboxes, buttons) must remain clickable/usable and must not
+     initiate drags — suppress drag start when the gesture begins on
+     those elements.
+   - Text selection trade-off: accept that row text is no longer
+     selectable by drag if that is the cost of full-row dragging; do
+     not add complexity to preserve it.
+   - The grab/grabbing cursor applies to the whole row.
+2. There is no visible insertion feedback. Required: while dragging
+   over valid targets render a clear horizontal drop-position line at
+   the exact place the item would land if released now (above/below
+   the hovered row as appropriate to the move semantics), in the
+   design system's accent color, visible against the tree indentation.
+   Invalid targets keep distinct styling. The existing target
+   highlight may stay as a complement but the LINE is the primary
+   position indicator.
+
+Verification: extend the Chromium browser regression test from T92 to
+drive a drag from the row body (not any handle), assert the indicator
+line appears at the correct position, and assert the drop completes
+the move. Keep the cycle-rejection and multi-select behaviors intact.
