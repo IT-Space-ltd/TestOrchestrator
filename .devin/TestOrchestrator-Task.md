@@ -107,6 +107,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T96 | UI: System Users page redesign — actions column is a misaligned jumble of buttons and bare inline reason inputs; needs the wide table treatment and T91's confirmation pattern | done | 2 | Done: System Users redesign finalized. The page now uses content-wide with a consolidated user-administration toolbar combining connected-directory import guidance and the Create user disclosure; the directory is a fixed-column design-system data table covering user identity/display name, role, status, time zone, project access and actions. Reset expands an aligned full-width row panel, destructive account actions are grouped under a compact Manage disclosure, and Deactivate/Delete/Pseudonymise all use T91's shared audited confirmation component rather than permanent inline reason inputs. Administrator-only denial remains unchanged. CHANGELOG.md, Manuals-Doc/Admin-Manual.md and the D20 tracker are updated; tests/test_tm_ui_system_users.py pins layout, toolbar, exact column widths, row structure, confirmation adoption and access denial. Focused implementation feedback passed tests/test_tm_ui_system_users.py 6 passed, tests/test_tm_reason_confirmation_ui.py 4 passed and tests/test_tm_template_lint.py 5 passed. External heavyweight verification PASSED 2026-12-22T15:18:11+01:00: py_compile of tests/test_tm_ui_system_users.py, all-template Jinja parse, fresh-SQLite alembic migration chain, memory-capped TM/module/workspace regression core 978 passed plus 1 skipped in 828.18s with 138 existing deprecation/test-collection warnings, and SonarLint scanned 497 files with 0 file errors, no Major-or-higher findings and no findings in the one changed Python file; scan-wide 14 Minor/Low diagnostics are confined to unchanged pre-existing files. No schema migration. Caveats: evidence is server-rendered markup/static CSS contract coverage rather than browser-pixel inspection; migration-chain evidence is fresh SQLite although no migration was added. No known in-scope functional gap. |
 | T97 | UI: About page must explain the product and module names — what Arktos Cryosphere is and what the Drumlin and Firn module names mean | in_progress | 1 |  |
 | T98 | UI: drag-and-drop interaction redesign — full tree row draggable instead of arrow-only handle (remove the handle), plus visible drop-position indicator line | pending | 0 |  |
+| T99 | FIX: remove the About entry from Settings/General — duplicates the Administration > Licence > About entry and points at /system/about which returns 500 | pending | 0 |  |
 
 ## Task details
 
@@ -2269,3 +2270,28 @@ Verification: extend the Chromium browser regression test from T92 to
 drive a drag from the row body (not any handle), assert the indicator
 line appears at the correct position, and assert the drop completes
 the move. Keep the cycle-rejection and multi-select behaviors intact.
+
+### T99
+
+User review feedback 2026-12-22: "There is an About tab under the
+General as well, and it gives error, remove that one."
+
+Confirmed: the Settings > General group contains an About entry
+pointing at /system/about which returns HTTP 500 on the demo instance.
+Meanwhile T95 established the canonical About location in the
+Administration group after Licence. The settings-group entry is both a
+duplicate and broken.
+
+Required:
+
+- Remove the About entry from the Settings/General navigation group
+  (sidebar and the settings overview page section if it appears there
+  too — the T90 grouping mirrors both, so check both surfaces).
+- Deal with /system/about honestly: either fix the 500 and keep it as
+  a redirect to the canonical About, or retire the route cleanly with
+  a redirect — no dead 500 endpoint may remain reachable, and no
+  template may link to it.
+- Canonical About stays exactly where T95 put it; this row changes
+  nothing about that.
+- Update the T90/T68 structural regression pins so the removed entry
+  cannot silently reappear.
