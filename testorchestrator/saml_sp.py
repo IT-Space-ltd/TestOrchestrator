@@ -70,6 +70,7 @@ class ValidatedAssertion:
 # --- replay cache (in-memory; per-process). A production deployment
 # runs a single web process — documented constraint. ---
 _seen_assertion_ids: dict = {}  # id -> first-seen datetime
+_REPLAY_CACHE_MAX = 4096
 
 
 def _reject_seen_assertion(assertion_id: str, now: datetime) -> None:
@@ -79,6 +80,8 @@ def _reject_seen_assertion(assertion_id: str, now: datetime) -> None:
         del _seen_assertion_ids[k]
     if assertion_id in _seen_assertion_ids:
         raise SamlError("assertion replay: assertion ID already consumed")
+    if len(_seen_assertion_ids) >= _REPLAY_CACHE_MAX:
+        raise SamlError("assertion replay cache is saturated")
     _seen_assertion_ids[assertion_id] = now
 
 

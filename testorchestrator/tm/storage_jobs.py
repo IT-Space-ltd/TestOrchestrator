@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import io
 import json
+import time
+from datetime import timedelta
 from types import SimpleNamespace
 
 from ..extensions import db
@@ -23,6 +25,38 @@ from .storage_svc import (ALL_SOURCES, LOCAL_DESTINATION, TMStorageError,
 from .models import utcnow
 
 TM_STORAGE_ENDPOINT = "tm.storage"
+STORAGE_DELETION_HISTORY_RETENTION = timedelta(days=7)
+STORAGE_DELETION_PRUNE_BATCH = 500
+STORAGE_DELETION_PRUNE_INTERVAL_S = 300.0
+_last_storage_deletion_prune_monotonic = None
+
+
+def prune_completed_storage_deletions(
+        now=None, limit: int = STORAGE_DELETION_PRUNE_BATCH) -> int:
+    now = now or utcnow()
+    cutoff = now - STORAGE_DELETION_HISTORY_RETENTION
+    ids = [row[0] for row in db.session.query(TMStorageDeletion.id).filter(
+        TMStorageDeletion.status == "completed",
+        TMStorageDeletion.completed_at <= cutoff).order_by(
+        TMStorageDeletion.completed_at).limit(limit).all()]
+    if not ids:
+        return 0
+    removed = TMStorageDeletion.query.filter(
+        TMStorageDeletion.id.in_(ids)).delete(synchronize_session=False)
+    db.session.commit()
+    return removed
+
+
+def prune_completed_storage_deletions_periodically() -> int:
+    global _last_storage_deletion_prune_monotonic
+    now_monotonic = time.monotonic()
+    if (_last_storage_deletion_prune_monotonic is not None
+            and now_monotonic - _last_storage_deletion_prune_monotonic
+            < STORAGE_DELETION_PRUNE_INTERVAL_S):
+        return 0
+    _last_storage_deletion_prune_monotonic = now_monotonic
+    return prune_completed_storage_deletions()
+
 
 def queue_storage_deletion(row, object_kind: str) -> TMStorageDeletion:
     """Persist enough location information to delete byte objects after the
@@ -77,6 +111,10 @@ def process_storage_deletions(limit: int = 25) -> int:
     """Retryable byte-deletion cleanup. Already-failed rows are retried on
     later worker passes; only the first transition to failed is emitted so
     an outage cannot turn the retry mechanism itself into log flooding."""
+    try:
+        prune_completed_storage_deletions_periodically()
+    except Exception:
+        db.session.rollback()
     rows = TMStorageDeletion.query.filter(
         TMStorageDeletion.status.in_(("pending", "failed"))).order_by(
         TMStorageDeletion.created_at).limit(limit).all()
@@ -162,20 +200,24 @@ def _without_terminal_items(query, column, migration, kind: str):
     return query.filter(~column.in_(terminal))
 
 
-def _attachment_candidates(migration, limit=None):
+def _attachment_candidate_query(migration):
     query = TMAttachment.query.filter(
         TMAttachment.file_state == "stored",
         _destination_not_target(TMAttachment.storage_destination, migration))
     if migration.from_destination != ALL_SOURCES:
         query = query.filter(
             TMAttachment.storage_destination == migration.from_destination)
-    query = _without_terminal_items(
+    return _without_terminal_items(
         query, TMAttachment.id, migration, "attachment")
-    query = query.order_by(TMAttachment.created_at, TMAttachment.id)
+
+
+def _attachment_candidates(migration, limit=None):
+    query = _attachment_candidate_query(migration).order_by(
+        TMAttachment.created_at, TMAttachment.id)
     return query.limit(limit).all() if limit else query.all()
 
 
-def _document_candidates(migration, limit=None):
+def _document_candidate_query(migration):
     query = TMGeneratedDocument.query.filter(
         TMGeneratedDocument.storage_path.isnot(None),
         TMGeneratedDocument.storage_path != "",
@@ -185,14 +227,17 @@ def _document_candidates(migration, limit=None):
     if migration.from_destination != ALL_SOURCES:
         query = query.filter(
             TMGeneratedDocument.storage_destination == migration.from_destination)
-    query = _without_terminal_items(
+    return _without_terminal_items(
         query, TMGeneratedDocument.id, migration, "document")
-    query = query.order_by(TMGeneratedDocument.created_at,
-                           TMGeneratedDocument.id)
+
+
+def _document_candidates(migration, limit=None):
+    query = _document_candidate_query(migration).order_by(
+        TMGeneratedDocument.created_at, TMGeneratedDocument.id)
     return query.limit(limit).all() if limit else query.all()
 
 
-def _baseline_candidates(migration, limit=None):
+def _baseline_candidate_query(migration):
     query = TMBaseline.query.filter(db.or_(
         TMBaseline.storage_mode == BASELINE_STORAGE_DATABASE,
         db.and_(TMBaseline.storage_mode == BASELINE_STORAGE_OBJECT,
@@ -206,20 +251,24 @@ def _baseline_candidates(migration, limit=None):
         query = query.filter(
             TMBaseline.storage_mode == BASELINE_STORAGE_OBJECT,
             TMBaseline.storage_destination == migration.from_destination)
-    query = _without_terminal_items(
+    return _without_terminal_items(
         query, TMBaseline.id, migration, "baseline")
-    query = query.order_by(TMBaseline.created_at, TMBaseline.id)
+
+
+def _baseline_candidates(migration, limit=None):
+    query = _baseline_candidate_query(migration).order_by(
+        TMBaseline.created_at, TMBaseline.id)
     return query.limit(limit).all() if limit else query.all()
 
 
 def _initialise_total(migration) -> int:
     total = 0
     if migration.include_attachments:
-        total += len(_attachment_candidates(migration))
+        total += _attachment_candidate_query(migration).count()
     if migration.include_documents:
-        total += len(_document_candidates(migration))
+        total += _document_candidate_query(migration).count()
     if getattr(migration, "include_baselines", False):
-        total += len(_baseline_candidates(migration))
+        total += _baseline_candidate_query(migration).count()
     migration.total_count = total
     return total
 
@@ -228,11 +277,11 @@ def _refresh_counts(migration) -> None:
     """Counters describe the current unique item states, not cumulative
     attempts. Resuming therefore never double-counts a retried file."""
     rows = TMStorageMigrationItem.query.filter_by(
-        migration_id=migration.id).all()
-    migration.moved_count = sum(1 for row in rows if row.status == "verified")
+        migration_id=migration.id)
+    migration.moved_count = rows.filter_by(status="verified").count()
     migration.verified_count = migration.moved_count
-    migration.failed_count = sum(1 for row in rows if row.status == "failed")
-    migration.skipped_count = sum(1 for row in rows if row.status == "skipped")
+    migration.failed_count = rows.filter_by(status="failed").count()
+    migration.skipped_count = rows.filter_by(status="skipped").count()
 
 
 def _item_for(migration, kind: str, row) -> TMStorageMigrationItem:
@@ -385,12 +434,14 @@ def _migrate_one(migration, kind: str, row) -> str:
             migration, kind, row, old_destination, old_ref, exc)
 
 
-def _retry_cleanup(migration) -> int:
+def _retry_cleanup(migration, limit: int = 100) -> int:
     """Retry verified old-copy removals. The target metadata is already
     committed, so this is a safe idempotent cleanup-only pass."""
     retried = 0
     items = TMStorageMigrationItem.query.filter_by(
-        migration_id=migration.id, cleanup_pending=True).all()
+        migration_id=migration.id, cleanup_pending=True).order_by(
+        TMStorageMigrationItem.created_at, TMStorageMigrationItem.id).limit(
+        limit).all()
     for item in items:
         old = SimpleNamespace(storage_path=item.source_key,
                               storage_destination=item.source_destination)
@@ -418,9 +469,15 @@ def _finish_if_done(migration) -> bool:
         remaining += len(_baseline_candidates(migration, limit=1))
     if remaining:
         return False
+    cleanup_before = TMStorageMigrationItem.query.filter_by(
+        migration_id=migration.id, cleanup_pending=True).count()
     _retry_cleanup(migration)
     cleanup_pending = TMStorageMigrationItem.query.filter_by(
         migration_id=migration.id, cleanup_pending=True).count()
+    if cleanup_pending and cleanup_pending < cleanup_before:
+        migration.heartbeat_at = utcnow()
+        db.session.commit()
+        return False
     _refresh_counts(migration)
     migration.finished_at = utcnow()
     migration.report_json = json.dumps({
@@ -495,7 +552,7 @@ def _migration_worklist(limit):
     # heartbeat only distinguishes crash recovery operationally, it must
     # not park large migrations for two minutes between batches.
     running = TMStorageMigration.query.filter_by(status="running").order_by(
-        TMStorageMigration.created_at).all()
+        TMStorageMigration.created_at).limit(limit).all()
     migrations = []
     for row in queued + running:
         if row.id not in {migration.id for migration in migrations}:

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 import time
 from collections import deque
 
@@ -38,7 +39,9 @@ SYSTEMS = {"jenkins", "azure-devops", "github-actions", "gitlab-ci",
 STATUSES = {"started", "completed-no-results", "failed-before-publication"}
 
 _attempts: dict[str, deque] = {}
-_attempts_lock = __import__("threading").Lock()
+_attempts_lock = threading.Lock()
+_attempts_next_prune = None
+_RATE_KEYS_MAX = 4096
 
 
 def _error(status, kind, message):
@@ -46,11 +49,22 @@ def _error(status, kind, message):
 
 
 def _rate_limited(key: str) -> bool:
+    global _attempts_next_prune
     now = time.monotonic()
     with _attempts_lock:
-        dq = _attempts.setdefault(key, deque())
-        while dq and now - dq[0] > RATE_LIMIT_WINDOW_S:
-            dq.popleft()
+        if _attempts_next_prune is None or now >= _attempts_next_prune:
+            for existing_key, existing in list(_attempts.items()):
+                while existing and now - existing[0] > RATE_LIMIT_WINDOW_S:
+                    existing.popleft()
+                if not existing:
+                    _attempts.pop(existing_key, None)
+            _attempts_next_prune = now + RATE_LIMIT_WINDOW_S
+        dq = _attempts.get(key)
+        if dq is None:
+            if len(_attempts) >= _RATE_KEYS_MAX:
+                return True
+            dq = deque()
+            _attempts[key] = dq
         if len(dq) >= RATE_LIMIT_MAX_CALLS:
             return True
         dq.append(now)
@@ -211,12 +225,52 @@ def _ingest_envelope(meta):
     return envelope
 
 
+def _json_identity_fragments(value) -> list[str]:
+    """Possible historical JSON spellings of one logical identity field.
+
+    CI clients have legitimately sent numeric build numbers both as JSON
+    numbers and as strings.  These fragments are only a database-side
+    prefilter; `_same_envelope` remains the authoritative comparison.
+    """
+    candidates = [value, str(value or "")]
+    if isinstance(value, str):
+        try:
+            candidates.append(int(value))
+        except (TypeError, ValueError):
+            pass
+    values = []
+    for candidate in candidates:
+        encoded = json.dumps(candidate)
+        if encoded not in values:
+            values.append(encoded)
+    return values
+
+
+def _contains_literal(column, fragment):
+    escaped = fragment.replace("/", "//").replace("%", "/%").replace("_", "/_")
+    return column.like(f"%{escaped}%", escape="/")
+
+
+def _identity_prefilter(query, envelope):
+    for key in ("system", "job", "build_number"):
+        fragments = _json_identity_fragments(envelope.get(key))
+        query = query.filter(db.or_(*(
+            _contains_literal(Execution.provenance_json, fragment)
+            for fragment in fragments)))
+    return query
+
+
 def _find_prior_execution(project_id, envelope):
-    matches = Execution.query.filter_by(
-        project_id=project_id, origin="imported").all()
+    # Imported execution history grows monotonically until retention.  The
+    # exact identity comparison cannot be expressed portably inside the JSON
+    # text column, but required system/job/build fragments narrow the scan
+    # to the tiny collision candidate set instead of loading the project's
+    # entire ingestion history into memory for every push.
+    query = Execution.query.filter_by(
+        project_id=project_id, origin="imported").filter(
+        Execution.provenance_json.isnot(None))
+    matches = _identity_prefilter(query, envelope).all()
     for execution in matches:
-        if not execution.provenance_json:
-            continue
         try:
             provenance = json.loads(execution.provenance_json)
         except ValueError:

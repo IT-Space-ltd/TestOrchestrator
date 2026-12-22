@@ -5116,35 +5116,46 @@ def _copy_object_to_temp(directory, body, artifact):
     import tempfile
     fd, tmp_path = tempfile.mkstemp(dir=directory, prefix=".dl-")
     try:
-        with os.fdopen(fd, "wb") as out:
-            remaining = (artifact.size or 0) + 1
-            while remaining > 0:
-                chunk = body.read(min(65536, remaining))
-                if not chunk:
-                    break
-                out.write(chunk)
-                remaining -= len(chunk)
-        oversize = bool(body.read(1))
-    except OSError as exc:
-        Path(tmp_path).unlink(missing_ok=True)
-        if exc.errno == errno.ENOSPC:
+        try:
+            try:
+                out = os.fdopen(fd, "wb")
+            except Exception:
+                os.close(fd)
+                raise
+            with out:
+                remaining = (artifact.size or 0) + 1
+                while remaining > 0:
+                    chunk = body.read(min(65536, remaining))
+                    if not chunk:
+                        break
+                    out.write(chunk)
+                    remaining -= len(chunk)
+            oversize = bool(body.read(1))
+        except OSError as exc:
+            Path(tmp_path).unlink(missing_ok=True)
+            if exc.errno == errno.ENOSPC:
+                abort(503)
+            abort(500)
+        except Exception:                                    # noqa: BLE001
+            Path(tmp_path).unlink(missing_ok=True)
             abort(503)
-        abort(500)
-    except Exception:                                    # noqa: BLE001
-        Path(tmp_path).unlink(missing_ok=True)
-        abort(503)
-    if oversize:
-        # Object exceeds the registered size — refuse, never buffer
-        # unbounded content.
-        Path(tmp_path).unlink(missing_ok=True)
-        abort(409)
-    return Path(tmp_path)
+        if oversize:
+            # Object exceeds the registered size — refuse, never buffer
+            # unbounded content.
+            Path(tmp_path).unlink(missing_ok=True)
+            abort(409)
+        return Path(tmp_path)
+    finally:
+        try:
+            body.close()
+        except Exception:
+            pass
 
 
 def _stage_object_download(backend, artifact):
     """Object-store durable copy → bounded temp file for checksum
-    verification; returns (path, reader-factory). The reader deletes
-    the file on iterator close; error paths unlink eagerly.
+    verification; returns the staged path. The response-close hook deletes
+    it after streaming; error paths unlink eagerly.
 
     Safeguards (§storage-5): concurrency cap so downloads can't eat
     all worker threads; size cap at the registered artifact size
@@ -5235,11 +5246,24 @@ def _send_verified_artifact(target, artifact, staged_temp):
     download_name = (artifact.rel_path.replace("\\", "/")
                      .rpartition("/")[-1] or artifact.rel_path)
     if staged_temp is not None:
-        data = staged_temp.read_bytes()
-        staged_temp.unlink(missing_ok=True)
-        return send_file(io.BytesIO(data), mimetype=mime,
-                         download_name=download_name,
-                         as_attachment=True)
+        stream = staged_temp.open("rb")
+        try:
+            response = send_file(stream, mimetype=mime,
+                                 download_name=download_name,
+                                 as_attachment=True)
+        except Exception:
+            stream.close()
+            staged_temp.unlink(missing_ok=True)
+            raise
+
+        def remove_staged_file():
+            staged_temp.unlink(missing_ok=True)
+
+        size = getattr(artifact, "size", None)
+        if isinstance(size, int) and size >= 0:
+            response.content_length = size
+        response.call_on_close(remove_staged_file)
+        return response
     if artifact.mime in (TEXT_HTML, "image/svg+xml"):
         return send_file(target, as_attachment=True,
                          download_name=download_name)
@@ -5261,10 +5285,15 @@ def download_artifact(execution_id, artifact_id):
     store = None
     if not staged_ok:
         store, target, staged_temp = _durable_artifact_target(artifact)
-    _verify_artifact_download_checksum(target, artifact, store,
-                                       staged_temp)
-    record_audit(current_user.username, "artifact.download", artifact.id)
-    return _send_verified_artifact(target, artifact, staged_temp)
+    try:
+        _verify_artifact_download_checksum(target, artifact, store,
+                                           staged_temp)
+        record_audit(current_user.username, "artifact.download", artifact.id)
+        return _send_verified_artifact(target, artifact, staged_temp)
+    except Exception:
+        if staged_temp is not None:
+            staged_temp.unlink(missing_ok=True)
+        raise
 
 
 @portal_bp.route("/executions/<execution_id>/report")

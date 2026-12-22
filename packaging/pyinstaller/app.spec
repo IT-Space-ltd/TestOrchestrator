@@ -60,6 +60,7 @@ a = Analysis([os.path.join(ROOT, "toctl.py")],
               "testorchestrator.adapters.reporting_labs",
               "testorchestrator.adapters.kre",
               "testorchestrator.adapters.buildbot",
+              "testorchestrator.junit_parse_worker",
               "logging.config","logging.handlers","sqlite3"],
              excludes=["tkinter","matplotlib","numpy","pandas","PyQt5","PyQt6","PySide2","PySide6","IPython","notebook","pytest","playwright"])
 pyz = PYZ(a.pure)

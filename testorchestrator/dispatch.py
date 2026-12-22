@@ -17,6 +17,7 @@ import json
 import os
 import posixpath
 import shutil
+import sys
 import threading
 import time
 from datetime import timedelta
@@ -2549,57 +2550,161 @@ class ParseRenewalExpired(Exception):
     as unparsable evidence, never silent."""
 
 
-def _parse_junit_with_renewal(ex: Execution, path):
-    """parse_junit with lease renewal for large documents. Small files
-    parse inline (sub-second); files over PARSE_RENEWAL_THRESHOLD_BYTES
-    parse on a daemon thread while the collector renews the lease every
-    fraction of the lease interval, conditioned on the row still being
-    in a live collection state (cancellation/ownership check)."""
-    import threading
+def _value_or_default(value, default):
+    return value if value else default
+
+
+def _parsed_case_from_json(item: dict):
+    from .results import ParsedCase
+    return ParsedCase(
+        name=str(_value_or_default(item.get("name"), "<unnamed>")),
+        classname=str(_value_or_default(item.get("classname"), "")),
+        status=str(_value_or_default(item.get("status"), "error")),
+        duration_s=float(_value_or_default(item.get("duration_s"), 0.0)),
+        message=str(_value_or_default(item.get("message"), "")),
+        iteration=int(_value_or_default(item.get("iteration"), 0)),
+        attempt=int(_value_or_default(item.get("attempt"), 1)),
+        suite_id=str(_value_or_default(item.get("suite_id"), "")),
+        suite_name=str(_value_or_default(item.get("suite_name"), "")),
+        suite_timestamp=str(_value_or_default(
+            item.get("suite_timestamp"), "")),
+        suite_hostname=str(_value_or_default(
+            item.get("suite_hostname"), "")))
+
+
+def _parsed_run_from_json(data: dict):
+    from .results import ParsedRun
+    run = ParsedRun(
+        producer_tests=int(_value_or_default(
+            data.get("producer_tests"), 0)),
+        producer_failures=int(_value_or_default(
+            data.get("producer_failures"), 0)),
+        producer_errors=int(_value_or_default(
+            data.get("producer_errors"), 0)),
+        producer_skipped=int(_value_or_default(
+            data.get("producer_skipped"), 0)),
+        partial=bool(data.get("partial")),
+        discrepant=bool(data.get("discrepant")),
+        suites=list(_value_or_default(data.get("suites"), [])))
+    for item in _value_or_default(data.get("cases"), []):
+        run.cases.append(_parsed_case_from_json(item))
+    return run
+
+
+def _raise_parse_worker_error(payload: dict) -> None:
+    from .results import JunitParseError
+    message = str(payload.get("error") or "isolated parser failed")
+    if payload.get("error_type") == "JunitParseError":
+        raise JunitParseError(message)
+    raise JunitParseError(
+        f"isolated parser failed ({payload.get('error_type') or 'error'}): "
+        f"{message}")
+
+
+def _stop_parse_process(proc) -> None:
+    import subprocess
+    if proc.poll() is not None:
+        return
+    proc.kill()
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def _renew_parse_lease(ex: Execution, live_states) -> None:
+    touched = Execution.query.filter(
+        Execution.id == ex.id,
+        Execution.state.in_(live_states)).update(
+        {"lease_expires_at": utcnow() + timedelta(seconds=LEASE_SECONDS),
+         "heartbeat_at": utcnow()}, synchronize_session=False)
+    db.session.commit()
+    if not touched:
+        raise ParseRenewalExpired(
+            "execution left live collection state mid-parse — "
+            "renewal stopped (cancel/ownership safety)")
+
+
+def _wait_for_parse_process(proc, ex: Execution, deadline: float,
+                            interval: float, live_states) -> None:
+    import subprocess
     import time as _time
-    from .results import parse_junit as _pj
-    size = path.stat().st_size
-    if size <= PARSE_RENEWAL_THRESHOLD_BYTES:
-        return _pj(path)
-    box = {}
-
-    def _work():
+    while True:
         try:
-            box["doc"] = _pj(path)
-        except Exception as exc:  # noqa: BLE001 - re-raised on caller
-            box["err"] = exc
-
-    t = threading.Thread(target=_work, daemon=True)
-    t.start()
-    deadline = _time.monotonic() + PARSE_RENEWAL_CAP_SECONDS
-    interval = max(LEASE_SECONDS / 3.0, 1.0)
-    live_states = (ExecutionState.COLLECTING, ExecutionState.NORMALIZING)
-    while t.is_alive():
-        t.join(timeout=interval)
-        if not t.is_alive():
-            break
+            proc.wait(timeout=interval)
+            return
+        except subprocess.TimeoutExpired:
+            pass
         if _time.monotonic() > deadline:
             raise ParseRenewalExpired(
                 f"parse exceeded the bounded renewal window "
                 f"({PARSE_RENEWAL_CAP_SECONDS}s) — lease renewal stopped "
                 f"so dead-owner recovery can proceed")
-        # Ownership/cancellation-aware renewal: the conditional update
-        # matches zero rows if the execution left live collection states
-        # (cancel requested, terminal, or otherwise transitioned) —
-        # renewal must never mask a cancel or pin a lost claim.
-        touched = Execution.query.filter(
-            Execution.id == ex.id,
-            Execution.state.in_(live_states)).update(
-            {"lease_expires_at": utcnow() + timedelta(seconds=LEASE_SECONDS),
-             "heartbeat_at": utcnow()}, synchronize_session=False)
-        db.session.commit()
-        if not touched:
-            raise ParseRenewalExpired(
-                "execution left live collection state mid-parse — "
-                "renewal stopped (cancel/ownership safety)")
-    if "err" in box:
-        raise box["err"]
-    return box.get("doc")
+        _renew_parse_lease(ex, live_states)
+
+
+def _read_parse_worker_result(path: Path, output: Path):
+    from .results import JunitParseError
+    if not output.exists():
+        raise JunitParseError(
+            f"{path.name}: isolated parser exited without a result")
+    try:
+        payload = json.loads(output.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise JunitParseError(
+            f"{path.name}: isolated parser result is unreadable") from exc
+    if not payload.get("ok"):
+        _raise_parse_worker_error(payload)
+    return _parsed_run_from_json(payload.get("doc") or {})
+
+
+def _junit_parse_worker_command(path: Path, output: Path) -> list[str]:
+    """Command for the isolated parser in both source and frozen builds.
+
+    In the frozen onedir, ``sys.executable`` is the ``toctl`` binary rather
+    than a Python interpreter, so ``python -m`` is not available; the CLI
+    exposes the same worker as an internal subcommand there.
+    """
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "junit-parse",
+                str(path), str(output), str(os.getpid())]
+    return [sys.executable, "-m", "testorchestrator.junit_parse_worker",
+            str(path), str(output), str(os.getpid())]
+
+
+def _parse_junit_with_renewal(ex: Execution, path):
+    """parse_junit with lease renewal for large documents. Small files
+    parse inline; files over PARSE_RENEWAL_THRESHOLD_BYTES parse in an
+    isolated memory-limited process while the collector renews the lease
+    every fraction of the lease interval, conditioned on the row still
+    being in a live collection state (cancellation/ownership check)."""
+    import subprocess
+    import sys
+    import tempfile
+    import time as _time
+    from .results import JunitParseError
+    from .results import parse_junit as _pj
+    size = path.stat().st_size
+    if size <= PARSE_RENEWAL_THRESHOLD_BYTES:
+        return _pj(path)
+    deadline = _time.monotonic() + PARSE_RENEWAL_CAP_SECONDS
+    interval = max(LEASE_SECONDS / 3.0, 1.0)
+    live_states = (ExecutionState.COLLECTING, ExecutionState.NORMALIZING)
+    with tempfile.TemporaryDirectory(prefix="to-junit-parse-") as tempdir:
+        output = Path(tempdir) / "parsed.json"
+        proc = subprocess.Popen(
+            _junit_parse_worker_command(path, output),
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL)
+        try:
+            _wait_for_parse_process(
+                proc, ex, deadline, interval, live_states)
+        finally:
+            _stop_parse_process(proc)
+        if proc.returncode != 0:
+            raise JunitParseError(
+                f"{path.name}: isolated parser exited without a result")
+        return _read_parse_worker_result(path, output)
 
 
 def _touch_collection_lease(ex: Execution) -> None:
@@ -2902,7 +3007,7 @@ def _report_digest(path: Path, enforce_cap: bool):
         return None, ("result file exceeds the supported 256 MiB parse "
                       "bound — split the report or reduce captured output")
     try:
-        return hashlib.sha256(path.read_bytes()).hexdigest(), None
+        return results_mod.sha256_file(path), None
     except OSError:
         return None, None
 
@@ -3269,6 +3374,31 @@ def _sync_git(ex: Execution) -> None:
 # ---------- outbox processing ----------
 
 OUTBOX_PROCESSING_LEASE_S = 600
+OUTBOX_DONE_RETENTION = timedelta(hours=24)
+OUTBOX_FAILED_RETENTION = timedelta(days=7)
+OUTBOX_PRUNE_BATCH = 500
+OUTBOX_HISTORY_PRUNE_INTERVAL_S = 300.0
+_last_outbox_history_prune_monotonic = None
+
+
+def prune_outbox_history(now=None, limit: int = OUTBOX_PRUNE_BATCH) -> int:
+    """Delete aged terminal outbox rows while preserving retry evidence."""
+    now = now or utcnow()
+    removed = 0
+    finished_at = db.func.coalesce(OutboxEvent.processed_at,
+                                   OutboxEvent.created_at)
+    for status, retention in (("done", OUTBOX_DONE_RETENTION),
+                              ("failed", OUTBOX_FAILED_RETENTION)):
+        ids = [row[0] for row in db.session.query(OutboxEvent.id).filter(
+            OutboxEvent.status == status,
+            finished_at <= datetime_bound(now - retention)).order_by(
+            finished_at).limit(limit).all()]
+        if ids:
+            removed += OutboxEvent.query.filter(
+                OutboxEvent.id.in_(ids)).delete(synchronize_session=False)
+    if removed:
+        db.session.commit()
+    return removed
 
 
 def finalize_event(event, status: str, claim_at=None,
@@ -3308,10 +3438,28 @@ def finalize_event(event, status: str, claim_at=None,
 
 
 
+def prune_outbox_history_periodically() -> int:
+    """Throttle terminal-row pruning; the worker invokes outbox processing
+    every couple of seconds and even an empty unindexed pruning scan must
+    not become a constant database-taxing loop."""
+    global _last_outbox_history_prune_monotonic
+    now_monotonic = time.monotonic()
+    if (_last_outbox_history_prune_monotonic is not None
+            and now_monotonic - _last_outbox_history_prune_monotonic
+            < OUTBOX_HISTORY_PRUNE_INTERVAL_S):
+        return 0
+    _last_outbox_history_prune_monotonic = now_monotonic
+    return prune_outbox_history()
+
+
 def process_outbox(limit: int = 10) -> int:
     """Claim and process pending durable events. Status transitions are
     committed before side effects; failures leave a retryable record with
     the error — an ambiguous timeout is reconciled, never blind-duplicated."""
+    try:
+        prune_outbox_history_periodically()
+    except Exception:
+        db.session.rollback()
     now = utcnow()
     # Crash recovery: a worker that dies between claiming an event
     # ('processing') and committing its outcome strands the event
@@ -3326,7 +3474,7 @@ def process_outbox(limit: int = 10) -> int:
     stale = OutboxEvent.query.filter(
         OutboxEvent.status == "processing",
         OutboxEvent.available_at <= datetime_bound(now - lease),
-    ).all()
+    ).order_by(OutboxEvent.available_at).limit(limit).all()
     for event in stale:
         event.status = "pending"
         event.last_error = (event.last_error or "") +             " [processing claim expired — released for retry]"
@@ -3415,6 +3563,13 @@ def _open_grant_db():
         "brid TEXT NOT NULL DEFAULT '', "
         "created_at REAL NOT NULL, "
         "updated_at REAL NOT NULL)")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_submit_grant_state_updated "
+        "ON submit_grant(state, updated_at)")
+    conn.execute(
+        "DELETE FROM submit_grant WHERE state = 'submitted'"
+        " AND updated_at < ?",
+        (time.time() - SUBMITTED_GRANT_RETENTION_S,))
     conn.commit()
     return conn
 
@@ -3424,6 +3579,7 @@ def _open_grant_db():
 # claimant — defer. Older: the holder is dead or pathologically
 # stalled; recovery reconciles instead of deferring forever.
 SUBMIT_ACTIVE_BOUND_S = 120
+SUBMITTED_GRANT_RETENTION_S = 7 * 24 * 3600
 
 
 def _grant_classify(conn, execution_id: str):
@@ -5315,7 +5471,13 @@ def _release_reservations(ex: Execution, release_state: str) -> int:
     return len(rows)
 
 
-def _release_terminal_reservations() -> int:
+TERMINAL_RESERVATION_SWEEP_BATCH = 100
+QUEUE_DEADLINE_SWEEP_BATCH = 100
+STALE_EXECUTION_SWEEP_BATCH = 100
+
+
+def _release_terminal_reservations(
+        limit: int = TERMINAL_RESERVATION_SWEEP_BATCH) -> int:
     """Sweep: any reservation still open on a confirmed-terminal
     execution is released — capacity may only be freed by a terminal
     state, and this pass also repairs rows whose terminal transition
@@ -5324,7 +5486,8 @@ def _release_terminal_reservations() -> int:
             .join(Execution,
                   ResourceReservation.execution_id == Execution.id)
             .filter(ResourceReservation.released_at.is_(None),
-                    Execution.state.in_(_TERMINAL_STATES)).all())
+                    Execution.state.in_(_TERMINAL_STATES))
+            .order_by(ResourceReservation.execution_id).limit(limit).all())
     for r in rows:
         r.released_at = utcnow()
         r.release_state = "terminal"
@@ -5333,7 +5496,7 @@ def _release_terminal_reservations() -> int:
     return len(rows)
 
 
-def _expire_queue_deadlines() -> int:
+def _expire_queue_deadlines(limit: int = QUEUE_DEADLINE_SWEEP_BATCH) -> int:
     """Queue deadline: a QUEUED execution past queue_deadline_at fails
     with an explicit reason — capacity starvation is surfaced, never
     an indefinite silent wait."""
@@ -5341,7 +5504,8 @@ def _expire_queue_deadlines() -> int:
     due = Execution.query.filter(
         Execution.state == ExecutionState.QUEUED,
         Execution.queue_deadline_at.isnot(None),
-        Execution.queue_deadline_at < now).all()
+        Execution.queue_deadline_at < now).order_by(
+        Execution.queue_deadline_at).limit(limit).all()
     for ex in due:
         _fail(ex, "queue",
               f"queue deadline exceeded — still waiting "
@@ -5365,7 +5529,8 @@ def reconcile_stale() -> int:
         ]),
         Execution.lease_expires_at.isnot(None),
         Execution.lease_expires_at < datetime_bound(now),
-    ).all()
+    ).order_by(Execution.lease_expires_at).limit(
+        STALE_EXECUTION_SWEEP_BATCH).all()
     for ex in stale:
         # Abandoned collection-claim recovery: a collector that dies
         # after winning the CAS must not strand the execution forever.
@@ -5556,13 +5721,17 @@ def _fire_claimed_schedule(sched, overdue_s, claim_changes, fired_at):
     return True
 
 
+SCHEDULE_FIRE_BATCH = 100
+
+
 def fire_due_schedules(now=None) -> int:
     """Fire enabled schedules whose next_run_at has passed."""
     now = now or utcnow()
     due = Schedule.query.filter(
         Schedule.enabled.is_(True),
         Schedule.next_run_at.isnot(None),
-        Schedule.next_run_at <= datetime_bound(now)).all()
+        Schedule.next_run_at <= datetime_bound(now)).order_by(
+        Schedule.next_run_at).limit(SCHEDULE_FIRE_BATCH).all()
     fired = 0
     for sched in due:
         overdue_s = _schedule_overdue_seconds(sched, now)
@@ -5584,12 +5753,34 @@ def fire_due_schedules(now=None) -> int:
     return fired
 
 
-def _plan_run_groups():
-    runs = {}
-    for execution in Execution.query.all():
+def _plan_run_groups(pending_executions):
+    """Group complete execution history only for currently actionable runs.
+
+    Stop-on-failure acts exclusively on queued/dispatched siblings.  When no
+    active sibling belongs to a plan run, historical executions are not even
+    opened; previously every worker tick materialized the entire execution
+    table merely to discover that there was nothing to enforce.
+    """
+    active_run_ids = []
+    for execution in pending_executions:
         run_id = execution.snapshot().get("plan_run_id")
-        if run_id:
+        if run_id and run_id not in active_run_ids:
+            active_run_ids.append(run_id)
+    if not active_run_ids:
+        return {}
+    filters = []
+    for run_id in active_run_ids:
+        escaped = run_id.replace("/", "//").replace("%", "/%").replace("_", "/_")
+        filters.append(Execution.snapshot_json.like(
+            f"%{escaped}%", escape="/"))
+    runs = {}
+    query = Execution.query.filter(db.or_(*filters))
+    for execution in query.yield_per(200):
+        run_id = execution.snapshot().get("plan_run_id")
+        if run_id in active_run_ids:
             runs.setdefault(run_id, []).append(execution)
+        else:
+            db.session.expunge(execution)
     return runs
 
 
@@ -5683,13 +5874,14 @@ def _enforce_plan_run(run_id, executions, pending):
 
 def enforce_plan_policies() -> int:
     """Apply per-entry stop-on-failure policy to queued plan siblings."""
-    runs = _plan_run_groups()
+    pending_rows = Execution.query.filter(
+        Execution.state.in_([ExecutionState.QUEUED,
+                             ExecutionState.DISPATCHED]),
+        Execution.snapshot_json.like('%"plan_run_id"%')).all()
+    pending = {execution.id: execution for execution in pending_rows}
+    runs = _plan_run_groups(pending_rows)
     if not runs:
         return 0
-    pending = {execution.id: execution for execution in
-               Execution.query.filter(
-                   Execution.state.in_([ExecutionState.QUEUED,
-                                        ExecutionState.DISPATCHED])).all()}
     cancelled = sum(_enforce_plan_run(run_id, executions, pending)
                     for run_id, executions in runs.items())
     if cancelled:
@@ -5920,6 +6112,11 @@ def worker_once() -> int:
         db.session.rollback()
         # Test Management storage migrations must not starve execution dispatch
     try:
+        from .tm.xml_sessions import prune_xml_import_session_payloads_periodically
+        prune_xml_import_session_payloads_periodically()
+    except Exception:
+        db.session.rollback()
+    try:
         from .tm.intake_svc import process_automatic_result_intake
         n += process_automatic_result_intake()
     except Exception:
@@ -5927,8 +6124,8 @@ def worker_once() -> int:
         # TM result intake must not starve execution dispatch; the next
         # worker tick retries from the durable intake/project-link state.
     try:
-        from .tm.watch_svc import prune_expired_watch_entries
-        prune_expired_watch_entries()
+        from .tm.watch_svc import prune_expired_watch_entries_periodically
+        prune_expired_watch_entries_periodically()
     except Exception:
         db.session.rollback()
         # MON retention is best-effort each tick and must not starve dispatch.

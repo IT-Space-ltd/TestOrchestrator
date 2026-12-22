@@ -93,6 +93,11 @@ class LogExportJob(db.Model):
     file_name = db.Column(db.String(128), nullable=False, default="")
     expires_at = db.Column(db.DateTime(timezone=True), nullable=False)
 
+    __table_args__ = (
+        db.Index("ix_log_export_jobs_status_expires",
+                 "status", "expires_at"),
+    )
+
 
 # ---------------------------------------------------------------- rows
 
@@ -638,6 +643,9 @@ def audit_pdf_export(app, filters: dict, cutoff, max_id: int,
 
 # --------------------------------------------------------------- jobs
 
+EXPORT_PURGE_BATCH = 500
+
+
 
 def _export_dir():
     from .config import INSTANCE_DIR
@@ -674,7 +682,8 @@ def _remove_export_file(file_name: str) -> None:
 def _expire_stale_jobs(now) -> list:
     stale = LogExportJob.query.filter(
         LogExportJob.expires_at < now,
-        LogExportJob.status.in_(("queued", "running", "done"))).all()
+        LogExportJob.status.in_(("queued", "running", "done", "failed"))
+    ).order_by(LogExportJob.expires_at).limit(EXPORT_PURGE_BATCH).all()
     for job in stale:
         _remove_export_file(job.file_name)
         job.status = ("failed" if job.status in ("queued", "running")
@@ -685,7 +694,8 @@ def _expire_stale_jobs(now) -> list:
 
 
 def _remove_failed_job_files() -> list:
-    failed = LogExportJob.query.filter_by(status="failed").all()
+    failed = LogExportJob.query.filter_by(status="failed").order_by(
+        LogExportJob.created_at).limit(EXPORT_PURGE_BATCH).all()
     for job in failed:
         _remove_export_file(job.file_name)
     return failed

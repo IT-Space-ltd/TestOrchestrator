@@ -3,6 +3,15 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Resource lifecycle hardening.** Large result reports now parse in
+  isolated memory-limited helper processes, evidence downloads stream
+  through bounded temporary files, and report hashing is streamed.
+  Structured-log retry buffering has a visible configurable cap.
+  Background maintenance, retention sweeps, duplicate detection,
+  scheduler backlogs, and storage migration/integrity work now use
+  bounded batches, indexed hot queues, and streamed queries, preventing
+  transient control data and in-process registries from growing or being
+  rescanned indefinitely.
 - **Product rename tier 1 — user-visible display names.** The product now
   presents the suite/application as **Arktos Cryosphere**, the test
   management module as **Arktos Drumlin**, and the automation module as

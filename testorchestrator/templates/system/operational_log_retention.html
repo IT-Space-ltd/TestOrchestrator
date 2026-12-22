@@ -176,7 +176,9 @@
     <tbody>
       <tr><th scope="row">Store-and-forward buffer</th><td>
         <span class="badge {{ 'ok' if output.buffered == 0 else 'warn' }}">{{ output.buffered }} undelivered</span>
+        {% if output.buffer_limit is not none %}of {{ output.buffer_limit }} buffer cap{% endif %}
         · {{ output.forwarded }} forwarded this process
+        {% if output.overflow_dropped %}· <span class="badge danger">{{ output.overflow_dropped }} overflow-dropped</span>{% endif %}
       </td></tr>
       <tr><th scope="row">Last successful delivery</th><td>
         {% if output.last_success_at %}{{ output.last_success_at|localtime }}

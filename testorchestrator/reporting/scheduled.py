@@ -279,12 +279,18 @@ def prune_generated_report_files(now=None):
     return pruned
 
 
+REPORT_SCHEDULE_FIRE_BATCH = 25
+
+
 def fire_due_report_schedules(now=None):
     """Fire due report schedules with atomic claims and durable failure rows."""
     now = now or utcnow()
     fired = 0
-    due = ReportSchedule.query.filter(ReportSchedule.enabled.is_(True),
-                                      ReportSchedule.next_run_at <= datetime_bound(now)).all()
+    due = (ReportSchedule.query.filter(
+        ReportSchedule.enabled.is_(True),
+        ReportSchedule.next_run_at <= datetime_bound(now))
+        .order_by(ReportSchedule.next_run_at)
+        .limit(REPORT_SCHEDULE_FIRE_BATCH).all())
     for sched in due:
         claimed = db.session.query(ReportSchedule).filter(
             ReportSchedule.id == sched.id,

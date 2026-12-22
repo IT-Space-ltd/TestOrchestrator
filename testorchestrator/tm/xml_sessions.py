@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 from ..extensions import db
 from .models import utcnow
@@ -96,6 +97,49 @@ def _aware(value):
     return value
 
 
+def _clear_payload(row) -> None:
+    row.payload_blob = b""
+
+
+XML_PAYLOAD_PRUNE_INTERVAL_S = 300.0
+_last_xml_payload_prune_monotonic = None
+
+
+def prune_xml_import_session_payloads(limit: int = 50) -> int:
+    """Expire abandoned previews and clear terminal upload payloads."""
+    now = utcnow()
+    rows = TMXMLImportSession.query.filter(
+        TMXMLImportSession.payload_blob != b"",
+        db.or_(
+            db.and_(TMXMLImportSession.status == SESSION_PREVIEW,
+                    TMXMLImportSession.expires_at <= now),
+            TMXMLImportSession.status.in_(
+                (SESSION_APPLIED, SESSION_FAILED, SESSION_EXPIRED)))).order_by(
+        TMXMLImportSession.created_at).limit(limit).all()
+    for row in rows:
+        if row.status == SESSION_PREVIEW:
+            row.status = SESSION_EXPIRED
+            row.error = "the XML import preview expired before confirmation"
+            row.completed_at = now
+        _clear_payload(row)
+    if rows:
+        db.session.commit()
+    return len(rows)
+
+
+def prune_xml_import_session_payloads_periodically() -> int:
+    """Throttle the janitorial scan so the two-second dispatch tick does
+    not continually scan import-session rows after they are already clean."""
+    global _last_xml_payload_prune_monotonic
+    now_monotonic = time.monotonic()
+    if (_last_xml_payload_prune_monotonic is not None
+            and now_monotonic - _last_xml_payload_prune_monotonic
+            < XML_PAYLOAD_PRUNE_INTERVAL_S):
+        return 0
+    _last_xml_payload_prune_monotonic = now_monotonic
+    return prune_xml_import_session_payloads()
+
+
 def confirm_import_session(row, actor):
     """Apply a staged session once; caller owns commit/rollback.
 
@@ -110,6 +154,7 @@ def confirm_import_session(row, actor):
     if _aware(row.expires_at) <= utcnow():
         row.status = SESSION_EXPIRED
         row.error = "the XML import preview expired before confirmation"
+        _clear_payload(row)
         db.session.flush()
         raise XMLExchangeError(row.error)
     payload = decompress_payload(row.payload_blob)
@@ -133,6 +178,7 @@ def confirm_import_session(row, actor):
     row.report_json = json.dumps(report, sort_keys=True)
     row.error = ""
     row.completed_at = utcnow()
+    _clear_payload(row)
     db.session.flush()
     return report
 
@@ -144,6 +190,7 @@ def mark_import_session_failed(session_id, message):
         row.status = SESSION_FAILED
         row.error = str(message)[:4000]
         row.completed_at = utcnow()
+        _clear_payload(row)
         db.session.flush()
     return row
 

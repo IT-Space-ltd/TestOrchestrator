@@ -13,8 +13,9 @@ Design rules (docs/external-logging.md):
   (settings, or TO_LOGS_JSON_ENABLED / TO_LOGS_STDOUT env for installers).
 - Local DB storage remains authoritative; a sink failure NEVER raises back
   into emit() and never weakens audit persistence. Delivery failures are
-  persisted in the store-and-forward buffer and retried; sink outages do not
-  drop events. Failures go to the stdlib logger — never back through emit(),
+  persisted in the bounded store-and-forward buffer and retried; the
+  authoritative database history is never dropped. Failures go to the stdlib
+  logger — never back through emit(),
   which is what prevents recursive logging-failure loops.
 - Multi-process safe: events are written with a single O_APPEND write;
   rotated names carry timestamp+pid so two portal workers cannot clobber
@@ -23,9 +24,10 @@ Design rules (docs/external-logging.md):
   event at a sink after a partial outage; stable ``event_id``/``sequence_no``
   fields are the collector's deduplication and gap-detection keys.
 - Bounded active files: file size cap, rotated-file count cap, retention
-  deletes the oldest. The durable retry buffer is explicitly unbounded
-  because deleting undelivered evidence would silently lose operational
-  history; its count and last-success time are visible in health.
+  deletes the oldest. The durable retry buffer is explicitly capped so a
+  prolonged sink outage cannot exhaust database storage; when full, newest
+  external-copy events are dropped and counted while the authoritative
+  local database history remains intact.
 """
 
 import json
@@ -40,7 +42,7 @@ from pathlib import Path
 _std = logging.getLogger("testorchestrator.log_output")
 
 _STATE = {"written": 0, "dropped": 0, "rotated": 0, "forwarded": 0,
-          "last_error": "", "last_write_at": None}
+          "overflow_dropped": 0, "last_error": "", "last_write_at": None}
 _rotate_seq = 0
 _lock = threading.Lock()
 _cfg_cache = {"at": 0.0, "cfg": None}
@@ -88,6 +90,8 @@ def _config() -> dict:
                     or (INSTANCE_DIR / "logs")),
         "max_bytes": int(_get("logs_json_max_bytes", 10 * 1024 * 1024)),
         "max_files": int(_get("logs_json_max_files", 5)),
+        "buffer_max_events": max(
+            1, int(_get("logs_json_buffer_max_events", 10000))),
     }
     _cfg_cache.update(at=now, cfg=cfg)
     return cfg
@@ -160,7 +164,8 @@ def status() -> dict:
     """Output health — process counters plus durable retry-buffer state."""
     result = dict(_STATE)
     result.update({
-        "buffered": 0, "buffered_total": 0, "last_success_at": None,
+        "buffered": 0, "buffered_total": 0, "buffer_limit": None,
+        "last_success_at": None,
         "last_success_sink": "", "persistent_last_error": "",
         "store_forward": "unavailable",
     })
@@ -175,6 +180,7 @@ def status() -> dict:
             result["last_success_at"] = row.last_success_at
             result["last_success_sink"] = row.last_success_sink or ""
             result["persistent_last_error"] = row.last_error or ""
+        result["buffer_limit"] = _config()["buffer_max_events"]
         result["store_forward"] = "ok" if result["buffered"] == 0 else "retrying"
     except Exception as exc:
         result["persistent_last_error"] = str(exc)[:256]
@@ -252,20 +258,21 @@ def _deliver_line(line: str, cfg: dict) -> list[str]:
     return sinks
 
 
-def _buffer_line(line: str, event_id: str) -> bool:
-    """Persist one undelivered event for retry. Returns False only when the
-    database buffer itself is unavailable (mid-migration/catastrophic DB)."""
+def _buffer_line(line: str, event_id: str, max_events: int) -> str:
+    """Persist one undelivered event for retry within the configured cap."""
     try:
         from .extensions import db
         from .logs import OperationalLogOutputBuffer
         existing = OperationalLogOutputBuffer.query.filter_by(
             event_id=event_id).first()
         if existing is None:
+            if OperationalLogOutputBuffer.query.count() >= max_events:
+                return "overflow"
             db.session.add(OperationalLogOutputBuffer(
                 event_id=event_id[:96], payload_json=line,
                 next_retry_at=_utcnow()))
             db.session.commit()
-        return True
+        return "buffered"
     except Exception as exc:
         try:
             from .extensions import db
@@ -273,7 +280,7 @@ def _buffer_line(line: str, event_id: str) -> bool:
         except Exception:
             pass
         _std.warning("structured log output buffering failed: %s", exc)
-        return False
+        return "unavailable"
 
 
 def publish(ev: dict) -> None:
@@ -306,9 +313,14 @@ def publish(ev: dict) -> None:
         except Exception as exc:
             error = str(exc)[:256]
             _STATE["last_error"] = error
-            if not _buffer_line(line, str(ev.get("event_id") or "")):
-                # Only a failure of the durable buffer itself is counted as a
-                # drop; ordinary sink failures are retained and retried.
+            buffered = _buffer_line(line, str(ev.get("event_id") or ""),
+                                    cfg["buffer_max_events"])
+            if buffered == "overflow":
+                _STATE["dropped"] += 1
+                _STATE["overflow_dropped"] += 1
+                error = (error + "; retry buffer full — external event copy "
+                         "dropped")[:256]
+            elif buffered == "unavailable":
                 _STATE["dropped"] += 1
             _std.warning("structured log output failed: %s", exc)
             _record_persistent_error(error)
@@ -382,4 +394,4 @@ def reset_stats() -> None:
     """Tests: reset health counters."""
     with _lock:
         _STATE.update(written=0, dropped=0, rotated=0, forwarded=0,
-                      last_error="", last_write_at=None)
+                      overflow_dropped=0, last_error="", last_write_at=None)

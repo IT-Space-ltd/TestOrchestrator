@@ -14,8 +14,9 @@ import functools
 import hashlib
 import hmac
 import json
+import threading
 import time
-from collections import defaultdict, deque
+from collections import deque
 from datetime import datetime, timezone
 from enum import Enum
 
@@ -301,22 +302,53 @@ def _token_row():
         token_hash=TMAPIToken.digest(secret)).first()
 
 
-_rate_windows: dict[str, deque] = defaultdict(deque)
+_rate_windows: dict[str, deque] = {}
+_rate_windows_lock = threading.Lock()
+_rate_windows_next_prune = None
+_RATE_WINDOWS_MAX_KEYS = 4096
+
+
+def _prune_rate_windows(now: float) -> None:
+    for key, window in list(_rate_windows.items()):
+        while window and now - window[0] >= 60.0:
+            window.popleft()
+        if not window:
+            _rate_windows.pop(key, None)
+    if len(_rate_windows) <= _RATE_WINDOWS_MAX_KEYS:
+        return
+    by_age = sorted(
+        _rate_windows,
+        key=lambda key: _rate_windows[key][-1] if _rate_windows[key] else 0.0)
+    for key in by_age[:len(_rate_windows) - _RATE_WINDOWS_MAX_KEYS]:
+        _rate_windows.pop(key, None)
 
 
 def _rate_limit(row) -> None:
     limit = api_rate_limit_per_minute()
     now = time.monotonic()
-    window = _rate_windows[row.id]
-    while window and now - window[0] >= 60.0:
-        window.popleft()
-    if len(window) >= limit:
-        raise APIError(429, "rate_limited",
-                       "API rate limit exceeded for this token",
-                       {"retry_after_seconds": max(
-                           1, int(60 - (now - window[0]))),
-                        "limit_per_minute": limit})
-    window.append(now)
+    global _rate_windows_next_prune
+    with _rate_windows_lock:
+        if _rate_windows_next_prune is None or now >= _rate_windows_next_prune:
+            _prune_rate_windows(now)
+            _rate_windows_next_prune = now + 60.0
+        window = _rate_windows.get(row.id)
+        if window is None:
+            if len(_rate_windows) >= _RATE_WINDOWS_MAX_KEYS:
+                raise APIError(429, "rate_limited",
+                               "API rate limiter table is saturated",
+                               {"retry_after_seconds": 60,
+                                "limit_per_minute": limit})
+            window = deque()
+            _rate_windows[row.id] = window
+        while window and now - window[0] >= 60.0:
+            window.popleft()
+        if len(window) >= limit:
+            raise APIError(429, "rate_limited",
+                           "API rate limit exceeded for this token",
+                           {"retry_after_seconds": max(
+                               1, int(60 - (now - window[0]))),
+                            "limit_per_minute": limit})
+        window.append(now)
 
 
 def _api_token_owner(row):

@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import threading
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -944,6 +945,25 @@ def evaluate_audit_chain() -> ChainEvaluation:
 
 _RUNNING_LOCK = threading.Lock()
 _RUNNING: dict[str, dict] = {}
+_FINISHED_STATE_TTL_S = 3600.0
+_FINISHED_STATE_MAX = 100
+
+
+def _prune_finished_running_states(now: float | None = None) -> None:
+    now = time.monotonic() if now is None else now
+    finished = []
+    for key, state in list(_RUNNING.items()):
+        if state.get("status") == "running":
+            continue
+        finished_at = state.get("_finished_monotonic")
+        if finished_at is None or now - finished_at >= _FINISHED_STATE_TTL_S:
+            _RUNNING.pop(key, None)
+        else:
+            finished.append((finished_at, key))
+    overflow = len(finished) - _FINISHED_STATE_MAX
+    if overflow > 0:
+        for _finished_at, key in sorted(finished)[:overflow]:
+            _RUNNING.pop(key, None)
 
 
 def perform_integrity_verification(*, trigger_source: str = "manual",
@@ -1013,6 +1033,7 @@ def start_integrity_verification(app, *, trigger_source="manual",
     """Start one non-blocking verification; returns (run id, started-new)."""
     run_id = uuid.uuid4().hex
     with _RUNNING_LOCK:
+        _prune_finished_running_states()
         for existing, state in _RUNNING.items():
             if state.get("status") == "running":
                 return existing, False
@@ -1041,6 +1062,8 @@ def start_integrity_verification(app, *, trigger_source="manual",
                 if run_id in _RUNNING:
                     _RUNNING[run_id]["status"] = status
                     _RUNNING[run_id]["finished_at"] = utcnow().isoformat()
+                    _RUNNING[run_id]["_finished_monotonic"] = time.monotonic()
+                    _prune_finished_running_states()
 
     threading.Thread(target=work, name=f"audit-verify-{run_id[:8]}",
                      daemon=True).start()
@@ -1050,7 +1073,10 @@ def start_integrity_verification(app, *, trigger_source="manual",
 def running_verification(run_id: str) -> dict | None:
     with _RUNNING_LOCK:
         state = _RUNNING.get(run_id)
-        return dict(state) if state is not None else None
+        if state is None:
+            return None
+        return {key: value for key, value in state.items()
+                if not key.startswith("_")}
 
 
 def latest_verification() -> AuditIntegrityRun | None:

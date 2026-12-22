@@ -243,11 +243,13 @@ def test_connection(app) -> dict:
     secret = target_url(app).password or ""
     try:
         engine = _engine(uri)
-        with engine.connect() as conn:
-            version = conn.execute(text("SELECT version()")).scalar_one()
-            user = conn.execute(text("SELECT current_user")).scalar_one()
-            database = conn.execute(text("SELECT current_database()")).scalar_one()
-        engine.dispose()
+        try:
+            with engine.connect() as conn:
+                version = conn.execute(text("SELECT version()")).scalar_one()
+                user = conn.execute(text("SELECT current_user")).scalar_one()
+                database = conn.execute(text("SELECT current_database()")).scalar_one()
+        finally:
+            engine.dispose()
         result = {"ok": True, "version": version, "user": user,
                   "database": database}
         write_state(app, phase="tested", target=redacted_target(app),
@@ -483,8 +485,12 @@ def content_integrity_check(_app, uri: str, tables: list | None = None) -> dict:
     dst_engine = _engine(uri)
     src_meta = MetaData()
     dst_meta = MetaData()
-    src_meta.reflect(bind=src_engine)
-    dst_meta.reflect(bind=dst_engine)
+    try:
+        src_meta.reflect(bind=src_engine)
+        dst_meta.reflect(bind=dst_engine)
+    except Exception:
+        dst_engine.dispose()
+        raise
     names = tables or [t.name for t in dst_meta.sorted_tables
                        if t.name != "alembic_version"]
     mismatches = []
@@ -620,23 +626,27 @@ def _copy_data(app, uri: str, progress_cb) -> dict:
     dst_engine = _engine(uri)
     src_meta = MetaData()
     dst_meta = MetaData()
-    src_meta.reflect(bind=src_engine)
-    dst_meta.reflect(bind=dst_engine)
-    dst_tables = [t for t in dst_meta.sorted_tables if t.name != "alembic_version"]
-    missing = [t.name for t in dst_tables if t.name not in src_meta.tables]
-    if missing:
-        raise MigrationError("source is missing table(s): " + ", ".join(missing))
-
-    # Acquire a SQLite write lock before the first data read. WAL readers can
-    # still read, while writers are blocked for the duration.
-    lock_conn = sqlite3.connect(str(sqlite_path), timeout=30)
     try:
-        lock_conn.execute("BEGIN IMMEDIATE")
-    except sqlite3.Error as exc:
-        lock_conn.close()
-        raise MigrationError(
-            "cannot quiesce SQLite writes — another write transaction is active; "
-            "retry after it finishes") from exc
+        src_meta.reflect(bind=src_engine)
+        dst_meta.reflect(bind=dst_engine)
+        dst_tables = [t for t in dst_meta.sorted_tables if t.name != "alembic_version"]
+        missing = [t.name for t in dst_tables if t.name not in src_meta.tables]
+        if missing:
+            raise MigrationError("source is missing table(s): " + ", ".join(missing))
+
+        # Acquire a SQLite write lock before the first data read. WAL readers can
+        # still read, while writers are blocked for the duration.
+        lock_conn = sqlite3.connect(str(sqlite_path), timeout=30)
+        try:
+            lock_conn.execute("BEGIN IMMEDIATE")
+        except sqlite3.Error as exc:
+            lock_conn.close()
+            raise MigrationError(
+                "cannot quiesce SQLite writes — another write transaction is active; "
+                "retry after it finishes") from exc
+    except Exception:
+        dst_engine.dispose()
+        raise
 
     try:
         with src_engine.connect() as sconn, dst_engine.connect() as dconn:
@@ -779,6 +789,7 @@ def _source_counts() -> dict:
 
 
 def _operation_marker(app):
+    engine = None
     try:
         engine = _engine(target_uri(app))
         with engine.connect() as conn:
@@ -794,10 +805,12 @@ def _operation_marker(app):
                 # encoding; accept that exact legacy form so recovery of
                 # already-migrated targets still works.
                 marker = raw_marker
-        engine.dispose()
         return marker
     except Exception:
         return ""
+    finally:
+        if engine is not None:
+            engine.dispose()
 
 
 def _write_marker_mismatch_recovery(app, comparison):

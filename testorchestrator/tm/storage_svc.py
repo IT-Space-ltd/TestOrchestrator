@@ -14,6 +14,7 @@ import hashlib
 import os
 import secrets
 import tempfile
+import time
 from contextlib import closing
 from pathlib import Path
 
@@ -258,16 +259,61 @@ def verify_backend_object(backend, ref: str, checksum: str,
         raise TMStorageError("read-back checksum mismatch")
 
 
+TM_STORAGE_TEMP_MAX_AGE_S = 3600.0
+TM_STORAGE_TEMP_PRUNE_INTERVAL_S = 300.0
+TM_STORAGE_TEMP_PRUNE_BATCH = 100
+_last_storage_temp_prune_monotonic = None
+
+
+def prune_storage_temp_files(tmpdir: Path, now=None,
+                             limit: int = TM_STORAGE_TEMP_PRUNE_BATCH) -> int:
+    now = time.time() if now is None else now
+    removed = 0
+    try:
+        for path in tmpdir.iterdir():
+            if removed >= limit:
+                break
+            if not path.name.startswith(".tm-storage-"):
+                continue
+            try:
+                if path.stat().st_mtime >= now - TM_STORAGE_TEMP_MAX_AGE_S:
+                    continue
+                path.unlink(missing_ok=True)
+                removed += 1
+            except OSError:
+                pass
+    except OSError:
+        pass
+    return removed
+
+
+def prune_storage_temp_files_periodically(tmpdir: Path) -> int:
+    global _last_storage_temp_prune_monotonic
+    now_monotonic = time.monotonic()
+    if (_last_storage_temp_prune_monotonic is not None
+            and now_monotonic - _last_storage_temp_prune_monotonic
+            < TM_STORAGE_TEMP_PRUNE_INTERVAL_S):
+        return 0
+    _last_storage_temp_prune_monotonic = now_monotonic
+    return prune_storage_temp_files(tmpdir)
+
+
 def stream_to_temp(stream, expected_checksum: str = "") -> tuple[Path, int, str]:
     """Copy a stream to an instance-local temporary file in bounded chunks."""
     tmpdir = Path(current_app.instance_path).resolve() / "tm_storage_tmp"
     tmpdir.mkdir(parents=True, exist_ok=True)
+    prune_storage_temp_files_periodically(tmpdir)
     fd, name = tempfile.mkstemp(prefix=".tm-storage-", dir=tmpdir)
     path = Path(name)
     digest = hashlib.sha256()
     size = 0
     try:
-        with os.fdopen(fd, "wb") as out, closing(stream):
+        try:
+            out = os.fdopen(fd, "wb")
+        except Exception:
+            os.close(fd)
+            raise
+        with out, closing(stream):
             while True:
                 chunk = stream.read(1024 * 1024)
                 if not chunk:
@@ -482,27 +528,28 @@ def _collect_live_integrity_references(report):
     from .baseline_models import BASELINE_STORAGE_OBJECT, TMBaseline
     from .document_models import TMGeneratedDocument
     references = {}
-    rows = list(TMAttachment.query.filter_by(file_state="stored").all())
-    documents = TMGeneratedDocument.query.filter(
-        TMGeneratedDocument.storage_path.isnot(None),
-        TMGeneratedDocument.storage_path != "",
-        TMGeneratedDocument.file_deleted.is_(False)).all()
-    rows.extend(documents)
-    baselines = TMBaseline.query.filter_by(
-        storage_mode=BASELINE_STORAGE_OBJECT).filter(
-        TMBaseline.storage_path != "").all()
-    rows.extend(baselines)
-    for row in rows:
-        if isinstance(row, TMAttachment):
-            purpose = PURPOSE_ATTACHMENT
-        elif isinstance(row, TMBaseline):
-            purpose = PURPOSE_BASELINE
-        else:
-            purpose = PURPOSE_DOCUMENT
-        destination = getattr(row, "storage_destination", "") or LOCAL_DESTINATION
-        ref = getattr(row, "storage_path", "") or ""
-        references.setdefault((destination, purpose), set()).add(ref)
-        _check_integrity_row(report, row, purpose, destination, ref)
+    queries = (
+        (TMAttachment.query.filter_by(file_state="stored"),
+         PURPOSE_ATTACHMENT),
+        (TMGeneratedDocument.query.filter(
+            TMGeneratedDocument.storage_path.isnot(None),
+            TMGeneratedDocument.storage_path != "",
+            TMGeneratedDocument.file_deleted.is_(False)),
+         PURPOSE_DOCUMENT),
+        (TMBaseline.query.filter_by(
+            storage_mode=BASELINE_STORAGE_OBJECT).filter(
+            TMBaseline.storage_path != ""),
+         PURPOSE_BASELINE),
+    )
+    from sqlalchemy.orm import lazyload
+    for query, purpose in queries:
+        for row in query.options(lazyload("*")).yield_per(500):
+            destination = (getattr(row, "storage_destination", "")
+                           or LOCAL_DESTINATION)
+            ref = getattr(row, "storage_path", "") or ""
+            references.setdefault((destination, purpose), set()).add(ref)
+            _check_integrity_row(report, row, purpose, destination, ref)
+            db.session.expunge(row)
     return references
 
 
@@ -511,12 +558,15 @@ def _add_deletion_references(references):
     # for a short time; they are maintenance state, not unexplained files.
     try:
         from .storage_models import TMStorageDeletion
-        for deletion in TMStorageDeletion.query.filter(
-                TMStorageDeletion.status.in_(("pending", "failed"))).all():
+        deletion_rows = db.session.query(
+            TMStorageDeletion.storage_destination,
+            TMStorageDeletion.object_kind,
+            TMStorageDeletion.storage_path).filter(
+            TMStorageDeletion.status.in_(("pending", "failed"))).yield_per(500)
+        for destination, object_kind, storage_path in deletion_rows:
             references.setdefault(
-                (deletion.storage_destination or LOCAL_DESTINATION,
-                 purpose_for_object_kind(deletion.object_kind)), set()).add(
-                deletion.storage_path)
+                (destination or LOCAL_DESTINATION,
+                 purpose_for_object_kind(object_kind)), set()).add(storage_path)
     except Exception:
         pass
 
@@ -528,12 +578,21 @@ def _add_verified_migration_references(references):
     # report. They must not be reported as unexplained orphans.
     try:
         from .storage_models import TMStorageMigrationItem
-        for item in TMStorageMigrationItem.query.filter_by(
-                status="verified").all():
+        from .storage_models import TMStorageMigration
+        migration_rows = db.session.query(
+            TMStorageMigrationItem.source_destination,
+            TMStorageMigrationItem.object_kind,
+            TMStorageMigrationItem.source_key).join(
+            TMStorageMigration,
+            TMStorageMigrationItem.migration_id == TMStorageMigration.id).filter(
+            TMStorageMigrationItem.status == "verified",
+            db.or_(TMStorageMigrationItem.cleanup_pending.is_(True),
+                   TMStorageMigration.remove_after_verification.is_(False))
+            ).yield_per(500)
+        for destination, object_kind, storage_path in migration_rows:
             references.setdefault(
-                (item.source_destination or LOCAL_DESTINATION,
-                 purpose_for_object_kind(item.object_kind)), set()).add(
-                item.source_key)
+                (destination or LOCAL_DESTINATION,
+                 purpose_for_object_kind(object_kind)), set()).add(storage_path)
     except Exception:
         pass
 

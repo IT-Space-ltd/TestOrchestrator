@@ -284,6 +284,14 @@ def _run_toctl(cmd: list, env: dict, timeout: int = 900):
                           text=True, timeout=timeout)
 
 
+def cmd_junit_parse(args) -> int:
+    # Internal frozen-build entry point for dispatch's memory-isolated
+    # parser. Source deployments use `python -m` directly.
+    from .junit_parse_worker import main as parse_main
+    return parse_main([
+        "junit-parse", args.xml_path, args.output_path, args.parent_pid])
+
+
 def cmd_install_info(args) -> int:
     import json
     app = _app()
@@ -692,6 +700,11 @@ def main(argv=None) -> int:
     sub.add_parser("worker",
                    help="dispatch/outbox worker (extra args forwarded)")
     sub.add_parser("db-upgrade")
+    p = sub.add_parser("junit-parse",
+                       help="internal isolated JUnit parser worker")
+    p.add_argument("xml_path")
+    p.add_argument("output_path")
+    p.add_argument("parent_pid")
     p = sub.add_parser(
         "migrate-to-pg",
         help="copy SQLite data to an empty PostgreSQL target using the "
@@ -736,6 +749,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     args.extra = extra if args.cmd == "worker" else []
     fn = {"web": cmd_web, "worker": cmd_worker, "db-upgrade": cmd_db_upgrade,
+          "junit-parse": cmd_junit_parse,
           "migrate-to-pg": cmd_migrate_to_pg,
           "evidence-prune": cmd_evidence_prune,
           "readiness": cmd_readiness, "backup": cmd_backup,

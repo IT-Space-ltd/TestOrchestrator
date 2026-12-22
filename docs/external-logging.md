@@ -11,8 +11,9 @@ Structured application events
 ```
 
 The database remains the **authoritative** store. JSON output is an
-opt-in copy; a sink failure is counted, persisted in the store-and-forward
-retry buffer and stdlib-logged, never raised into `emit()` and never allowed
+opt-in copy; a sink failure is counted, persisted in the bounded
+store-and-forward retry buffer and stdlib-logged, never raised into `emit()`
+and never allowed
 to weaken audit persistence or test dispatch.
 
 ## 1. Event schema — `to.log.event/1.0`
@@ -82,6 +83,7 @@ Disabled until configured. Enable via Admin-managed settings or env:
 | `logs_json_dir` | `TO_LOGS_JSON_DIR` | `<instance>/logs` | Output directory. |
 | `logs_json_max_bytes` | — | 10 MiB | Rotate `events.jsonl` past this. |
 | `logs_json_max_files` | — | 5 | Rotated files kept (disk bound). |
+| `logs_json_buffer_max_events` | — | 10000 | Maximum undelivered events retained in the retry buffer. |
 | `logs_stdout_enabled` | `TO_LOGS_STDOUT_ENABLED` | off | Also write each line to stdout (container/systemd collection). |
 
 - Active file: `events.jsonl`; rotated:
@@ -95,21 +97,27 @@ Disabled until configured. Enable via Admin-managed settings or env:
   may exceed `max_bytes` by at most one record.
 - **Store-and-forward/health**: an ordinary sink failure stores the complete
   NDJSON payload in the database-backed retry buffer with exponential backoff;
-  the worker retries it and removes it only after delivery. Retried delivery is
-  at-least-once because a sink may have partially written before failing —
-  consumers deduplicate on `event_id`. `log_output.status()` reports the current
-  buffered count, process `written`/`forwarded`/`dropped`/`rotated` counters,
-  the durable last-success time/sink and the persistent last error. The health
-  page shows buffer count, last success and delivery errors. Only failure of the
-  durable buffer itself is counted as `dropped`; ordinary sink outages are not
-  silent evidence loss. Delivery failures go to the stdlib logger — never
+  the worker retries it and removes it only after delivery. Once buffered,
+  retry after sink recovery is at-least-once because a sink may have partially
+  written before failing — consumers deduplicate on `event_id`.
+  `log_output.status()` reports the current buffered count and configured
+  buffer limit, process counters (`written`/`forwarded`/`dropped`/
+  `overflow_dropped`/`rotated`), the durable last-success time/sink and the
+  persistent last error. The health page shows buffer count, last success and
+  delivery errors. The retry buffer is capped to prevent a prolonged outage
+  from exhausting database storage. Once full, the newest external-copy events
+  are dropped and counted separately as `overflow_dropped`; the authoritative
+  database rows remain intact. Failure of the durable buffer itself is also
+  counted as `dropped`. Delivery failures go to the stdlib logger — never
   through `emit()`, which is what prevents recursive logging-failure loops.
-- **Delivery guarantees — precisely**: best-effort, at-least-once. Sink write
-  failures are buffered and retried; duplicates are possible after partial sink
-  writes or collector checkpoint loss, so downstream consumers must deduplicate
-  on `event_id`. A file rotated/deleted before the collector read it is still
-  not detectable downstream by itself; bound rotation generously and use
-  `sequence_no` ordering plus the authoritative database/archive recovery path.
+- **Delivery guarantees — precisely**: best-effort, with at-least-once retry
+  while retry-buffer capacity remains. Sink write failures are buffered and
+  retried up to the configured retry-buffer cap; duplicates are possible
+  after partial sink writes or collector checkpoint loss, so downstream
+  consumers must deduplicate on `event_id`. A file rotated/deleted before the
+  collector read it is still not detectable downstream by itself; bound
+  rotation generously and use `sequence_no` ordering plus the authoritative
+  database/archive recovery path.
   Our example config does not add a dedup stage.
 - **Raw framework stdout/stderr is not forwarded** here. Execution
   output stays in the run's evidence download; enabling `logs_stdout_*`

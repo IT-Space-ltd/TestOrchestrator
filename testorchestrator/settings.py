@@ -111,6 +111,7 @@ DEFAULTS = {
     "logs_json_dir": "",
     "logs_json_max_bytes": 10485760,
     "logs_json_max_files": 5,
+    "logs_json_buffer_max_events": 10000,
     "logs_stdout_enabled": False,
     # Audit-chain integrity (Delta-3): administrator-configured separate
     # append-only file destination for seal anchoring. Empty means honestly

@@ -1607,7 +1607,10 @@ See `docs/external-logging.md` for the schema, rotation/retention
 bounds, delivery guarantees, and the reference OpenTelemetry
 Collector configuration (`deploy/otel-collector.example.yaml`).
 The database stays authoritative; sink failures are counted, never
-hide audit records, and never affect test dispatch. Raw framework
+hide audit records, and never affect test dispatch. Undelivered external
+copies retry through a bounded store-and-forward buffer; when that cap is
+full the overflow is visibly counted while the authoritative database rows
+remain intact. Raw framework
 stdout/stderr is not forwarded — execution output stays in the run
 evidence download.
 
@@ -2544,7 +2547,7 @@ plain words and shows a real example.
 | `reportinglabs_enabled` | Whether executions produce the enhanced report format | `true` | **Reporting** |
 | `logs_retention_days` | Legacy pre-2.9 operational-log retention input, retained so upgrades can carry and review the old value. It no longer removes rows by itself; current evidence retention is per category and archive-first | legacy `30` days | migrated value; current controls at **Operational Logs → Retention, archive and legal hold** |
 | `logs_export_inline_max` / `logs_export_max_rows` / `logs_export_ttl_minutes` | CSV log exports: small ones download at once (up to 10000 rows), big ones become a background job (hard limit 250000), and the file is kept for 60 minutes | `10000` / `250000` / `60` | **System** / logs |
-| `logs_json_enabled` / `logs_json_dir` / `logs_json_max_bytes` / `logs_json_max_files` / `logs_stdout_enabled` | Optional structured NDJSON output for external collectors — off until configured | `false` / `""` / `10485760` / `5` / `false` | env `TO_LOGS_JSON_*` / settings |
+| `logs_json_enabled` / `logs_json_dir` / `logs_json_max_bytes` / `logs_json_max_files` / `logs_json_buffer_max_events` / `logs_stdout_enabled` | Optional structured NDJSON output for external collectors — off until configured; the retry buffer is bounded (10000 undelivered external copies by default) | `false` / `""` / `10485760` / `5` / `10000` / `false` | env `TO_LOGS_JSON_*` / settings |
 | `git_export_repo` / `git_export_credential_ref` / `git_export_ref` | Optional evidence-export target repo + credential ref + branch | `""` / `""` / `main` | **Reporting** |
 
 Unknown keys are rejected (`KeyError`), upgrades never reset these,
@@ -3065,10 +3068,11 @@ only the rendered page.
 Use it to configure per-category retention and the archive destination,
 confirm upgrade-carried retention with a reason, enable or disable legal
 hold, inspect verified archive batches and failures, write chain seals, start
-background integrity verification, and inspect structured-output buffering,
-last success and delivery errors. The chain-start and verification rules —
-including the documented `operational.chain_started` head and the external
-anchoring limitation — are described in §7.5 and `docs/external-logging.md`.
+background integrity verification, and inspect structured-output buffering
+against its configured cap, overflow drops, last success and delivery
+errors. The chain-start and verification rules — including the documented
+`operational.chain_started` head and the external anchoring limitation — are
+described in §7.5 and `docs/external-logging.md`.
 
 The separate log export page downloads a diagnostics bundle — logs,
 configuration with secrets redacted, versions — for support. The bundle

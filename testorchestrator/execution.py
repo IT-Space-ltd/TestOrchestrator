@@ -840,6 +840,11 @@ class OutboxEvent(db.Model):
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow)
     processed_at = db.Column(db.DateTime(timezone=True), nullable=True)
 
+    __table_args__ = (
+        db.Index("ix_outbox_events_status_available",
+                 "status", "available_at"),
+    )
+
     def payload(self) -> dict:
         return json.loads(self.payload_json or "{}")
 

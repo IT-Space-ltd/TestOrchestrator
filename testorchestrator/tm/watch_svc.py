@@ -8,6 +8,7 @@ implementation; no outbound notification machinery exists here.
 
 from __future__ import annotations
 
+import time
 from datetime import timedelta
 
 from flask import g, has_request_context, url_for
@@ -650,13 +651,23 @@ def watch_retention_days() -> int:
     return min(3650, max(1, value))
 
 
-def prune_expired_watch_entries(now=None) -> int:
-    """MON-05 retention sweep used by the existing worker scheduler."""
+WATCH_FEED_PRUNE_BATCH = 500
+WATCH_FEED_PRUNE_INTERVAL_S = 300.0
+_last_watch_feed_prune_monotonic = None
+
+
+def prune_expired_watch_entries(
+        now=None, limit: int = WATCH_FEED_PRUNE_BATCH) -> int:
+    """MON-05 retention sweep in one bounded batch."""
     now = now or utcnow()
     cutoff = now - timedelta(days=watch_retention_days())
+    ids = [row[0] for row in db.session.query(TMWatchFeedEntry.id).filter(
+        TMWatchFeedEntry.created_at < cutoff).order_by(
+        TMWatchFeedEntry.created_at).limit(limit).all()]
+    if not ids:
+        return 0
     count = TMWatchFeedEntry.query.filter(
-        TMWatchFeedEntry.created_at < cutoff).delete(
-        synchronize_session=False)
+        TMWatchFeedEntry.id.in_(ids)).delete(synchronize_session=False)
     if count:
         from ..audit_foundation import write_audit_record
         write_audit_record(
@@ -669,6 +680,17 @@ def prune_expired_watch_entries(now=None) -> int:
             enforce_reason=True)
         db.session.commit()
     return int(count or 0)
+
+
+def prune_expired_watch_entries_periodically() -> int:
+    global _last_watch_feed_prune_monotonic
+    now_monotonic = time.monotonic()
+    if (_last_watch_feed_prune_monotonic is not None
+            and now_monotonic - _last_watch_feed_prune_monotonic
+            < WATCH_FEED_PRUNE_INTERVAL_S):
+        return 0
+    _last_watch_feed_prune_monotonic = now_monotonic
+    return prune_expired_watch_entries()
 
 
 def visible_project_ids(user) -> set[str]:

@@ -132,7 +132,8 @@
       <code>{{ sink_status.last_error }}</code>{% endif %}
     {% if sink_status.last_write_at %}· last write
       {{ sink_status.last_write_at|localtime }}{% endif %}
-    {% if sink_status.buffered is defined %}· {{ sink_status.buffered }} buffered for retry{% endif %}
+    {% if sink_status.buffered is defined %}· {{ sink_status.buffered }}{% if sink_status.buffer_limit is not none %}/{{ sink_status.buffer_limit }}{% endif %} buffered for retry{% endif %}
+    {% if sink_status.overflow_dropped %}· {{ sink_status.overflow_dropped }} overflow-dropped{% endif %}
     — counters are per-process except the durable store-and-forward count;
     the database is authoritative.</small></p>
 </div>
