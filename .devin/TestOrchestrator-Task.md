@@ -105,6 +105,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T94 | UI: page width consistency audit — data-heavy pages (Test Plans and all similar list/table pages) must use the full content width instead of the narrow 60rem default | done | 2 | Done: systemic page-width audit finalized. The shared 60rem default remains because unrelated system, error and dialog-style pages rely on it; instead every audited Drumlin and Firn shell page is explicitly classified and structurally pinned. All Drumlin shell pages resolve to content-wide except the small copy-source handoff and generated-document status panel, including list, tree, detail, report, execution, settings and object create/edit pages. Firn data-heavy list, table, detail, matrix, access and complex editor pages use content-wide, with only four small handoff or confirmation screens narrow. Test-plan and issue-tracker mapping forms no longer reimpose the 56rem sectioned-form measure, the embedded build editor no longer reimposes 44rem, and document-generation options use a responsive two-column layout rather than one stretched checkbox column. tests/test_tm_ui_page_width.py adds exhaustive shell-page inventories, key page and object-form contracts, narrow-screen no-table proofs and CSS expansion checks; administration-form and plan-form regressions were updated. External heavyweight verification PASSED 2026-12-22T13:46:09+01:00: py_compile of the 3 changed Python files, all-template Jinja parse, fresh-SQLite alembic migration chain, memory-capped TM/module/workspace regression core 971 passed plus 1 skipped in 911.61s with 135 warnings limited to existing deprecation/test-collection categories, and SonarLint scanned 496 files with 0 file errors, no Major-or-higher findings and no findings in the changed Python files; 14 gate-passing Minor/Low diagnostics remain confined to unchanged pre-existing files. Finalize added only the user-manual width-convention note plus tracker/task-state documentation. Caveats: evidence is server-rendered markup/static CSS contracts rather than browser-runner or pixel inspection, and migration-chain evidence is fresh SQLite although no schema migration was added. No known in-scope functional gap. |
 | T95 | UI: move About into the Administration sidebar group under Licence — currently only reachable from the user menu, not where users expect product/compliance info | done | 2 | Done: Administration sidebar now links About directly after Licence to the canonical full-page /about content shared with the user-menu About dialog; the user-menu entry deliberately remains a second all-role access path. Existing direct entry order and the T90 nested Settings General/Drumlin/Firn grouping are unchanged. tests/test_tm_ui_sidebar.py pins the exact direct Administration entries and retained user-menu path. CHANGELOG, User/Admin manuals and the D20 tracker are updated. External heavyweight verification PASSED 2026-12-22T14:26:43+01:00: py_compile tests/test_tm_ui_sidebar.py, all-template Jinja parse, fresh-SQLite alembic migration chain, memory-capped TM/module/workspace regression core 972 passed plus 1 skipped in 805.94s with 135 deprecation/test-collection warnings, and SonarLint scanned 496 files with 0 file errors, no Major-or-higher findings and no findings in the one changed Python file; scan-wide 14 Minor/Low diagnostics are confined to unchanged pre-existing files. No schema migration. Caveats: evidence validates server-rendered navigation markup/static structure rather than browser-pixel appearance; migration-chain evidence is fresh SQLite although no migration was added. No known in-scope functional gap. |
 | T96 | UI: System Users page redesign — actions column is a misaligned jumble of buttons and bare inline reason inputs; needs the wide table treatment and T91's confirmation pattern | done | 2 | Done: System Users redesign finalized. The page now uses content-wide with a consolidated user-administration toolbar combining connected-directory import guidance and the Create user disclosure; the directory is a fixed-column design-system data table covering user identity/display name, role, status, time zone, project access and actions. Reset expands an aligned full-width row panel, destructive account actions are grouped under a compact Manage disclosure, and Deactivate/Delete/Pseudonymise all use T91's shared audited confirmation component rather than permanent inline reason inputs. Administrator-only denial remains unchanged. CHANGELOG.md, Manuals-Doc/Admin-Manual.md and the D20 tracker are updated; tests/test_tm_ui_system_users.py pins layout, toolbar, exact column widths, row structure, confirmation adoption and access denial. Focused implementation feedback passed tests/test_tm_ui_system_users.py 6 passed, tests/test_tm_reason_confirmation_ui.py 4 passed and tests/test_tm_template_lint.py 5 passed. External heavyweight verification PASSED 2026-12-22T15:18:11+01:00: py_compile of tests/test_tm_ui_system_users.py, all-template Jinja parse, fresh-SQLite alembic migration chain, memory-capped TM/module/workspace regression core 978 passed plus 1 skipped in 828.18s with 138 existing deprecation/test-collection warnings, and SonarLint scanned 497 files with 0 file errors, no Major-or-higher findings and no findings in the one changed Python file; scan-wide 14 Minor/Low diagnostics are confined to unchanged pre-existing files. No schema migration. Caveats: evidence is server-rendered markup/static CSS contract coverage rather than browser-pixel inspection; migration-chain evidence is fresh SQLite although no migration was added. No known in-scope functional gap. |
+| T97 | UI: About page must explain the product and module names — what Arktos Cryosphere is and what the Drumlin and Firn module names mean | pending | 0 |  |
 
 ## Task details
 
@@ -2197,3 +2198,36 @@ Required:
   T65-T77 redesigns; regression-test structure per the T68-style pin.
 - Admin-only page, but check permission rendering states (the page
   must degrade honestly for non-admins as it does today).
+
+### T97
+
+User review feedback 2026-12-22: "The about tab does not contain the
+description of the names."
+
+The About page currently shows application name, company, version and
+build but never explains the naming: what Arktos Cryosphere is (the
+product) and what Arktos Drumlin and Arktos Firn are (the two modules)
+or what the names mean. Users meeting the names in the sidebar,
+workspace switcher and module settings have nowhere to learn what they
+refer to.
+
+Required:
+
+- Extend the About content with a concise naming section: the product
+  name and a one-line description of each module name and what that
+  module does (Drumlin = test management, Firn = test orchestration —
+  verify exact module assignments from branding.py and the codebase;
+  the descriptions must be honest about what each module actually does
+  in the current product).
+- The naming facts must come from the single branding source
+  (branding.py) rather than hardcoded template strings, so renamed
+  products/modules cannot drift from the explanation.
+- Keep the page compact — this is a short descriptive section, not
+  marketing copy. Follow the existing about-content structure and
+  design system.
+- Both render paths must show it: the sidebar About page/dialog added
+  in T95 and any other surface rendering _about_content.html.
+- Respect the module-enabled states honestly: if a module is disabled,
+  presenting it as part of the product naming story is still correct
+  (it is part of the product), but do not imply disabled functionality
+  is active.
