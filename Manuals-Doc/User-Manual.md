@@ -2488,8 +2488,9 @@ Typical test-case work:
    operation confirms the affected count before it is applied.
 
 Users who may edit the specification can also reorganize it directly.
-Drag the **↕** handle of a case onto another suite row or onto the
-**Specification root** target. To move several cases at once, tick their
+Drag the **↕** handle of a case onto another suite row, onto any row
+or empty space inside that expanded suite, or onto the **Specification
+root** target. To move several cases at once, tick their
 checkboxes first and drag one of the selected cases. Dragging a suite
 handle re-parents that suite together with its whole subtree; the server
 refuses drops into the suite itself or one of its descendants. Drop

@@ -348,6 +348,8 @@
   checkbox-selected group, can be dragged between suites or back to the
   specification root, and suites can be dragged to reparent their whole
   subtree with server-side cycle protection and audited move history.
+  Dropping onto an existing case or empty row space inside an expanded
+  suite targets that containing suite rather than silently doing nothing.
   Keyboard-accessible move dialogs provide the same operations without a
   mouse, drop targets are visually highlighted, failures are surfaced in
   the tree panel, and the create-suite action now sits directly beneath

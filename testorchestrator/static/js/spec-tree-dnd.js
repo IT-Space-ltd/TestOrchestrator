@@ -46,11 +46,30 @@
     currentTarget = null;
   }
 
+  function containingSuiteRow(element) {
+    var item = itemFrom(element);
+    while (item && tree.contains(item)) {
+      if (item.getAttribute("data-drag-kind") === "suite") {
+        var row = item.querySelector(":scope > [data-drop-suite-id]");
+        if (row) { return row; }
+      }
+      var parent = item.parentElement;
+      item = parent && parent.closest ?
+        parent.closest('[role="treeitem"]') : null;
+    }
+    return null;
+  }
+
   function targetFromEvent(event) {
     var element = event.target;
+    if (element && element.nodeType === Node.TEXT_NODE) { element = element.parentElement; }
     if (!element || !element.closest) { return null; }
     var suiteRow = element.closest("[data-drop-suite-id]");
-    if (suiteRow && tree.contains(suiteRow)) {
+    if (suiteRow && !tree.contains(suiteRow)) { suiteRow = null; }
+    if (!suiteRow) {
+      suiteRow = containingSuiteRow(element);
+    }
+    if (suiteRow) {
       return {
         type: "suite",
         id: suiteRow.getAttribute("data-drop-suite-id"),

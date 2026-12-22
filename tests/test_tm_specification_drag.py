@@ -312,4 +312,141 @@ def test_specification_tree_drag_affordances_create_button_and_keyboard_alternat
     assert "fetch" in script
     assert "spec-drop-target" in script
     assert "spec-case-check:checked" in script
+    assert "containingSuiteRow" in script
     assert "window.location.reload" in script
+
+
+def _available_chromium_executable(playwright_context):
+    """Return an installed Chromium/Chrome executable for optional live-browser tests."""
+    import os
+    import shutil
+
+    candidates = []
+    explicit = os.environ.get("TO_TEST_BROWSER_EXECUTABLE")
+    if explicit:
+        candidates.append(Path(explicit))
+    for command in ("chromium", "chromium-browser", "google-chrome", "chrome"):
+        resolved = shutil.which(command)
+        if resolved:
+            candidates.append(Path(resolved))
+    candidates.append(Path(playwright_context.chromium.executable_path))
+    cache = Path.home() / ".cache" / "ms-playwright"
+    if cache.is_dir():
+        candidates.extend(sorted(
+            cache.glob("chromium-*/chrome-linux*/chrome"), reverse=True))
+        candidates.extend(sorted(
+            cache.glob("chromium-*/chrome-linux/chrome"), reverse=True))
+    for candidate in candidates:
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
+def _mouse_drag_html5(page, source, target):
+    """Perform enough real mouse motion for Chromium's HTML5 drag pipeline."""
+    source.scroll_into_view_if_needed()
+    target.scroll_into_view_if_needed()
+    source_box = source.bounding_box()
+    target_box = target.bounding_box()
+    assert source_box
+    assert target_box
+    start_x = source_box["x"] + source_box["width"] / 2
+    start_y = source_box["y"] + source_box["height"] / 2
+    end_x = target_box["x"] + target_box["width"] / 2
+    end_y = target_box["y"] + target_box["height"] / 2
+    page.mouse.move(start_x, start_y)
+    page.mouse.down()
+    page.wait_for_timeout(100)
+    steps = 14
+    for step in range(1, steps + 1):
+        page.mouse.move(
+            start_x + (end_x - start_x) * step / steps,
+            start_y + (end_y - start_y) * step / steps)
+        page.wait_for_timeout(25)
+    page.wait_for_timeout(300)
+
+
+def test_browser_drag_case_onto_existing_case_moves_to_containing_suite(
+        app, scenario, monkeypatch):
+    """Live-browser regression for the T92 targeting failure.
+
+    Dropping on an existing case inside a suite is a drop on that suite: the
+    case rows occupy most of an expanded suite, so treating only the suite's
+    header row as valid made the common gesture silently do nothing.  This
+    test uses real mouse dragging and real CSRF validation. It is optional
+    because Chromium is not a Python-test dependency; set
+    TO_TEST_BROWSER_EXECUTABLE when no standard browser installation exists.
+    """
+    pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    from playwright.sync_api import sync_playwright
+    import threading
+    import werkzeug.serving
+
+    monkeypatch.setitem(app.config, "WTF_CSRF_ENABLED", True)
+    with app.app_context():
+        project = db.session.get(TMProject, scenario["project"])
+        target_case = TMTestCase(
+            project_id=project.id, suite_id=scenario["other_suite"],
+            status=TMMainStatus.DRAFT, created_by="admin")
+        target_case.identifier = project.next_identifier("TC")
+        db.session.add(target_case)
+        db.session.flush()
+        db.session.add(TMTestCaseVersion(
+            case_id=target_case.id, version=1, title="Existing target case",
+            author="admin"))
+        db.session.commit()
+        target_case_id = target_case.id
+
+    server = werkzeug.serving.make_server("127.0.0.1", 0, app)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with sync_playwright() as playwright_context:
+            executable = _available_chromium_executable(playwright_context)
+            if not executable:
+                pytest.skip("no Chromium/Chrome executable available")
+            browser = playwright_context.chromium.launch(
+                headless=True, executable_path=executable,
+                args=["--no-sandbox"])
+            page = browser.new_page(viewport={"width": 1400, "height": 1400})
+            page_errors = []
+            page.on("pageerror", lambda error: page_errors.append(error))
+            try:
+                page.goto(f"{base_url}/login")
+                page.fill("input[name=username]", "admin")
+                page.fill("input[name=password]", "TestPassword-12345")
+                page.click("button[type=submit],input[type=submit]")
+                page.wait_for_timeout(300)
+                page.goto(f"{base_url}/tm/projects/{scenario['project']}/spec")
+                page.wait_for_load_state("networkidle")
+
+                source = page.locator(
+                    f"[data-case-id='{scenario['cases']['alpha']}'] "
+                    "[data-spec-drag-handle]")
+                target_case_row = page.locator(
+                    f"[data-case-id='{target_case_id}']")
+                target_suite_row = page.locator(
+                    f"[data-drop-suite-id='{scenario['other_suite']}']")
+                move_path = f"/tm/projects/{scenario['project']}/spec/cases/move"
+                with page.expect_response(
+                        lambda response: response.request.method == "POST"
+                        and move_path in response.url,
+                        timeout=5000) as response_info:
+                    _mouse_drag_html5(page, source, target_case_row)
+                    assert "spec-drop-target" in (
+                        target_suite_row.get_attribute("class") or "")
+                    page.mouse.up()
+                response = response_info.value
+                assert response.status == 200
+                assert not page_errors
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    with app.app_context():
+        moved = db.session.get(TMTestCase, scenario["cases"]["alpha"])
+        assert moved.suite_id == scenario["other_suite"]
