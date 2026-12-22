@@ -20,6 +20,7 @@ AREA_HEADING = 'id="project-settings-areas-heading"'
 ADMIN_HEADING = 'id="project-settings-administration-heading"'
 TILE_CLASS = 'class="card link-card project-settings-tile"'
 AREA_LINKS = (
+    ("Electronic signatures", "/settings/signatures"),
     ("Custom fields", "/settings/custom-fields"),
     ("Keywords", "/keywords"),
     ("Platforms", "/platforms"),
@@ -131,6 +132,7 @@ def test_project_settings_hides_administration_without_permission(client, app, p
     assert "Issue tracker mapping" not in html
     assert "Repository connections" not in html
     assert "XML exchange" not in html
+    assert "Electronic signatures" not in html
 
 
 def test_archived_project_administration_tiles_restore_and_delete(

@@ -14,6 +14,7 @@ from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import case, false, func, or_, select
 
+from .. import audit_catalogue as audit_events
 from .. import settings as settings_mod
 from ..extensions import db
 from ..models import ElectronicSignature, User, record_audit
@@ -32,7 +33,9 @@ from .permissions import (audit_governance_capable, can, can_view_project,
 
 TM_PROJECT_DETAIL_ENDPOINT = "tm.project_detail"
 TM_PROJECT_SETTINGS_ENDPOINT = "tm.project_settings"
+TM_PROJECT_SIGNATURE_SETTINGS_ENDPOINT = "tm.project_signature_settings"
 PROJECT_CREATE_PERMISSION = "project.create"
+PROJECT_EDIT_PERMISSION = "project.edit"
 PROJECT_LIST_PER_PAGE = 50
 PROJECT_LIST_SORTS = {"name", "code", "status", "owner"}
 _FILTER_INCLUDE_ARCHIVED = "include_archived"
@@ -93,6 +96,7 @@ _PAGE_LABELS = {
     "issue_tracker_project_mapping": "Issue tracker mapping",
     "generated_documents": "Generated documents",
     "project_edit": "Edit project",
+    "project_signature_settings": "Electronic signatures",
     "cf_project": "Custom fields",
     "case_new": "Create test case",
     "case_edit": "Edit test case",
@@ -174,7 +178,8 @@ _TM_NAV_ENDPOINT_AREAS = (
         "delete_result", "plan_adopt_versions", "plan_chart_png",
     }),
     ("settings", {
-        "project_settings", "project_edit", "cf_project", "project_links",
+        "project_settings", "project_edit", "project_signature_settings",
+        "cf_project", "project_links",
         "project_link_save", "object_link_create", "object_link_detach",
         "project_link_check", "link_health", "intake_log", "intake_publish",
         "repository_project_bindings",
@@ -708,7 +713,7 @@ def project_settings(project_id):
     from .link_svc import project_panel_tm
     return render_template(
         "tm/project_settings.html", project=project,
-        can_edit=can(current_user, project, "project.edit"),
+        can_edit=can(current_user, project, PROJECT_EDIT_PERMISSION),
         can_archive=can(current_user, project, "project.archive"),
         can_delete=can(current_user, project, "project.delete"),
         can_manage_custom_fields=can(current_user, project, "spec.edit"),
@@ -722,6 +727,65 @@ def project_settings(project_id):
         link_panel=project_panel_tm(current_user, project))
 
 
+def _signature_form_values(project):
+    from .signatures import configurable_signature_rows
+    values = {}
+    for row in configurable_signature_rows(project):
+        posted = request.form.getlist(f"sign_{row['action']}")
+        values[row["action"]] = bool(posted) and posted[-1] == "1"
+    return values
+
+
+def _save_project_signature_settings(project):
+    if project.is_readonly:
+        flash("Closed and archived projects are read-only — reopen or "
+              "restore them first.", "error")
+        return redirect(url_for(TM_PROJECT_SIGNATURE_SETTINGS_ENDPOINT,
+                                project_id=project.id))
+    from ..audit_foundation import (AuditReasonRequired,
+                                    require_submitted_reason,
+                                    write_audit_record)
+    try:
+        reason = require_submitted_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    except AuditReasonRequired as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(TM_PROJECT_SIGNATURE_SETTINGS_ENDPOINT,
+                                project_id=project.id))
+    from .signatures import apply_signature_option_values
+    changes = apply_signature_option_values(
+        project, _signature_form_values(project))
+    write_audit_record(
+        current_user.username, "tm.project.signature_settings",
+        f"{project.code}: {len(changes)} signature option(s) changed",
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED,
+        actor_user=current_user, object_type="project", object_id=project.id,
+        project_id=project.id, reason=reason, changes=changes,
+        enforce_reason=True)
+    db.session.commit()
+    flash("Electronic signature settings saved.", "info")
+    return redirect(url_for(TM_PROJECT_SIGNATURE_SETTINGS_ENDPOINT,
+                            project_id=project.id))
+
+
+@tm_bp.route("/projects/<project_id>/settings/signatures",
+             methods=["GET", "POST"])
+@login_required
+def project_signature_settings(project_id):
+    """Project-scoped GX-SIG-04 signature-requirement configuration."""
+    project = _get_project_or_404(project_id)
+    if not can(current_user, project, PROJECT_EDIT_PERMISSION):
+        abort(403)
+    if request.method == "POST":
+        return _save_project_signature_settings(project)
+    from .signatures import (always_required_signature_rows,
+                             configurable_signature_rows)
+    return render_template(
+        "tm/signature_settings.html", project=project,
+        signature_rows=configurable_signature_rows(project),
+        always_required_rows=always_required_signature_rows(),
+        readonly=project.is_readonly)
+
+
 def _posted_checkbox(form, field):
     posted = form.getlist(field)
     return bool(posted) and posted[-1] == "1"
@@ -732,7 +796,10 @@ def _project_options_ctx(project, form=None):
     from .models import PROJECT_OPTIONS, option_defaults
     defaults = option_defaults()
     rows = []
+    from .signatures import SIGNATURE_OPTION_KEYS
     for key, label in PROJECT_OPTIONS:
+        if key in SIGNATURE_OPTION_KEYS:
+            continue  # governed on the dedicated audited signature-settings page
         if form is not None:
             enabled = _posted_checkbox(form, f"optform_{key}")
         elif project is not None:
@@ -979,7 +1046,10 @@ def _apply_project_edit_form(project, form, name, new_code,
     # OPT-01: project owner or Test Manager may toggle the options — nothing
     # is deleted by switching off
     from .models import PROJECT_OPTIONS
+    from .signatures import SIGNATURE_OPTION_KEYS
     for key, _label in PROJECT_OPTIONS:
+        if key in SIGNATURE_OPTION_KEYS:
+            continue  # signature requirements only change through their audited settings surface
         vals = form.getlist(f"optform_{key}")
         if vals:
             setattr(project, key, vals[-1] == "1")
@@ -1001,7 +1071,7 @@ def _apply_project_edit_form(project, form, name, new_code,
 @login_required
 def project_edit(project_id):
     project = _get_project_or_404(project_id)
-    if not can(current_user, project, "project.edit"):
+    if not can(current_user, project, PROJECT_EDIT_PERMISSION):
         abort(403)
     if project.is_readonly:
         flash("Closed and archived projects are read-only — reopen or "

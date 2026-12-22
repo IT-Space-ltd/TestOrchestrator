@@ -2883,9 +2883,12 @@ the server validates the reason again and remains authoritative.
 
 A project can require an electronic signature separately for test-case
 approval, requirement approval, plan activation, plan completion, build
-closure, baseline creation and result recording or correction. When a
-signature is required, the action form shows an **Electronic signature
-required** block. Password and directory
+closure, baseline creation and result recording or correction. Project Test
+Managers and administrators configure these choices in **Project settings →
+Electronic signatures**. Every switch is off by default, each change needs an
+audited reason, and a change affects only future actions. When a signature is
+required, the action form shows an **Electronic signature required** block.
+Password and directory
 accounts re-enter their current secret. OIDC and SAML accounts use
 **Re-authenticate with identity provider**, return to the form, and submit it
 within five minutes. One fresh ceremony covers one user action, including a

@@ -195,7 +195,10 @@
 - **Electronic signatures.** Test-case and requirement approval, plan
   activation and completion, build closure, baseline creation and result
   recording or correction can require fresh re-authentication through
-  per-project options. Password and directory accounts re-enter their current
+  per-project options. A dedicated project settings page presents one clearly
+  labelled switch per signable action, requires an audited reason for every
+  change and has equivalent project-settings REST/OpenAPI coverage. Password
+  and directory accounts re-enter their current
   secret; browser SSO signing uses a forced fresh identity-provider login with
   five-minute proof, and actions are refused unsigned when that proof is
   unavailable. Immutable signer, UTC time, meaning, comment and content-hash

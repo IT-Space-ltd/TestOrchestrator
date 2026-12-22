@@ -12,6 +12,7 @@ from testorchestrator.extensions import db
 from testorchestrator.tm.issue_models import TMIssueTrackerConnection
 from testorchestrator.tm.models import (PROJECT_OPTIONS, TMProject,
                                         TMVisibility)
+from testorchestrator.tm.signatures import SIGNATURE_OPTION_KEYS
 from tests.conftest import login
 
 
@@ -158,7 +159,8 @@ def test_new_project_form_uses_wide_sectioned_logical_groups(client):
 
     options = sections["Project options"]
     assert "checkbox-grid" in options
-    assert options.count('type="checkbox"') == len(PROJECT_OPTIONS) + 1
+    visible_project_options = len(PROJECT_OPTIONS) - len(SIGNATURE_OPTION_KEYS)
+    assert options.count('type="checkbox"') == visible_project_options + 1
     assert "Testers see only executions assigned to them" in options
     assert form_html.index("Project options") < form_html.index(
         'class="form-actions"')

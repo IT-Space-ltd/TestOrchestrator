@@ -98,6 +98,10 @@ SIGNABLE_ACTIONS = {
 }
 SIGNABLE_ACTION_CHOICES = tuple(
     key for key, meta in SIGNABLE_ACTIONS.items() if meta["option"])
+SIGNATURE_OPTION_KEYS = tuple(
+    meta["option"] for meta in SIGNABLE_ACTIONS.values() if meta["option"])
+PROJECT_SIGNATURE_ALWAYS_REQUIRED_ACTIONS = (
+    "audit_review_completion", "audit_exception_resolution")
 
 
 class SignatureAuthenticationError(ValueError):
@@ -165,6 +169,49 @@ def signature_options(project) -> dict:
     """Public per-project signature-option state for UI and REST parity."""
     return {key: bool(getattr(project, meta["option"], False))
             for key, meta in SIGNABLE_ACTIONS.items() if meta["option"]}
+
+
+def configurable_signature_rows(project) -> list[dict]:
+    """Ordered configurable action metadata and current project state."""
+    rows = []
+    current = signature_options(project)
+    for action in SIGNABLE_ACTION_CHOICES:
+        meta = SIGNABLE_ACTIONS[action]
+        rows.append({
+            "action": action,
+            "label": meta["label"],
+            "meaning": meta["meaning"],
+            "option": meta["option"],
+            "required": current[action],
+        })
+    return rows
+
+
+def always_required_signature_rows() -> list[dict]:
+    """Project-governance actions whose signatures cannot be switched off."""
+    return [{
+        "action": action,
+        "label": SIGNABLE_ACTIONS[action]["label"],
+        "meaning": SIGNABLE_ACTIONS[action]["meaning"],
+    } for action in PROJECT_SIGNATURE_ALWAYS_REQUIRED_ACTIONS]
+
+
+def apply_signature_option_values(project, values: dict) -> dict:
+    """Apply validated action-keyed booleans and return column-keyed changes.
+
+    The values dictionary must contain every configurable action. Audit change
+    keys remain the stable project column names used by project detail JSON.
+    """
+    before = signature_options(project)
+    changes = {}
+    for action in SIGNABLE_ACTION_CHOICES:
+        value = bool(values[action])
+        if before[action] == value:
+            continue
+        option = SIGNABLE_ACTIONS[action]["option"]
+        setattr(project, option, value)
+        changes[option] = {"old": before[action], "new": value}
+    return changes
 
 
 def _extract_values(values=None) -> dict:

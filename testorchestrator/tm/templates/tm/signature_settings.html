@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
+{% block title %}Electronic signatures · {{ project.code }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
+{% block content %}
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
+{% endwith %}
+<div class="page-head">
+  <div>
+    <h1>Electronic signatures <span class="muted mono">{{ project.code }}</span></h1>
+    <p class="muted">Choose which future project actions require fresh
+      re-authentication and immutable signature evidence. Existing records
+      and existing signatures are unchanged.</p>
+  </div>
+</div>
+
+{% if readonly %}
+<section class="card">
+  <h2>Current requirements</h2>
+  <p class="muted">This project is {{ project.status.label|lower }} and its
+    configuration is read-only. Reopen or restore the project before changing
+    signature requirements.</p>
+  <table class="data-table">
+    <thead><tr><th>Action</th><th>Meaning</th><th>Signature required</th></tr></thead>
+    <tbody>
+      {% for row in signature_rows %}
+      <tr><td>{{ row.label }}</td><td>{{ row.meaning }}</td><td>{{ "Yes" if row.required else "No" }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% else %}
+<form method="post" class="sectioned-form form-layout-wide">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <section class="card form-section-card" aria-labelledby="signature-actions-heading">
+    <h2 id="signature-actions-heading">Signature requirements</h2>
+    <p class="muted">Every option is off by default. Turning one on affects
+      only later actions; the action is refused unsigned when fresh
+      authentication is unavailable.</p>
+    <div class="form-section-grid">
+      <div class="checkbox-grid">
+        {% for row in signature_rows %}
+        <div class="field checkbox-field">
+          <input type="hidden" name="sign_{{ row.action }}" value="0">
+          <label class="check" for="sign-{{ row.action }}">
+            <input type="checkbox" id="sign-{{ row.action }}" name="sign_{{ row.action }}" value="1"{% if row.required %} checked{% endif %}>
+            <span>{{ row.label }}</span>
+          </label>
+          <small class="hint">Meaning: {{ row.meaning }}. Applies to future actions in this project.</small>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+  <div class="form-actions">
+    {{ reason_ui.reason_confirm('Save signature settings', 'Save electronic signature settings',
+        'Changing signature requirements is configuration and is audited. The change applies to future actions only.',
+        confirm_label='Save signature settings', button_class='button primary') }}
+  </div>
+</form>
+{% endif %}
+
+<section class="card" aria-labelledby="always-signed-heading">
+  <h2 id="always-signed-heading">Always signed</h2>
+  <p class="muted">These governance actions always require a signature and
+    cannot be switched off by a project.</p>
+  <ul>
+    {% for row in always_required_rows %}
+    <li><strong>{{ row.label }}</strong> — meaning {{ row.meaning }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endblock %}

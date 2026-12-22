@@ -3977,10 +3977,13 @@ Extension developers must use the versioned service contract in
 ### 33.10 Electronic-signature operations
 
 Electronic-signature requirements are per-project options and are off by
-default. There is no installation-wide master switch. Pilot the intended
-options before broad rollout: once applied, a signature is immutable evidence
-and the signed object becomes subject to the product's non-repudiation
-restrictions.
+default. There is no installation-wide master switch. Project Test Managers
+and administrators change them in **Project settings → Electronic signatures**;
+the complete action set is also readable and replaceable through the project
+settings REST resource. Every change requires a mandatory reason and is audited
+with old/new values. Pilot the intended options before broad rollout: once
+applied, a signature is immutable evidence and the signed object becomes
+subject to the product's non-repudiation restrictions.
 
 Password and directory accounts re-authenticate with their current secret in
 the browser or with write-only `signature_password` in the REST API. Browser

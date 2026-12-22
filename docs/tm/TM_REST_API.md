@@ -434,11 +434,25 @@ Project detail JSON exposes the per-action signature switches in `options`
 (`opt_sign_case_approval`, `opt_sign_requirement_approval`,
 `opt_sign_plan_approval`, `opt_sign_plan_completion`,
 `opt_sign_build_closure`, `opt_sign_baseline_creation`,
-`opt_sign_result_recording` and `opt_sign_result_correction`); project create
-and update payloads accept the same flags. When a flag is enabled, the
-corresponding write operation requires a write-only `signature_password` or
-fresh identity-provider proof and accepts an optional `signature_comment` of
-up to 2000 characters. The affected operations are test-case approval through
+`opt_sign_result_recording` and `opt_sign_result_correction`). Project create
+payloads may establish the initial flags, but later changes use the dedicated
+project settings resource: `GET
+/projects/{project_id}/settings/signatures` reads the fixed action catalogue,
+meanings, current state and always-signed governance actions, while `PUT` on
+the same URL replaces the complete set. The write body is
+`{"options":{...},"reason":"..."}`; `options` is action-keyed and must
+contain exactly `case_approval`, `requirement_approval`, `plan_approval`,
+`plan_completion`, `build_closure`, `baseline_creation`, `result_recording`
+and `result_correction` as booleans. The same project-edit permission as the
+browser settings page applies to both read and write, closed or archived
+projects are read-only, and the mandatory reason is audited as a settings
+change with old/new values. The generic project update endpoint rejects
+signature flags rather than bypassing that audited settings path.
+
+When a flag is enabled, the corresponding write operation requires a
+write-only `signature_password` or fresh identity-provider proof and accepts
+an optional `signature_comment` of up to 2000 characters. The affected
+operations are test-case approval through
 `POST /cases/{case_id}/transition`, requirement approval through
 `PATCH /requirements/{req_id}`, plan activation/completion through
 `PATCH /plans/{plan_id}`, build closure through `PATCH /builds/{build_id}`,
@@ -499,7 +513,7 @@ existing grace-window correction semantics.
 
 The API exposes versioned JSON representations of the core TM objects:
 
-- projects: list/create/get/update/delete, including project option flags;
+- projects: list/create/get/update/delete, including ordinary project option flags (signature requirements use their dedicated settings resource);
 - specification suites: list/create/get/update/delete;
 - test cases: list/create/get/update/delete with versioned content, steps and
   version-scoped keyword sets, controlled workflow transitions, typed case

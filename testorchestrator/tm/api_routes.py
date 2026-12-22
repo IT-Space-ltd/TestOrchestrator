@@ -69,8 +69,12 @@ from .models import (PROJECT_OPTIONS, TMBuild, TMBuildState,
                      plan_visible_to, role_in_plan, utcnow)
 from .permissions import (MATRIX, audit_governance_capable, can,
                           can_view_project, role_in_project)
-from .signatures import (SignatureAuthenticationError,
+from .signatures import (SIGNABLE_ACTION_CHOICES, SIGNATURE_OPTION_KEYS,
+                         SignatureAuthenticationError,
+                         always_required_signature_rows,
+                         apply_signature_option_values,
                          automatic_baseline_signature_auth, build_content_hash,
+                         configurable_signature_rows,
                          execution_content_hash, object_has_signature,
                          plan_content_hash, prepare_signature,
                          result_signature_action, sign_baseline_creation,
@@ -142,6 +146,8 @@ from .workflow import (WorkflowError, content_copy_required,
 API_V1_PREFIX = "/tm/api/v1"
 PROJECT_BASELINES_OPENAPI_PATH = "/projects/{project_id}/baselines"
 CLOSED_ARCHIVED_READ_ONLY_MESSAGE = "closed and archived projects are read-only"
+TOKEN_OWNER_PROJECT_PERMISSION_MESSAGE = (
+    "the token owner does not have the required project permission")
 PLAN_NOT_FOUND_MESSAGE = "plan not found"
 NAME_REQUIRED_MESSAGE = "name is required"
 SUITE_NOT_FOUND_MESSAGE = "suite not found"
@@ -420,7 +426,7 @@ def require_project_write(project, capability: str) -> None:
                        CLOSED_ARCHIVED_READ_ONLY_MESSAGE)
     if not can(current_api_user(), project, capability):
         raise APIError(403, "permission",
-                       "the token owner does not have the required project permission")
+                       TOKEN_OWNER_PROJECT_PERMISSION_MESSAGE)
 
 
 def can_in_plan(user, project, plan, capability: str) -> bool:
@@ -2534,6 +2540,78 @@ def api_project_get(project_id):
     return jsonify(project_json(project_or_404(project_id), detail=True))
 
 
+def signature_settings_json(project):
+    """Project-scoped configurable and always-required signature state."""
+    rows = configurable_signature_rows(project)
+    return {
+        "project_id": project.id,
+        "project_code": project.code,
+        "options": {row["action"]: row["required"] for row in rows},
+        "actions": rows,
+        "always_required_actions": always_required_signature_rows(),
+    }
+
+
+def _require_signature_settings_access(project):
+    if not can(current_api_user(), project, "project.edit"):
+        raise APIError(403, "permission",
+                       TOKEN_OWNER_PROJECT_PERMISSION_MESSAGE)
+
+
+def _signature_settings_values(data):
+    raw = data.get("options")
+    if not isinstance(raw, dict):
+        raise APIError(400, "validation", "options must be an object")
+    allowed = set(SIGNABLE_ACTION_CHOICES)
+    unknown = sorted(set(raw) - allowed)
+    if unknown:
+        raise APIError(400, "validation",
+                       "unknown signature actions: " + ", ".join(unknown))
+    missing = sorted(allowed - set(raw))
+    if missing:
+        raise APIError(400, "validation",
+                       "options must include every signature action; missing: "
+                       + ", ".join(missing))
+    values = {}
+    for action in SIGNABLE_ACTION_CHOICES:
+        value = raw[action]
+        if not isinstance(value, bool):
+            raise APIError(400, "validation",
+                           f"options.{action} must be a boolean")
+        values[action] = value
+    return values
+
+
+@tm_api_bp.get("/projects/<project_id>/settings/signatures")
+@tm_api_required
+def api_project_signature_settings_get(project_id):
+    """Read project electronic-signature requirements and fixed meanings."""
+    project = project_or_404(project_id)
+    _require_signature_settings_access(project)
+    return jsonify(signature_settings_json(project))
+
+
+@tm_api_bp.put("/projects/<project_id>/settings/signatures")
+@tm_api_required
+def api_project_signature_settings_save(project_id):
+    """Replace project signature requirements with mandatory audited reason."""
+    project = project_or_404(project_id)
+    _require_signature_settings_access(project)
+    if project.is_readonly:
+        raise APIError(409, "read_only_project",
+                       CLOSED_ARCHIVED_READ_ONLY_MESSAGE)
+    data = json_body()
+    values = _signature_settings_values(data)
+    reason = mandatory_api_reason(audit_events.AUDIT_EVENT_SETTINGS_CHANGED)
+    changes = apply_signature_option_values(project, values)
+    _write_configuration_audit(
+        current_api_user().username, "tm.api.project.signature_settings",
+        f"{project.code}: {len(changes)} signature option(s) changed",
+        object_type="project", object_id=project.id, project_id=project.id,
+        reason=reason, changes=changes)
+    return jsonify(signature_settings_json(project))
+
+
 def _validate_project_update_access(project, data) -> None:
     if not project.is_readonly:
         require_project_write(project, "project.edit")
@@ -2545,7 +2623,7 @@ def _validate_project_update_access(project, data) -> None:
                        "closed and archived projects are read-only except status restoration")
     if not can(current_api_user(), project, "project.archive"):
         raise APIError(403, "permission",
-                       "the token owner does not have the required project permission")
+                       TOKEN_OWNER_PROJECT_PERMISSION_MESSAGE)
 
 
 def _apply_project_update(project, data) -> None:
@@ -2573,6 +2651,11 @@ def api_project_update(project_id):
     project = project_or_404(project_id)
     data = json_body()
     _validate_project_update_access(project, data)
+    if any(key in data for key in SIGNATURE_OPTION_KEYS):
+        raise APIError(
+            400, "validation",
+            "signature options are managed through "
+            f"/projects/{project.id}/settings/signatures")
     from ..audit_foundation import require_valid_reason, write_audit_record
     old_status = project.status
     status_change = "status" in data and \
@@ -7877,6 +7960,18 @@ def _openapi_write_schemas():
                 "alarm_age_days": {"type": "number", "minimum": 1, "maximum": 3650},
                 "critical_filters": {"type": "array", "items": {"type": "string"}},
                 "reason": {"type": "string", "minLength": 10, "maxLength": 500},
+            }},
+        ("PUT", "/projects/{project_id}/settings/signatures"): {
+            "type": "object", "required": ["options", "reason"],
+            "properties": {
+                "options": {
+                    "type": "object",
+                    "required": list(SIGNABLE_ACTION_CHOICES),
+                    "properties": {action: {"type": "boolean"}
+                                   for action in SIGNABLE_ACTION_CHOICES},
+                    "additionalProperties": False,
+                },
+                "reason": {"type": "string", "minLength": 10},
             }},
         ("POST", "/audit/exports"): {
             "type": "object",

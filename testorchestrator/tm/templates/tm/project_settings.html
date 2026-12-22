@@ -32,6 +32,10 @@
       your permissions.</p>
   </div>
   <div class="project-settings-card-grid">
+    {% if can_edit %}
+    {{ area_tile("tm.project_signature_settings", "Electronic signatures",
+        "Choose which project actions require fresh re-authentication and signed evidence.") }}
+    {% endif %}
     {% if project.opt_custom_fields and can_manage_custom_fields %}
     {{ area_tile("tm.cf_project", "Custom fields",
         "Choose which custom fields are available in this project.") }}
