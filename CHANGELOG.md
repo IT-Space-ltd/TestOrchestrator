@@ -666,6 +666,14 @@
   About directly after Licence, opening the same product and release
   information as the existing user-menu About dialog in a full page. The
   user-menu entry remains as a second access path for every signed-in role.
+- **About naming explanations.** The shared About page and user-menu dialog
+  now explain the Arktos Cryosphere suite name and the meaning of the
+  Drumlin and Firn module names. Drumlin is identified as the manual and
+  hybrid test-management module and Firn as the automated test-orchestration
+  module, with the current module on/off state shown so disabled
+  functionality is not presented as active. The naming copy is centralized
+  with the product branding, including the longer administrator Settings
+  About story.
 - **Audited-reason confirmation step.** Actions that require a mandatory
   audited reason or action-specific comment — deletions, corrections, workflow
   transitions, membership, acknowledgement and configuration changes across

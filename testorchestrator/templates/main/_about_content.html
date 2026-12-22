@@ -35,6 +35,20 @@
       carry the exact per-build stamp</small></dd>
     {% endif %}
   </dl>
+  <section class="about-naming" aria-label="Product and module names">
+    <h3>Product and module names</h3>
+    <dl class="about-facts about-naming-facts">
+      <dt>{{ about.naming.product.name }}</dt>
+      <dd>{{ about.naming.product.summary }}
+        {{ about.naming.product.meaning }}</dd>
+      {% for fact in about.naming.modules %}
+      {% set module_on = module_states.get(fact.key, false) if module_states is defined else false %}
+      <dt>{{ fact.name }}</dt>
+      <dd><span class="badge{% if module_on %} success{% endif %}">{{ "currently enabled" if module_on else "currently disabled" }}</span>
+        {{ fact.purpose }} {{ fact.meaning }}</dd>
+      {% endfor %}
+    </dl>
+  </section>
   <nav class="about-links" aria-label="About links">
     <a href="{{ url_for('main.notices') }}">Third-party notices and licences</a>
     {% if about.is_admin %}

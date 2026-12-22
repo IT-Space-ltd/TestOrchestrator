@@ -152,6 +152,10 @@ The left sidebar is the whole application:
   Changelog, Licence, and About directly beneath it. The user menu also
   keeps an About shortcut as a second access path for every signed-in role.
 
+The About page and dialog show the product, company, version and build,
+plus a concise explanation of the Cryosphere, Drumlin and Firn names.
+They also show whether each module is currently enabled or disabled.
+
 In both project workspaces, data-heavy working screens — lists, tables,
 trees, detail and report pages — use the available content width rather
 than a narrow reading column, and object editors use the wider layout.

@@ -10,7 +10,7 @@ from flask_login import current_user, login_required
 
 from .. import settings as settings_mod
 from ..audit import record_page_view
-from ..branding import PRODUCT_DISPLAY_NAME
+from ..branding import PRODUCT_DISPLAY_NAME, naming_facts
 from ..config import BASE_DIR
 from ..extensions import db
 from ..models import Role, record_audit
@@ -49,6 +49,7 @@ def about_context():
         "logo_path": LOGO_STATIC_PATH,
         "logo_approved": LOGO_APPROVED,
         "release": current_app.config["RELEASE_METADATA"],
+        "naming": naming_facts(),
         "is_admin": current_user.role == Role.ADMIN,
     }
 

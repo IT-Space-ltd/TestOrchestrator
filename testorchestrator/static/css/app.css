@@ -199,6 +199,11 @@ a { color: var(--accent); }
 .about-facts { display: grid; grid-template-columns: auto 1fr; gap: 0.3rem 1rem; }
 .about-facts dt { font-weight: 600; }
 .about-facts dd { margin: 0; overflow-wrap: anywhere; }
+.about-naming { margin-top: 1rem; padding-top: 1rem;
+  border-top: 1px solid var(--border); }
+.about-naming h3 { margin: 0 0 0.5rem; font-size: var(--fs-md); }
+.about-naming-facts { row-gap: 0.55rem; }
+.about-naming-facts dd .badge { margin-left: 0.35rem; }
 .about-links { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 1rem; }
 .dialog-actions { margin-top: 1.25rem; text-align: right; }
 

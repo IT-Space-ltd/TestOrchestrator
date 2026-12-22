@@ -31,7 +31,8 @@ from flask import render_template, request
 
 from .extensions import db
 from . import settings as _settings
-from .branding import TM_DISPLAY_NAME, TO_DISPLAY_NAME
+from .branding import (TM_DISPLAY_NAME, TM_MODULE_PURPOSE,
+                       TO_DISPLAY_NAME, TO_MODULE_PURPOSE)
 
 MAIN_DASHBOARD_ENDPOINT = "main.dashboard"
 
@@ -41,15 +42,11 @@ MODULE_TM = "tm"
 MODULES = {
     MODULE_TO: {
         "name": TO_DISPLAY_NAME,
-        "description": "Automated test orchestration: discovery from Git, "
-                       "runtimes and targets, executions, evidence and "
-                       "automation reports.",
+        "description": TO_MODULE_PURPOSE,
     },
     MODULE_TM: {
         "name": TM_DISPLAY_NAME,
-        "description": "Manual and hybrid test management: specification "
-                       "trees, test plans, builds, manual execution, "
-                       "requirements and coverage.",
+        "description": TM_MODULE_PURPOSE,
     },
 }
 
