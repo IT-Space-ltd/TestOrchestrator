@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Generate test case document · {{ project.name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <h1>Generate test case document</h1>
 <p class="muted">Choose either the whole project or one or more suites. Selected suites include their descendant suites and cases. Large documents are queued as background jobs and appear in generated documents.</p>
@@ -9,6 +10,7 @@
 <form method="post" class="card">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <input type="hidden" name="options_present" value="1">
+  <div class="dash-2col document-options-grid">
   <section>
     <h2>Content</h2>
     <div class="field"><label><input type="checkbox" name="summary" value="1" checked> Summary</label></div>
@@ -35,6 +37,7 @@
     {% endfor %}
     {% if not tree %}<p class="muted">This project has no suites; the whole-project document will include cases without a suite.</p>{% endif %}
   </section>
+  </div>
   <section>
     <h2>Output format</h2>
     <div class="form-actions">

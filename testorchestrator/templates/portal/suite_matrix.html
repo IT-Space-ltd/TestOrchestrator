@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}History matrix · {{ suite.name if suite else item.name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 {% if suite %}
 <p><a class="button ghost sm" href="{{ url_for('portal.suite_detail', suite_id=suite.id) }}">← Back to suite</a></p>

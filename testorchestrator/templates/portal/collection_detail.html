@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "shared/_reason_confirm.html" as reason_ui %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <p><a class="muted" href="{{ url_for('portal.project_detail', project_id=project.id, tab='test', subtab='collections') }}">&larr; {{ project.name }} — Test Collections</a></p>
 <h2>{{ coll.name }} <span class="badge accent">product collection</span></h2>

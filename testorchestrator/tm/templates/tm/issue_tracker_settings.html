@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Issue trackers · Arktos Drumlin{% endblock %}
-{% block content_class %}wide{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% macro connection_form(action, prefix, submit_label, tracker_types, secret_names, connection=none) %}
 {% set tls_verify = connection.tls_verify if connection else true %}
 <form method="post" class="sectioned-form form-layout-wide">

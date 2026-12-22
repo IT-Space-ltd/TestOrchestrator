@@ -153,6 +153,12 @@ The left sidebar is the whole application:
   Backup & restore) plus Audit, Operational Logs, Third-party
   notices & licences, Changelog, and Licence directly beneath it.
 
+In both project workspaces, data-heavy working screens — lists, tables,
+trees, detail and report pages — use the available content width rather
+than a narrow reading column, and object editors use the wider layout.
+Only small handoff, status and confirmation screens remain deliberately
+narrow.
+
 Operational Logs are administrator-only, read-only evidence records.
 Security-category and critical entries participate in a per-category hash
 chain that starts with a documented chain-start record; administrator-controlled

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Compare {{ comparison.identifier }} · {{ project.name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 {% macro side_value(field, side) -%}
   {% set text = field[side + '_text'] %}

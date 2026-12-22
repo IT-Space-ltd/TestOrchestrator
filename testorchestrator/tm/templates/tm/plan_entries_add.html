@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Add cases · {{ plan.identifier }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <h1>Add cases — {{ plan.identifier }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}

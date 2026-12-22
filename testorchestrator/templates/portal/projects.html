@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Projects · {{ product_display_name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <h1>Projects</h1>
 {% if current_user.role.value in ("admin", "test_manager") %}

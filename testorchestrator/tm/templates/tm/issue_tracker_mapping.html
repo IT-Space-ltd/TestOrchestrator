@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Issue tracker mapping · {{ project.code }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <h1>Issue tracker mapping — {{ project.code }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
@@ -26,7 +27,7 @@
 </section>
 
 {% if connections %}
-<form method="post" class="sectioned-form">
+<form method="post" class="sectioned-form form-layout-wide">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
   <section class="card form-section-card" aria-labelledby="issue-connection-heading">

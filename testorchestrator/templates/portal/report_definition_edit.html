@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Edit saved report · {{ product_display_name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <h1>Edit saved report</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}

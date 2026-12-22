@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}New baseline · {{ project.name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <h1>New baseline — {{ project.name }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}

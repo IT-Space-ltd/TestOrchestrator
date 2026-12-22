@@ -2,6 +2,7 @@
 {% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}{{ fp.name if fp else "New framework project" }} ·
   {{ binding.name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <p><a class="button ghost sm" href="{{ url_for(
   'portal.project_detail', project_id=binding.project_id)

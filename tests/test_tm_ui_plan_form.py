@@ -79,9 +79,11 @@ def test_new_plan_form_uses_sectioned_design_system_groups(
     page = client.get(
         f"/tm/projects/{plan_form_scenario['project']}/plans/new")
     assert page.status_code == 200
+    assert 'class="content content-wide"' in page.get_data(as_text=True)
     classes, form_html = _post_form(page)
 
     assert "sectioned-form" in classes
+    assert "form-layout-wide" in classes
     assert "form-grid" not in classes
     assert "form-wide" not in classes
 
@@ -127,8 +129,10 @@ def test_edit_plan_form_shares_sectioned_layout_and_platform_choices(
         f"/tm/projects/{plan_form_scenario['project']}"
         f"/plans/{plan_form_scenario['plan']}/edit")
     assert page.status_code == 200
+    assert 'class="content content-wide"' in page.get_data(as_text=True)
     classes, form_html = _post_form(page)
     assert "sectioned-form" in classes
+    assert "form-layout-wide" in classes
 
     order, sections = _sections(form_html)
     assert order == ["Identity", "Schedule", "Options", "Platforms"]

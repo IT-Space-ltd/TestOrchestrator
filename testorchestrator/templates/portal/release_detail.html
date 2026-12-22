@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}{{ release.name }} · {{ product_display_name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <p><a class="button ghost sm" href="{{ url_for('portal.project_detail', project_id=release.project_id, tab='releases') }}">← Back to release</a></p>
 <h1>{{ release.name }} <span class="badge {{ release.status }}">{{ release.status }}</span></h1>

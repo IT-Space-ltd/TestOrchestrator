@@ -77,15 +77,16 @@ def _sectioned_post_forms(html):
     return forms
 
 
-def test_admin_settings_template_inventory_is_wide_and_sectioned():
+def test_admin_settings_template_inventory_is_full_width_and_sectioned():
     css = STYLESHEET.read_text(encoding="utf-8")
     assert ".content.wide { max-width: 96rem; }" in css
     assert ".sectioned-form.form-layout-wide { max-width: none; }" in css
+    assert ".content-wide{max-width:none}" in css
     assert len(ADMIN_SETTINGS_TEMPLATES) == 15
     for template_name in ADMIN_SETTINGS_TEMPLATES:
         text = _template_text(template_name)
-        assert "{% block content_class %}wide{% endblock %}" in text, (
-            f"{template_name} does not opt into the wide settings layout")
+        assert "{% block content_class %}content-wide{% endblock %}" in text, (
+            f"{template_name} does not opt into the full-width settings layout")
         assert "form-layout-wide" in text, (
             f"{template_name} does not use the wide administration form grid")
         for legacy_class in LEGACY_FLOATING_GRIDS:
@@ -93,7 +94,7 @@ def test_admin_settings_template_inventory_is_wide_and_sectioned():
                 f"{template_name} still uses accidental {legacy_class}")
 
 
-def test_every_admin_settings_page_renders_wide_without_legacy_grids(
+def test_every_admin_settings_page_renders_full_width_without_legacy_grids(
         client):
     login(client, ADMIN)
     for template_name, path in ADMIN_SETTINGS_TEMPLATES.items():
@@ -101,7 +102,7 @@ def test_every_admin_settings_page_renders_wide_without_legacy_grids(
         assert page.status_code == 200, (
             f"{template_name} route returned {page.status_code}")
         html = page.get_data(as_text=True)
-        assert 'class="content wide"' in html, (
+        assert 'class="content content-wide"' in html, (
             f"{template_name} rendered narrow content")
         for legacy_class in LEGACY_FLOATING_GRIDS:
             assert legacy_class not in html, (

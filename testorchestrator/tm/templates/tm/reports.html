@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "tm/_issues.html" as issue_ui %}
 {% block title %}Reports · {{ plan.identifier }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 {% macro metric_table(title, rows, first_header) %}
 <section class="card"><h2>{{ title }}</h2>

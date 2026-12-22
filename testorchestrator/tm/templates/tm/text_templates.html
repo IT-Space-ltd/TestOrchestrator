@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}{{ title }}{% if project %} · {{ project.name }}{% endif %}{% endblock %}
-{% block content_class %}wide{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% macro text_template_form(action, prefix, submit_label, target_fields, placeholder_help, row=none) %}
 <form method="post" class="sectioned-form form-layout-wide">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

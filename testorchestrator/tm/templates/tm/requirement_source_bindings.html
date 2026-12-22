@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Requirement sources · {{ spec.title }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <h1>External requirement sources — {{ spec.title }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}

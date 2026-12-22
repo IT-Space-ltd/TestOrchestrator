@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}History · {{ target.label }} · {{ project.name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>History of this record</h1><p class="muted">{{ target.kind }} · <span class="mono">{{ target.label }}</span> — object and child audit entries in time order.</p></div></div>
 {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}{% endwith %}

@@ -2,6 +2,7 @@
 {% import "tm/_attachments.html" as att %}
 {% import "tm/_watch_button.html" as watch_ui with context %}
 {% block title %}{{ spec.title }} · {{ project.name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <h1>{{ spec.title }}</h1>
 <p><span class="badge">{{ spec.status.label }}</span> <span class="badge">{{ spec.type.label }}</span>

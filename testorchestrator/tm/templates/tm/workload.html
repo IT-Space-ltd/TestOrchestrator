@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Workload · {{ plan.identifier }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <h1>Workload — {{ plan.identifier }}</h1>
 {% if rows %}

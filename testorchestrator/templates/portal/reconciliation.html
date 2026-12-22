@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Reconciliation · {{ product_display_name }}{% endblock %}
-{% block content_class %}wide{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <h1>System &rarr; Reconciliation</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Audit exceptions · Arktos Drumlin{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Audit exceptions register</h1><p class="muted">Flagged entries, ownership and signed resolution.</p></div><a class="button secondary" href="{{ url_for('tm.audit_reviews') }}">Audit reviews</a></div>
 {% with messages = get_flashed_messages(with_categories=true) %}{% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}{% endwith %}

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Import preview · {{ project.name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <h1>Import preview — {{ project.name }}</h1>
 <p><strong>{{ counts["create"] }}</strong> to create, <strong>{{ counts["update"] }}</strong> to update, <strong>{{ counts["skip"] }}</strong> to skip.

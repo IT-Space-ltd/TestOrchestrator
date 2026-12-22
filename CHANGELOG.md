@@ -344,6 +344,12 @@
   text, symbols and contrast-checked colour in light/dark themes, and a
   template conformance lint enforcing the design system in regression
   tests.
+- **Consistent full-width working pages:** Drumlin list, tree, detail,
+  report, execution, settings and object create/edit pages now use the
+  uncapped content width, including requirement and test-plan forms. Firn
+  list, table, detail and complex editor pages use the same layout, small
+  handoff/status screens remain deliberately narrow, and document-generation
+  options use a two-column layout instead of stretching into one long column.
 - **Specification tree drag-and-drop moves:** test cases, including a
   checkbox-selected group, can be dragged between suites or back to the
   specification root, and suites can be dragged to reparent their whole

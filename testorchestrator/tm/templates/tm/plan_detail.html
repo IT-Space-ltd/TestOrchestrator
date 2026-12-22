@@ -5,6 +5,7 @@
 {% import "tm/_signature_list.html" as signature_ui %}
 {% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}{{ plan.identifier }} · {{ project.name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 {% macro milestone_inputs(m=None) %}
   <div class="field"><label>Name</label><input type="text" name="name" required maxlength="255" value="{{ m.name if m else '' }}"></div>
@@ -257,7 +258,7 @@
   </table>
   {% if editable %}
   <details><summary class="button secondary sm">New build</summary>
-    <form method="post" action="{{ url_for('tm.build_new', project_id=project.id, plan_id=plan.id) }}" class="form-grid form-medium">
+    <form method="post" action="{{ url_for('tm.build_new', project_id=project.id, plan_id=plan.id) }}" class="form-grid">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="field"><label>Name</label><input type="text" name="name" required maxlength="255"></div>
       <div class="field"><label>Description</label><textarea name="description" rows="2" data-markdown-editor data-template-project="{{ project.id }}" data-template-target="build_description">{{ template_defaults.build_description }}</textarea></div>

@@ -1,11 +1,12 @@
 {% extends "base.html" %}
 {% block title %}{% if plan %}Edit{% else %}New{% endif %} test plan · {{ project.name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <h1>{% if plan %}Edit {{ plan.identifier }}{% else %}New test plan{% endif %} — {{ project.name }}</h1>
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
-<form method="post" class="sectioned-form">
+<form method="post" class="sectioned-form form-layout-wide">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
   <section class="card form-section-card" aria-labelledby="plan-identity-heading">

@@ -2814,6 +2814,14 @@ html[data-theme="dark"] {
   max-width: 72rem;
   overflow-wrap: anywhere;
 }
+
+/* Document generation options use the wide page as two independent
+   option columns rather than one stretched column of checkboxes. */
+.document-options-grid {
+  align-items: start;
+  margin-block: var(--space-3);
+}
+.document-options-grid > section { min-width: 0; }
 .diff {
   overflow-x: auto;
   padding: var(--space-3);

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}XML import preview · {{ project.name }}{% endblock %}
+{% block content_class %}content-wide{% endblock %}
 {% block content %}
 <h1>XML import preview — {{ project.name }}</h1>
 <p><strong>{{ import_session.filename }}</strong> is a <strong>{{ preview.format }}</strong> exchange document.
