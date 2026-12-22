@@ -53,6 +53,7 @@ GX_TEST_FILES = (
     "tests/test_tm_operational_log_acceptance.py",
     "tests/test_tm_alarms.py",
     "tests/test_tm_validation_support.py",
+    "tests/test_tm_delta3_acceptance.py",
 )
 
 REQUIRED_PAYLOAD_FILES = (

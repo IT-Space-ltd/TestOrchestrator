@@ -74,56 +74,61 @@ def upgrade():
     op.create_index("ix_audit_event_values_audit_event_id",
                     "audit_event_values", ["audit_event_id"])
 
-    with op.batch_alter_table("audit_events", schema=None) as batch_op:
-        batch_op.add_column(sa.Column("detail_full", sa.Text(), nullable=False,
-                                      server_default=""))
-        batch_op.add_column(sa.Column("sequence_no", sa.Integer(), nullable=True))
-        batch_op.add_column(sa.Column("actor_user_id", sa.Integer(), nullable=True))
-        batch_op.add_column(sa.Column("actor_key", sa.String(length=64), nullable=False,
-                                      server_default=""))
-        batch_op.add_column(sa.Column("event_code", sa.String(length=96), nullable=False,
-                                      server_default=""))
-        batch_op.add_column(sa.Column("object_type", sa.String(length=64), nullable=False,
-                                      server_default=""))
-        batch_op.add_column(sa.Column("object_id", sa.String(length=128), nullable=False,
-                                      server_default=""))
-        batch_op.add_column(sa.Column("project_id", sa.String(length=64), nullable=False,
-                                      server_default=""))
-        batch_op.add_column(sa.Column("outcome", sa.String(length=16), nullable=False,
-                                      server_default="success"))
-        batch_op.add_column(sa.Column("source", sa.String(length=16), nullable=False,
-                                      server_default="system"))
-        batch_op.add_column(sa.Column("request_id", sa.String(length=64), nullable=False,
-                                      server_default=""))
-        batch_op.add_column(sa.Column("session_id", sa.String(length=64), nullable=False,
-                                      server_default=""))
-        batch_op.add_column(sa.Column("token_id", sa.String(length=64), nullable=False,
-                                      server_default=""))
-        batch_op.add_column(sa.Column("reason", sa.Text(), nullable=False,
-                                      server_default=""))
-        batch_op.add_column(sa.Column("changes_json", sa.Text(), nullable=False,
-                                      server_default="{}"))
-        batch_op.add_column(sa.Column("content_reference", sa.String(length=256),
-                                      nullable=False, server_default=""))
-        batch_op.add_column(sa.Column("content_hash", sa.String(length=64),
-                                      nullable=False, server_default=""))
-        batch_op.add_column(sa.Column("is_legacy", sa.Boolean(), nullable=False,
-                                      server_default=sa.false()))
-        batch_op.add_column(sa.Column("previous_hash", sa.String(length=64),
-                                      nullable=False, server_default=""))
-        batch_op.add_column(sa.Column("record_hash", sa.String(length=64),
-                                      nullable=False, server_default=""))
-        batch_op.create_foreign_key(
-            "fk_audit_events_actor_user_id", "users", ["actor_user_id"], ["id"])
-        batch_op.create_index("ix_audit_events_sequence_no", ["sequence_no"], unique=True)
-        batch_op.create_index("ix_audit_events_actor_user_id", ["actor_user_id"])
-        batch_op.create_index("ix_audit_events_event_code", ["event_code"])
-        batch_op.create_index("ix_audit_events_object_id", ["object_id"])
-        batch_op.create_index("ix_audit_events_project_id", ["project_id"])
-        batch_op.create_index("ix_audit_events_outcome", ["outcome"])
-        batch_op.create_index("ix_audit_events_source", ["source"])
-        batch_op.create_index("ix_audit_events_request_id", ["request_id"])
-        batch_op.create_index("ix_audit_events_is_legacy", ["is_legacy"])
+    sqlite = op.get_bind().dialect.name == "sqlite"
+    op.add_column("audit_events", sa.Column(
+        "detail_full", sa.Text(), nullable=False, server_default=""))
+    op.add_column("audit_events", sa.Column("sequence_no", sa.Integer(), nullable=True))
+    op.add_column("audit_events", sa.Column(
+        "actor_key", sa.String(length=64), nullable=False, server_default=""))
+    op.add_column("audit_events", sa.Column(
+        "event_code", sa.String(length=96), nullable=False, server_default=""))
+    op.add_column("audit_events", sa.Column(
+        "object_type", sa.String(length=64), nullable=False, server_default=""))
+    op.add_column("audit_events", sa.Column(
+        "object_id", sa.String(length=128), nullable=False, server_default=""))
+    op.add_column("audit_events", sa.Column(
+        "project_id", sa.String(length=64), nullable=False, server_default=""))
+    op.add_column("audit_events", sa.Column(
+        "outcome", sa.String(length=16), nullable=False, server_default="success"))
+    op.add_column("audit_events", sa.Column(
+        "source", sa.String(length=16), nullable=False, server_default="system"))
+    op.add_column("audit_events", sa.Column(
+        "request_id", sa.String(length=64), nullable=False, server_default=""))
+    op.add_column("audit_events", sa.Column(
+        "session_id", sa.String(length=64), nullable=False, server_default=""))
+    op.add_column("audit_events", sa.Column(
+        "token_id", sa.String(length=64), nullable=False, server_default=""))
+    op.add_column("audit_events", sa.Column(
+        "reason", sa.Text(), nullable=False, server_default=""))
+    op.add_column("audit_events", sa.Column(
+        "changes_json", sa.Text(), nullable=False, server_default="{}"))
+    op.add_column("audit_events", sa.Column(
+        "content_reference", sa.String(length=256), nullable=False, server_default=""))
+    op.add_column("audit_events", sa.Column(
+        "content_hash", sa.String(length=64), nullable=False, server_default=""))
+    op.add_column("audit_events", sa.Column(
+        "is_legacy", sa.Boolean(), nullable=False, server_default=sa.false()))
+    op.add_column("audit_events", sa.Column(
+        "previous_hash", sa.String(length=64), nullable=False, server_default=""))
+    op.add_column("audit_events", sa.Column(
+        "record_hash", sa.String(length=64), nullable=False, server_default=""))
+    if sqlite:
+        op.execute(
+            "ALTER TABLE audit_events ADD COLUMN actor_user_id INTEGER REFERENCES users(id)")
+    else:
+        op.add_column("audit_events", sa.Column("actor_user_id", sa.Integer(), nullable=True))
+        op.create_foreign_key(
+            "fk_audit_events_actor_user_id", "audit_events", "users",
+            ["actor_user_id"], ["id"])
+    op.create_index("ix_audit_events_sequence_no", "audit_events", ["sequence_no"], unique=True)
+    op.create_index("ix_audit_events_actor_user_id", "audit_events", ["actor_user_id"])
+    op.create_index("ix_audit_events_event_code", "audit_events", ["event_code"])
+    op.create_index("ix_audit_events_object_id", "audit_events", ["object_id"])
+    op.create_index("ix_audit_events_project_id", "audit_events", ["project_id"])
+    op.create_index("ix_audit_events_outcome", "audit_events", ["outcome"])
+    op.create_index("ix_audit_events_source", "audit_events", ["source"])
+    op.create_index("ix_audit_events_request_id", "audit_events", ["request_id"])
+    op.create_index("ix_audit_events_is_legacy", "audit_events", ["is_legacy"])
 
     op.execute(sa.text("UPDATE audit_events SET is_legacy = :legacy")
                .bindparams(legacy=True))

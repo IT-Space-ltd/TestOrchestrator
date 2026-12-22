@@ -210,6 +210,20 @@ class AuditEvent(db.Model):
         db.Index("ix_audit_events_source_outcome_date",
                  "source", "outcome", "occurred_at"),
         db.Index("ix_audit_events_event", "event"),
+        db.Index("ix_audit_events_occurred_id", "occurred_at", "id"),
+        db.Index("ix_audit_events_actor_identity_id",
+                 db.text("coalesce(nullif(actor_key, ''), username)"), "id"),
+        db.Index("ix_audit_events_actor_identity_date_id",
+                 db.text("coalesce(nullif(actor_key, ''), username)"),
+                 "occurred_at", "id"),
+        db.Index("ix_audit_events_event_code_id_occurred",
+                 "event_code", "id", "occurred_at"),
+        db.Index("ix_audit_events_object_type_id_occurred_id",
+                 "object_type", "object_id", "occurred_at", "id"),
+        db.Index("ix_audit_events_project_source_outcome_id",
+                 "project_id", "source", "outcome", "id"),
+        db.Index("ix_audit_events_request_occurred_id",
+                 "request_id", "occurred_at", "id"),
     )
 
 

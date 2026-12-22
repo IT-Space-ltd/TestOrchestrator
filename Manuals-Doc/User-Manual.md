@@ -2880,6 +2880,28 @@ requires audit review before build closure, closure is refused until all
 in-scope audit entries have been covered by completed reviews; correct the
 coverage gap rather than deleting or editing immutable evidence.
 
+Administrators and Test Managers use **Test Management → Audit reviews** for
+the review workspace. The workspace can create scoped reviews, inspect entries
+in time order, flag and resolve exceptions with the required signature, and
+review coverage gaps. Entries created by the reviewer remain visible but are
+not covered by that same reviewer's sign-off; another authorised reviewer must
+cover them.
+
+The same workspace shows audit-chain and operational-log integrity panels.
+**Run verification in background** starts the check without blocking ordinary
+work, and the latest completed result is shown as verified or with the exact
+first failing sequence. This capability does not open the administrator-only
+live audit/log screens and does not permit seal, retention or anchoring
+configuration.
+
+Export panels on the review workspace let Administrators and Test Managers
+export filtered audit evidence as CSV, JSON or PDF and filtered operational-log
+evidence as CSV or JSON Lines. Every export uses the same bounded snapshot,
+fixed filters, row caps and audited background-job mechanism as the
+administrator screens. Non-administrator exporters can download only export
+jobs they created themselves. Audit and log rows remain read-only; an export
+is evidence output, not an editing mechanism.
+
 Test cases, requirements, plans, builds and executions provide a **History**
 view. It shows audit evidence attached to that object and
 its relevant child records in a stable time-ordered table, including actor,

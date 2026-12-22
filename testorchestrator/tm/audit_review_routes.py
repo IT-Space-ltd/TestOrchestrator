@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from flask import abort, flash, redirect, render_template, request, url_for
+from flask import (abort, current_app, flash, redirect, render_template,
+                   request, url_for)
 from flask_login import current_user, login_required
 
 from ..audit_review import (CRITICAL_EVENT_GROUPS, EVENT_CATEGORIES,
@@ -34,6 +35,11 @@ def _require_audit_reviewer():
 
 def _require_exception_resolver():
     if not audit_governance_capable(current_user, "audit.exceptions.resolve"):
+        abort(403)
+
+
+def _require_integrity_runner():
+    if not audit_governance_capable(current_user, "audit.integrity.run"):
         abort(403)
 
 
@@ -110,10 +116,43 @@ def audit_reviews():
     if status in {REVIEW_OPEN, REVIEW_COMPLETED}:
         query = query.filter_by(status=status)
     pagination = query.paginate(page=page, per_page=50, error_out=False)
+    from ..audit_integrity import integrity_display_status
+    from ..op_log_integrity import operational_integrity_display_status
     return render_template(
         "tm/audit_reviews.html", reviews=pagination.items,
         pagination=pagination, status=status,
+        integrity=integrity_display_status(),
+        operational_integrity=operational_integrity_display_status(),
         result_labels=REVIEW_RESULT_LABELS)
+
+
+@tm_bp.route("/audit-reviews/integrity/verify", methods=["POST"])
+@login_required
+def audit_review_integrity_verify():
+    """Start the audit-chain verification available to authorised reviewers."""
+    _require_integrity_runner()
+    from ..audit_integrity import start_integrity_verification
+    _run_id, started = start_integrity_verification(
+        current_app._get_current_object(), trigger_source="manual",
+        actor_user_id=current_user.id, actor_key=current_user.username)
+    flash("Audit integrity verification started in the background." if started
+          else "An audit integrity verification is already running.", "info")
+    return redirect(url_for("tm.audit_reviews"))
+
+
+@tm_bp.route("/audit-reviews/operational-integrity/verify", methods=["POST"])
+@login_required
+def audit_review_operational_integrity_verify():
+    """Start the operational-chain verification available to authorised reviewers."""
+    _require_integrity_runner()
+    from ..op_log_integrity import start_operational_integrity_verification
+    _run_id, started = start_operational_integrity_verification(
+        current_app._get_current_object(), trigger_source="manual",
+        actor_user_id=current_user.id, actor_key=current_user.username)
+    flash("Operational-log integrity verification started in the background."
+          if started else
+          "An operational-log integrity verification is already running.", "info")
+    return redirect(url_for("tm.audit_reviews"))
 
 
 @tm_bp.route("/audit-reviews/new", methods=["GET", "POST"])

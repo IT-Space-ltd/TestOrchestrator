@@ -679,8 +679,16 @@ def test_validation_browser_overview_and_pack_download(app, client):
     assert "## GX-G01" in trace
     assert "No automated test entry is recorded" in trace
     assert "## GX-MIG-04" in trace
-    assert "pending-scale-evidence" in trace
-    assert "5,000,000 audit rows" in trace
+    assert ("tests/test_tm_delta3_acceptance.py::"
+            "test_shipped_scale_evidence_meets_acceptance_thresholds") in trace
+    assert "pending-scale-evidence" not in trace
+    scale_evidence = json.loads(archive.read(
+        "docs/tm/evidence/delta3-scale-performance.json").decode())
+    assert scale_evidence["result"] == "pass"
+    migration = scale_evidence["migration_rehearsal"]
+    assert migration["generated_legacy_rows"] == 5_000_000
+    assert migration["duration_seconds"] < (
+        scale_evidence["thresholds"]["migration_maintenance_window_seconds"])
 
 
 def test_validation_rest_parity_and_openapi(app, client):

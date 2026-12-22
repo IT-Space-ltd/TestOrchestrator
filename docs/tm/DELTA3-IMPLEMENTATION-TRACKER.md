@@ -15,7 +15,7 @@ Queue rows: T78–T88 in `.devin/TestOrchestrator-Task.md`. Every requirement is
 | T83 | GX-SIG | Electronic signatures with fresh re-authentication | done |
 | T84 | GX-REV | Audit review, exceptions, coverage, record history tabs, search, exports | done |
 | T85 | GX-VAL | Validation pack, ALCOA+, system info, install verification, config baseline, periodic report | done |
-| T86 | section 12 | Final acceptance pass including performance evidence | pending |
+| T86 | section 12 | Final acceptance pass including performance evidence | done |
 
 Dependency order rationale: T78 is the foundation everything builds on.
 T79 chains the records T78 writes. T81 extends the chain rules to the

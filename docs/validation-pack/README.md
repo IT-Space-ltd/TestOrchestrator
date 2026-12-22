@@ -10,6 +10,8 @@ This validation pack is shipped with every release of Arktos Cryosphere. It is w
 | `risk-assessment.md` | Pre-filled risk assessment for audit, electronic-signature and log functions |
 | `operational-verification.md` | Installation verification and operational verification scripts for every GX requirement, with expected results |
 | `traceability-matrix.md` | Requirement-to-test traceability matrix |
+| `../tm/DELTA3-ACCEPTANCE-MATRIX.md` | Final acceptance criteria, permission-matrix and negative-proof evidence with measured performance numbers |
+| `../tm/evidence/delta3-scale-performance.json` | Machine-readable scale, performance and 5,000,000-row migration rehearsal evidence |
 | `CHANGELOG.md` | Release notes for the exact product line, shipped at the archive root |
 | `release-notes-impact.md` | Change-impact classification scheme and validation-relevant release impact assessment |
 | `known-issues.md` | Known issues and operational caveats for the release |

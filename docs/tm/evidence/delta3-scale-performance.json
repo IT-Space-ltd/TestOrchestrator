@@ -1,0 +1,130 @@
+{
+  "environment": {
+    "cpu_count": 12,
+    "machine": "x86_64",
+    "platform": "Linux-7.0.0-44-generic-x86_64-with-glibc2.39",
+    "processor": "x86_64",
+    "python": "3.12.3",
+    "sqlite": "3.45.1"
+  },
+  "findings": [],
+  "fixtures": {
+    "chain_database_bytes": 9348399104,
+    "chain_generation": {
+      "generation_seconds": 63.011312246999296,
+      "rows": 1000000,
+      "tip_hash": "8bde929cc67b05c8874a6c2fcdb7b5b5599722af0c6a8241df7c55ad8f49ba0d"
+    },
+    "search_extension_generation": {
+      "appended_rows": 3999589,
+      "generation_seconds": 501.39866469700064,
+      "rows": 5000000,
+      "tip_hash": "0834bf00afe68e29454e3015d347825834fe8cd80778a73dd7011811947c9c0a"
+    }
+  },
+  "generated_at": "2026-12-22T04:19:03.705697+00:00",
+  "generator": "scripts/gx_scale_acceptance.py",
+  "migration_rehearsal": {
+    "chain_start_rows": 1,
+    "database_bytes": 3842473984,
+    "duration_seconds": 216.72487781399832,
+    "fixture_generation_seconds": 13.15966767300415,
+    "generated_legacy_rows": 5000000,
+    "legacy_rows_marked": true,
+    "legacy_rows_with_chain_hashes": 0,
+    "phase_seconds": {
+      "audit_foundation_seconds": 60.851029443998414,
+      "integrity_chain_seconds": 48.93671748100314,
+      "remaining_head_seconds": 106.93710100200406
+    },
+    "row_count": 5000001,
+    "verification_checked_count": 1,
+    "verification_failure": "",
+    "verification_seconds": 59.90688901600515,
+    "verification_status": "verified"
+  },
+  "performance": {
+    "audit_search": {
+      "mean_seconds": 0.07796962987777079,
+      "p95_seconds": 0.2705596079977113,
+      "row_count": 5000002,
+      "samples_per_shape": 30,
+      "shapes": {
+        "actor_date": {
+          "max_seconds": 0.13245678399835015,
+          "mean_seconds": 0.02207336913367423,
+          "p95_seconds": 0.0862853609942249,
+          "samples": 30
+        },
+        "date_newest": {
+          "max_seconds": 0.06981794600142166,
+          "mean_seconds": 0.050192539899580876,
+          "p95_seconds": 0.06777103899366921,
+          "samples": 30
+        },
+        "event_code_date": {
+          "max_seconds": 2.8679575960049988,
+          "mean_seconds": 0.3638142360667795,
+          "p95_seconds": 0.40792810599668883,
+          "samples": 30
+        },
+        "object_exact": {
+          "max_seconds": 0.01955766400351422,
+          "mean_seconds": 0.010321780466620111,
+          "p95_seconds": 0.01909530199918663,
+          "samples": 30
+        },
+        "project_outcome_source": {
+          "max_seconds": 0.022438831001636572,
+          "mean_seconds": 0.010018668367168478,
+          "p95_seconds": 0.019850176002364606,
+          "samples": 30
+        },
+        "request_exact": {
+          "max_seconds": 0.023009176999039482,
+          "mean_seconds": 0.011397185332801504,
+          "p95_seconds": 0.020111830002861097,
+          "samples": 30
+        }
+      },
+      "slowest_seconds": 2.8679575960049988
+    },
+    "audit_write": {
+      "max_ms": 23.73528099997202,
+      "mean_ms": 3.0029957749138703,
+      "p50_ms": 2.307083996129222,
+      "p95_ms": 3.596295995521359,
+      "row_count": 1000210,
+      "samples": 200,
+      "warmup_mean_ms": 4.4836465996922925
+    },
+    "verification": {
+      "checked_count": 1000210,
+      "concurrent_write_max_ms": 28.23074699699646,
+      "concurrent_write_mean_ms": 3.6789709651566227,
+      "concurrent_write_p95_ms": 8.10452199948486,
+      "concurrent_write_samples": 200,
+      "duration_seconds": 22.7395306239996,
+      "failure_message": "",
+      "initial_chain_rows": 1000210,
+      "run_id": "f5a8f215cc4e4b809f3149325c4a8719",
+      "status": "verified",
+      "write_overlap_seconds": 0.7380535679985769
+    }
+  },
+  "requested_scale": {
+    "chain_rows": 1000000,
+    "migration_rows": 5000000,
+    "search_rows": 5000000,
+    "search_samples": 30,
+    "write_samples": 200
+  },
+  "result": "pass",
+  "schema_version": 1,
+  "thresholds": {
+    "audit_search_seconds": 5.0,
+    "audit_write_p95_ms": 50.0,
+    "migration_maintenance_window_seconds": 900,
+    "verification_seconds": 600.0
+  }
+}

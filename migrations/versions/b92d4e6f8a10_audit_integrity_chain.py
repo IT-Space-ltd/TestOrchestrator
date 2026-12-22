@@ -17,7 +17,8 @@ from alembic import op
 import sqlalchemy as sa
 
 from testorchestrator.audit_integrity import (
-    ZERO_HASH, canonical_json, compute_record_hash, legacy_range_hash)
+    ZERO_HASH, canonical_json, compute_record_hash,
+    legacy_range_hash_and_count)
 
 revision = "b92d4e6f8a10"
 down_revision = "a81f3c5d7e92"
@@ -79,11 +80,15 @@ def _create_tables():
                     "audit_integrity_runs", ["first_failing_sequence"])
 
 
-def _legacy_rows(connection):
-    selected = connection.execute(sa.text(
-        "SELECT id, occurred_at, username, event, detail, detail_full "
-        "FROM audit_events ORDER BY id")).mappings().all()
-    return [SimpleNamespace(**dict(row)) for row in selected]
+def _iter_legacy_rows(connection):
+    """Stream pre-chain rows in id order without materialising the range."""
+    selected = (connection.execution_options(stream_results=True)
+                .execute(sa.text(
+                    "SELECT id, occurred_at, username, event, detail, detail_full "
+                    "FROM audit_events ORDER BY id"))
+                .mappings().yield_per(1000))
+    for row in selected:
+        yield SimpleNamespace(**dict(row))
 
 
 def _insert_chain_start(connection):
@@ -92,18 +97,19 @@ def _insert_chain_start(connection):
     # compatibility content remains byte-for-byte unchanged.
     connection.execute(sa.text(
         "UPDATE audit_events SET is_legacy = :legacy "
-        "WHERE sequence_no IS NULL OR record_hash = ''"),
+        "WHERE (sequence_no IS NULL OR record_hash = '') "
+        "AND is_legacy <> :legacy"),
         {"legacy": True})
-    rows = _legacy_rows(connection)
-    legacy_hash = legacy_range_hash(rows)
+    legacy_hash, legacy_count = legacy_range_hash_and_count(
+        _iter_legacy_rows(connection))
     highest = connection.execute(sa.text(
         "SELECT MAX(sequence_no) FROM audit_events")).scalar()
     sequence = 0 if highest is None else int(highest) + 1
     when = datetime.now(timezone.utc)
-    detail = (f"Audit integrity chain started; {len(rows)} legacy pre-chain "
+    detail = (f"Audit integrity chain started; {legacy_count} legacy pre-chain "
               f"record(s) sealed with SHA-256 {legacy_hash}.")
     changes = {
-        "legacy_record_count": len(rows),
+        "legacy_record_count": legacy_count,
         "legacy_range_sha256": legacy_hash,
         "chain_format": "audit-record-sha256-v1",
     }

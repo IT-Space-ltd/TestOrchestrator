@@ -18,7 +18,8 @@
       "tests/test_tm_operational_log_acceptance.py::test_rest_method_parity_and_openapi_completeness_acceptance",
       "tests/test_tm_operational_log_gx.py::test_operational_log_rest_parity_permissions_and_openapi",
       "tests/test_tm_time_handling.py::test_time_monitor_rest_parity_and_openapi",
-      "tests/test_tm_validation_support.py::test_validation_rest_parity_and_openapi"
+      "tests/test_tm_validation_support.py::test_validation_rest_parity_and_openapi",
+      "tests/test_tm_delta3_acceptance.py::test_audit_integrity_run_permission_matrix_browser_and_rest"
     ],
     "GX-G05": [],
     "GX-ALM-01": [
@@ -63,7 +64,8 @@
     ],
     "GX-AUD-03": [
       "tests/test_tm_audit_foundation.py::test_mandatory_reason_refusal_and_policy_extension",
-      "tests/test_tm_audit_foundation.py::test_suite_delete_requires_reason_and_keeps_suite_on_refusal"
+      "tests/test_tm_audit_foundation.py::test_suite_delete_requires_reason_and_keeps_suite_on_refusal",
+      "tests/test_tm_delta3_acceptance.py::test_mandatory_reason_baseline_is_enumerated_and_refused_without_reason"
     ],
     "GX-AUD-04": [
       "tests/test_tm_audit_foundation.py::test_rich_record_identity_changes_redaction_and_legacy_mapping",
@@ -106,7 +108,8 @@
     ],
     "GX-INT-05": [
       "tests/test_tm_audit_integrity.py::test_sqlite_database_barrier_rejects_update_and_delete",
-      "tests/test_tm_validation_support.py::test_validation_evidence_tables_reject_mutation_on_sqlite"
+      "tests/test_tm_validation_support.py::test_validation_evidence_tables_reject_mutation_on_sqlite",
+      "tests/test_tm_delta3_acceptance.py::test_direct_audit_database_manipulation_reports_first_failing_sequence"
     ],
     "GX-INT-06": [
       "tests/test_tm_audit_integrity.py::test_rest_parity_config_seal_verify_openapi",
@@ -114,10 +117,12 @@
     ],
     "GX-INT-07": [
       "tests/test_tm_audit_integrity.py::test_verification_reports_exact_first_changed_sequence",
-      "tests/test_tm_operational_log_gx.py::test_enriched_entries_truncation_and_chain_tamper_detection"
+      "tests/test_tm_operational_log_gx.py::test_enriched_entries_truncation_and_chain_tamper_detection",
+      "tests/test_tm_delta3_acceptance.py::test_direct_audit_database_manipulation_reports_first_failing_sequence"
     ],
     "GX-INT-08": [
-      "tests/test_tm_validation_support.py::test_restore_report_links_post_restore_verification"
+      "tests/test_tm_validation_support.py::test_restore_report_links_post_restore_verification",
+      "tests/test_tm_delta3_acceptance.py::test_restore_preserves_audit_history_and_automatic_verification_passes"
     ],
     "GX-INT-09": [
       "tests/test_tm_audit_integrity.py::test_clock_never_goes_backwards_and_anomaly_is_chained"
@@ -170,7 +175,11 @@
     "GX-MIG-03": [
       "tests/test_tm_audit_foundation.py::test_legacy_rows_are_marked_in_audit_ui_and_export_rows"
     ],
-    "GX-MIG-04": [],
+    "GX-MIG-04": [
+      "tests/test_tm_delta3_acceptance.py::test_migration_maintenance_window_is_stated_before_install_and_update",
+      "tests/test_tm_delta3_acceptance.py::test_scale_harness_small_end_to_end",
+      "tests/test_tm_delta3_acceptance.py::test_shipped_scale_evidence_meets_acceptance_thresholds"
+    ],
     "GX-REV-01": [
       "tests/test_tm_audit_review.py::test_signed_review_completion_covers_entries_but_not_reviewers_own",
       "tests/test_tm_audit_review.py::test_rest_review_parity_openapi_and_history"
@@ -202,7 +211,9 @@
     ],
     "GX-REV-10": [
       "tests/test_tm_audit_review.py::test_rest_review_parity_openapi_and_history",
-      "tests/test_tm_audit_foundation.py::test_audit_rest_parity_catalogue_filters_and_reason_policy"
+      "tests/test_tm_audit_foundation.py::test_audit_rest_parity_catalogue_filters_and_reason_policy",
+      "tests/test_tm_delta3_acceptance.py::test_audit_search_scale_indexes_and_legacy_actor_fallback",
+      "tests/test_tm_delta3_acceptance.py::test_shipped_scale_evidence_meets_acceptance_thresholds"
     ],
     "GX-REV-11": [
       "tests/test_tm_audit_review.py::test_audit_json_csv_and_pdf_exports_have_metadata_and_hashes",
@@ -230,7 +241,8 @@
     ],
     "GX-SIG-06": [
       "tests/test_tm_signatures.py::test_xml_results_export_carries_signature_evidence",
-      "tests/test_tm_validation_support.py::test_periodic_report_content_and_signing_api"
+      "tests/test_tm_validation_support.py::test_periodic_report_content_and_signing_api",
+      "tests/test_tm_signatures.py::test_api_signed_result_correction_supersedes_without_altering_original"
     ],
     "GX-SIG-07": [
       "tests/test_tm_signatures.py::test_failed_signing_attempts_count_toward_login_lockout"
@@ -283,11 +295,5 @@
       "tests/test_tm_validation_support.py::test_validation_rest_parity_and_openapi"
     ]
   },
-  "pending_evidence": {
-    "GX-MIG-04": {
-      "status": "pending-scale-evidence",
-      "evidence_needed": "Measured migration rehearsal on a database with at least 5,000,000 audit rows, including the administrator-visible maintenance-window expectation and resulting user-impact evidence.",
-      "note": "No small automated pytest is claimed for this scale requirement in this package. Treat the requirement as unclosed until the final acceptance scale evidence is attached."
-    }
-  }
+  "pending_evidence": {}
 }

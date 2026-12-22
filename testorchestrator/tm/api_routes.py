@@ -23,6 +23,7 @@ from flask import Blueprint, current_app, g, jsonify, request, send_file
 from sqlalchemy.orm import selectinload
 from werkzeug.exceptions import HTTPException
 
+from ..audit_search import audit_actor_expression, paginate_audit_query
 from ..audit_foundation import (AuditReasonRequired, AuditWriteError,
                                 changed_object_fields, created_object_fields,
                                 snapshot_object_fields, write_audit_record)
@@ -161,6 +162,7 @@ EXECUTION_NOT_FOUND_MESSAGE = "execution not found"
 ERROR_RESPONSE_REF = "#/components/responses/Error"
 PLAN_READ_ONLY_MESSAGE = "completed and archived plans are read-only"
 JSON_MEDIA_TYPE = "application/json"
+CSV_EXPORT_MIMETYPE = "text/csv; charset=utf-8"
 OPERATIONAL_LOG_BASE_PATH = "/operational-log"
 OPERATIONAL_LOG_EVENTS_PATH = OPERATIONAL_LOG_BASE_PATH + "/events"
 OPERATIONAL_LOG_RETENTION_PATH = OPERATIONAL_LOG_BASE_PATH + "/retention"
@@ -172,6 +174,8 @@ EXECUTION_SCHEMA_REF = "#/components/schemas/Execution"
 AUDIT_REASON_POLICIES_PATH = "/audit/reason-policies"
 AUDIT_REVIEW_CAPABILITY = "audit.review"
 AUDIT_EXPORT_CAPABILITY = "audit.export"
+AUDIT_INTEGRITY_RUN_CAPABILITY = "audit.integrity.run"
+OPERATIONAL_EXPORT_JOB_NOT_FOUND_MESSAGE = "operational-log export job not found"
 AUDIT_EXPORT_JOB_NOT_FOUND_MESSAGE = "audit export job not found"
 AUDIT_REVIEWS_PATH = "/audit/reviews"
 AUDIT_REVIEW_SETTINGS_PATH = "/audit/review-settings"
@@ -922,8 +926,7 @@ def _apply_audit_actor_filter(query):
     actor = (request.args.get("actor") or "").strip()
     if not actor:
         return query
-    return query.filter(db.or_(AuditEvent.actor_key == actor,
-                               AuditEvent.username == actor))
+    return query.filter(audit_actor_expression() == actor)
 
 
 def _apply_audit_date_filters(query):
@@ -944,29 +947,16 @@ def _apply_audit_event_filter(query):
                                AuditEvent.event_code == event))
 
 
-def _apply_audit_ordering(query):
-    sort_columns = {
-        "actor": AuditEvent.actor_key,
-        "event": AuditEvent.event_code,
-        "object": AuditEvent.object_type,
-        "project": AuditEvent.project_id,
-        "outcome": AuditEvent.outcome,
-        "source": AuditEvent.source,
-        "request_id": AuditEvent.request_id,
-        "date": AuditEvent.occurred_at,
-    }
+def _audit_sort_request():
     sort = (request.args.get("sort") or "date").strip()
-    column = sort_columns.get(sort)
-    if column is None:
+    if sort not in {"actor", "event", "object", "project", "outcome",
+                    "source", "request_id", "date"}:
         raise APIError(400, "validation",
                        "sort must be actor, event, object, project, outcome, source, request_id or date")
     direction = (request.args.get("direction") or "desc").strip()
     if direction not in {"asc", "desc"}:
         raise APIError(400, "validation", "direction must be asc or desc")
-    ascending = direction == "asc"
-    primary = column.asc() if ascending else column.desc()
-    tiebreaker = AuditEvent.id.asc() if ascending else AuditEvent.id.desc()
-    return query.order_by(primary, tiebreaker)
+    return sort, direction
 
 
 def _filtered_audit_query():
@@ -976,7 +966,7 @@ def _filtered_audit_query():
     query = _apply_audit_actor_filter(query)
     query = _apply_audit_date_filters(query)
     query = _apply_audit_event_filter(query)
-    return _apply_audit_ordering(query)
+    return query
 
 
 def _audit_read(filters_description=""):
@@ -1235,8 +1225,14 @@ def api_validation_pack_index():
 def api_audit_events_list():
     """Read the installation audit trail with administrator-only parity."""
     _require_audit_admin()
-    query = _filtered_audit_query()
-    response = paginated(query, _audit_event_json)
+    page, per_page = pagination_args()
+    sort, direction = _audit_sort_request()
+    rows, total = paginate_audit_query(
+        _filtered_audit_query(), page, per_page, sort, direction)
+    pages = (total + per_page - 1) // per_page if total else 0
+    response = jsonify(items=[_audit_event_json(row) for row in rows],
+                       pagination={"page": page, "per_page": per_page,
+                                   "total": total, "pages": pages})
     filter_bits = ",".join(sorted(
         key for key in ("q", "event_code", "project_id", "outcome", "source",
                         "request_id", "object_type", "object_id", "actor",
@@ -1365,7 +1361,7 @@ def api_audit_integrity_seal_create():
 @tm_api_required
 def api_audit_integrity_verifications():
     """List completed audit-chain verification reports."""
-    _require_audit_admin()
+    _require_audit_capability(AUDIT_INTEGRITY_RUN_CAPABILITY)
     from ..audit_integrity import verification_json
     query = AuditIntegrityRun.query.order_by(
         AuditIntegrityRun.finished_at.desc(), AuditIntegrityRun.id.desc())
@@ -1378,7 +1374,7 @@ def api_audit_integrity_verifications():
 @tm_api_required
 def api_audit_integrity_verify_start():
     """Start a non-blocking on-demand audit-chain verification."""
-    _require_audit_admin()
+    _require_audit_capability(AUDIT_INTEGRITY_RUN_CAPABILITY)
     from ..audit_integrity import start_integrity_verification
     run_id, started = start_integrity_verification(
         current_app._get_current_object(), trigger_source="manual",
@@ -1392,7 +1388,7 @@ def api_audit_integrity_verify_start():
 @tm_api_required
 def api_audit_integrity_verification_get(run_id):
     """Read one running or completed audit-chain verification report."""
-    _require_audit_admin()
+    _require_audit_capability(AUDIT_INTEGRITY_RUN_CAPABILITY)
     from ..audit_integrity import running_verification, verification_json
     row = db.session.get(AuditIntegrityRun, run_id)
     if row is not None:
@@ -1767,7 +1763,7 @@ def api_audit_export_create():
     return current_app.response_class(
         logexport.stream_csv(app, "audit", filters, cutoff, max_id,
                              username=current_api_user().username),
-        mimetype="text/csv; charset=utf-8",
+        mimetype=CSV_EXPORT_MIMETYPE,
         headers={"Content-Disposition": f"attachment; filename={filename}"})
 
 
@@ -1849,6 +1845,43 @@ def _filtered_operational_log_query():
     if end is not None:
         filters["until"] = end
     return logs.query(filters)
+
+
+def _operational_export_filters(raw) -> dict:
+    """Validate REST operational-export filters using the public event-filter names."""
+    if not isinstance(raw, dict):
+        raise APIError(400, "validation", "filters must be an object")
+    allowed = {"q", "severity", "component", "category", "project_id",
+               "execution_id", "worker_id", "correlation_id", "request_id",
+               "event_code", "outcome", "from", "to"}
+    unknown = sorted(set(raw) - allowed)
+    if unknown:
+        raise APIError(400, "validation",
+                       "unknown operational-log export filter(s): " + ", ".join(unknown))
+    filters = {}
+    for key in ("q", "severity", "component", "category", "project_id",
+                "execution_id", "worker_id", "event_code", "outcome"):
+        value = raw.get(key)
+        if value not in (None, ""):
+            filters[key] = str(value)
+    correlation = raw.get("correlation_id", raw.get("request_id"))
+    if correlation not in (None, ""):
+        filters["correlation_id"] = str(correlation)
+    start = _audit_date_bound(str(raw.get("from") or "").strip())
+    end = _audit_date_bound(str(raw.get("to") or "").strip(), end=True)
+    if start is not None:
+        filters["since"] = start
+    if end is not None:
+        filters["until"] = end
+    return filters
+
+
+def _operational_export_job_json(job) -> dict:
+    return {"id": job.id, "status": job.status,
+            "row_count": job.row_count, "format": job.format,
+            "error": job.error,
+            "created_at": iso(job.created_at),
+            "expires_at": iso(job.expires_at)}
 
 
 def _operational_archive_json(row):
@@ -1939,11 +1972,103 @@ def api_operational_log_events():
     return response
 
 
+@tm_api_bp.post("/operational-log/exports")
+@tm_api_required
+def api_operational_log_export_create():
+    """Create an operational-log export as CSV or open JSON Lines."""
+    _require_audit_capability(AUDIT_EXPORT_CAPABILITY)
+    from .. import logexport
+    data = json_body() if request.data else {}
+    export_format = str(data.get("format") or "csv").lower()
+    if export_format not in {"csv", "jsonl"}:
+        raise APIError(400, "validation",
+                       "operational-log export format must be csv or jsonl")
+    raw_filters = data.get("filters")
+    filters = _operational_export_filters(
+        {} if raw_filters is None else raw_filters)
+    try:
+        mode, job, count, cutoff, max_id = logexport.request_export(
+            "operational", filters, current_api_user().username,
+            tz_name=str(data.get("timezone") or "UTC"), commit=False,
+            export_format=export_format)
+    except ValueError as exc:
+        raise APIError(400, "validation", str(exc)) from exc
+    except logexport.TooManyRowsError as exc:
+        db.session.rollback()
+        raise APIError(409, "too_many_rows", str(exc),
+                       {"count": exc.count, "cap": exc.cap}) from exc
+    except logexport.BusyError as exc:
+        db.session.rollback()
+        raise APIError(409, "busy", "another large export is still running") from exc
+    record_audit(current_api_user().username, "logs.export",
+                 f"operational {export_format} export through REST: {count} rows")
+    if mode == "job":
+        db.session.commit()
+        logexport.start_export_job(job.id)
+        return jsonify({"mode": "job", "job_id": job.id,
+                        "row_count": count, "format": export_format}), 202
+    app = current_app._get_current_object()
+    filename = logexport.export_filename(
+        "operational", "inline", cutoff, export_format)
+    db.session.commit()
+    if export_format == "jsonl":
+        return current_app.response_class(
+            logexport.stream_jsonl(app, "operational", filters, cutoff, max_id,
+                                   tz_name=str(data.get("timezone") or "UTC")),
+            mimetype="application/x-ndjson",
+            headers={"Content-Disposition": f"attachment; filename={filename}"})
+    return current_app.response_class(
+        logexport.stream_csv(app, "operational", filters, cutoff, max_id,
+                             tz_name=str(data.get("timezone") or "UTC")),
+        mimetype=CSV_EXPORT_MIMETYPE,
+        headers={"Content-Disposition": f"attachment; filename={filename}"})
+
+
+@tm_api_bp.get("/operational-log/exports/<job_id>")
+@tm_api_required
+def api_operational_log_export_job(job_id):
+    """Read one operational-log export job owned by the caller (or any job as admin)."""
+    _require_audit_capability(AUDIT_EXPORT_CAPABILITY)
+    from ..logexport import get_job
+    job = get_job(job_id)
+    if job is None or job.kind != "operational" or (
+            job.created_by != current_api_user().username
+            and not getattr(current_api_user(), "is_admin", False)):
+        raise APIError(404, "not_found", OPERATIONAL_EXPORT_JOB_NOT_FOUND_MESSAGE)
+    return jsonify(_operational_export_job_json(job))
+
+
+@tm_api_bp.get("/operational-log/exports/<job_id>/download")
+@tm_api_required
+def api_operational_log_export_download(job_id):
+    """Download a completed caller-owned operational-log export file."""
+    _require_audit_capability(AUDIT_EXPORT_CAPABILITY)
+    from ..logexport import get_job, job_file, purge_expired
+    purge_expired()
+    job = get_job(job_id)
+    if job is None or job.kind != "operational" or (
+            job.created_by != current_api_user().username
+            and not getattr(current_api_user(), "is_admin", False)):
+        raise APIError(404, "not_found", OPERATIONAL_EXPORT_JOB_NOT_FOUND_MESSAGE)
+    if job.status != "done":
+        raise APIError(409, "conflict", "operational-log export is not complete")
+    path = job_file(job)
+    if path is None:
+        raise APIError(404, "not_found", "operational-log export file expired")
+    record_audit(current_api_user().username, "logs.export.download",
+                 f"operational export {job.id[:8]} downloaded through REST")
+    db.session.commit()
+    mimetype = ("application/x-ndjson" if job.format == "jsonl"
+                else CSV_EXPORT_MIMETYPE)
+    return send_file(path, mimetype=mimetype, as_attachment=True,
+                     download_name=job.file_name)
+
+
 @tm_api_bp.get("/operational-log/integrity")
 @tm_api_required
 def api_operational_log_integrity():
     """Latest persisted operational-chain verification, seals and anchoring."""
-    _require_audit_admin()
+    _require_audit_capability(AUDIT_INTEGRITY_RUN_CAPABILITY)
     from ..op_log_integrity import operational_integrity_status
     _operational_log_read("integrity-status")
     return jsonify(operational_integrity_status())
@@ -1986,7 +2111,7 @@ def api_operational_log_integrity_seal_create():
 @tm_api_required
 def api_operational_log_integrity_verifications():
     """List completed operational-chain verification reports."""
-    _require_audit_admin()
+    _require_audit_capability(AUDIT_INTEGRITY_RUN_CAPABILITY)
     from ..logs import OperationalLogIntegrityRun
     from ..op_log_integrity import verification_json
     query = OperationalLogIntegrityRun.query.order_by(
@@ -2001,7 +2126,7 @@ def api_operational_log_integrity_verifications():
 @tm_api_required
 def api_operational_log_integrity_verify_start():
     """Start a non-blocking on-demand operational-chain verification."""
-    _require_audit_admin()
+    _require_audit_capability(AUDIT_INTEGRITY_RUN_CAPABILITY)
     from ..op_log_integrity import start_operational_integrity_verification
     run_id, started = start_operational_integrity_verification(
         current_app._get_current_object(), trigger_source="manual",
@@ -2015,7 +2140,7 @@ def api_operational_log_integrity_verify_start():
 @tm_api_required
 def api_operational_log_integrity_verification_get(run_id):
     """Read one running or completed operational-chain verification report."""
-    _require_audit_admin()
+    _require_audit_capability(AUDIT_INTEGRITY_RUN_CAPABILITY)
     from ..logs import OperationalLogIntegrityRun
     from ..op_log_integrity import running_verification, verification_json
     row = db.session.get(OperationalLogIntegrityRun, run_id)
@@ -7760,6 +7885,13 @@ def _openapi_write_schemas():
                 "filters": {"type": "object"},
                 "timezone": {"type": "string", "default": "UTC"},
             }},
+        ("POST", "/operational-log/exports"): {
+            "type": "object",
+            "properties": {
+                "format": {"type": "string", "enum": ["csv", "jsonl"], "default": "csv"},
+                "filters": {"type": "object"},
+                "timezone": {"type": "string", "default": "UTC"},
+            }},
         ("POST", "/audit/integrity/config"):
             {"$ref": "#/components/schemas/AuditIntegrityConfig"},
         ("POST", OPERATIONAL_LOG_RETENTION_PATH):
@@ -8315,6 +8447,8 @@ def _operational_openapi_response_builders():
     return {
         ("GET", OPERATIONAL_LOG_EVENTS_PATH):
             ("200", _operational_events_openapi_response),
+        ("GET", "/operational-log/exports/{job_id}"):
+            ("200", _operational_export_job_openapi_response),
         ("GET", "/operational-log/integrity"):
             ("200", _operational_integrity_openapi_response),
         ("GET", "/operational-log/integrity/seals"):
@@ -8414,6 +8548,20 @@ def _audit_export_job_openapi_response():
             "status": {"type": "string", "enum": ["queued", "running", "done", "failed"]},
             "row_count": {"type": "integer"},
             "format": {"type": "string", "enum": ["csv", "json", "pdf"]},
+            "error": {"type": "string"},
+            "created_at": {"type": "string", "format": "date-time"},
+            "expires_at": {"type": "string", "format": "date-time"},
+        }})
+
+
+def _operational_export_job_openapi_response():
+    return _audit_openapi_response("Operational-log export job state", {
+        "type": "object",
+        "properties": {
+            "id": {"type": "string"},
+            "status": {"type": "string", "enum": ["queued", "running", "done", "failed"]},
+            "row_count": {"type": "integer"},
+            "format": {"type": "string", "enum": ["csv", "jsonl"]},
             "error": {"type": "string"},
             "created_at": {"type": "string", "format": "date-time"},
             "expires_at": {"type": "string", "format": "date-time"},

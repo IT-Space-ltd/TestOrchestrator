@@ -109,8 +109,8 @@ def _audit_text_filters(query, filters, audit_event):
         query = query.filter(db.or_(audit_event.event == v,
                                     audit_event.event_code == v))
     if v := (filters.get("actor") or "").strip():
-        query = query.filter(db.or_(audit_event.actor_key == v,
-                                    audit_event.username == v))
+        from .audit_search import audit_actor_expression
+        query = query.filter(audit_actor_expression() == v)
     if v := (filters.get("related") or "").strip():
         query = query.filter(audit_event.detail.like(f"%{v}%"))
     exact_filters = {
@@ -300,8 +300,8 @@ def csv_lines(kind: str, q, _cutoff, hard_limit=None, tz_name="UTC"):
 
 def export_filename(kind: str, job_id: str, when, export_format: str = "csv") -> str:
     stamp = when.strftime("%Y%m%dT%H%M%SZ")
-    extension = {"csv": "csv", "json": "json", "pdf": "pdf"}.get(
-        export_format, "csv")
+    extension = {"csv": "csv", "json": "json", "jsonl": "jsonl",
+                 "pdf": "pdf"}.get(export_format, "csv")
     return f"testorchestrator-{kind}-{stamp}-{job_id[:8]}.{extension}"
 
 
@@ -401,16 +401,30 @@ def event_with_local_fields(event: dict, occurred_at, tz_name="UTC") -> dict:
     return out
 
 
+def jsonl_lines(kind: str, q, hard_limit=None, tz_name="UTC",
+                row_count_state=None):
+    """Yield open JSON-lines rows with the same bounded-selection contract."""
+    from . import logschema
+    written = 0
+    for row in q.yield_per(500):
+        written += 1
+        if hard_limit is not None and written > hard_limit:
+            raise GenerationOverflowError(
+                f"generation exceeded {hard_limit} rows")
+        event = (logschema.audit_event(row) if kind == "audit"
+                 else logschema.operational_event(row))
+        event = event_with_local_fields(event, row.occurred_at, tz_name)
+        yield logschema.to_json_line(event) + "\n"
+    if row_count_state is not None:
+        row_count_state["rows"] = written
+
+
 def stream_jsonl(app, kind: str, filters: dict, _cutoff, max_id: int,
                  tz_name: str = "UTC"):
     def gen():
         with app.app_context():
-            from . import logschema
-            for r in bounded_query(kind, filters, max_id).yield_per(500):
-                ev = (logschema.audit_event(r) if kind == "audit"
-                      else logschema.operational_event(r))
-                ev = event_with_local_fields(ev, r.occurred_at, tz_name)
-                yield logschema.to_json_line(ev) + "\n"
+            yield from jsonl_lines(
+                kind, bounded_query(kind, filters, max_id), tz_name=tz_name)
     return gen()
 
 
@@ -731,10 +745,12 @@ def request_export(kind: str, filters: dict, username: str,
     high-water mark, so count can only shrink (deletions), never grow
     — the cap checked here therefore also bounds generation."""
     export_format = (export_format or "csv").lower()
-    if export_format not in {"csv", "json", "pdf"}:
-        raise ValueError("export format must be csv, json or pdf")
+    if export_format not in {"csv", "json", "jsonl", "pdf"}:
+        raise ValueError("export format must be csv, json, jsonl or pdf")
     if export_format == "pdf" and kind != "audit":
         raise ValueError("PDF export is available for the audit trail")
+    if export_format == "jsonl" and kind != "operational":
+        raise ValueError("JSON-lines export is available for the operational log")
     purge_expired()
     cutoff = _now()
     max_id = _max_id(kind)
@@ -835,6 +851,9 @@ def _write_job_export(job, query, job_tz):
         chunks = json_lines(job.kind, query,
                             hard_limit=job.row_count, tz_name=job_tz,
                             metadata=metadata, row_count_state=json_rows)
+    elif export_format == "jsonl":
+        chunks = jsonl_lines(job.kind, query, hard_limit=job.row_count,
+                             tz_name=job_tz, row_count_state=json_rows)
     else:
         chunks = csv_lines(job.kind, query, job.cutoff_utc,
                            hard_limit=job.row_count, tz_name=job_tz)
@@ -845,7 +864,7 @@ def _write_job_export(job, query, job_tz):
             written += 1
     protect_file(tmp)
     tmp.rename(_export_dir() / job.file_name)
-    if export_format == "json":
+    if export_format in {"json", "jsonl"}:
         return json_rows["rows"], digest.hexdigest()
     return written, digest.hexdigest()
 
@@ -863,7 +882,7 @@ def _run_job(app, job_id: str) -> None:
                 q = _job_query(job, filters, max_id)
                 written, file_hash = _write_job_export(job, q, job_tz)
                 job.status = "done"
-                job.row_count = (written if job.format in {"json", "pdf"}
+                job.row_count = (written if job.format in {"json", "jsonl", "pdf"}
                                  else written - 1)  # CSV minus header chunk
                 from .models import record_audit
                 record_audit(

@@ -62,10 +62,11 @@ MATRIX = {
     "extensions.manage": {"admin"},
     # Delta-3 section 9 governance capabilities. Project history itself uses
     # the ordinary view right; these rows govern installation-level review,
-    # exception resolution and audit/log export work.
+    # exception resolution, verification runs and audit/log export work.
     "audit.review": {"admin", "test_manager"},
     "audit.exceptions.resolve": {"admin", "test_manager"},
     "audit.export": {"admin", "test_manager"},
+    "audit.integrity.run": {"admin", "test_manager"},
     "audit.history": {
         "admin", "test_manager", "test_designer", "tester", "viewer"},
 }

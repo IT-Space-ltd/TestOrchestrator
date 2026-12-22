@@ -347,6 +347,17 @@ def test_api_signed_result_correction_supersedes_without_altering_original(
     assert response.get_json()["error"]["kind"] == "signed_result_immutable"
 
     login(client, "admin")
+    response = client.get(
+        f"/tm/projects/{ids['project']}/plans/{ids['plan']}/execute"
+        f"?print=1&build={ids['build']}")
+    assert response.status_code == 200
+    printout = response.get_data(as_text=True)
+    correction_signature = correction_signatures[0]
+    assert "Verified" in printout
+    assert correction_signature.signer_printed_name in printout
+    assert correction_signature.signed_at.strftime("%Y-%m-%d") in printout
+    assert correction_signature.signed_at.strftime("%H:%M:%S") in printout
+
     response = client.post(
         f"/tm/projects/{ids['project']}/cases/{ids['case']}/delete",
         data={"reason": "remove signed result case evidence"})

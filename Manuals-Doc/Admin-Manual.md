@@ -1384,8 +1384,9 @@ cannot detect wholesale replacement of the chain.
 
 The verification engine recomputes the chain and validates database and
 external seals daily, on demand, and automatically after restore and upgrade.
-On-demand verification is started in the background from Audit settings or
-the REST API, and scheduled/restore/upgrade verification is performed by the
+On-demand verification is started in the background from Audit settings,
+from **Test Management → Audit reviews** for authorised reviewers, or through
+the REST API. Scheduled, restore and upgrade verification is performed by the
 background worker rather than blocking interactive users. A completed report
 states either `verified` or the exact first failing sequence number and the
 failure nature (`changed content`, `missing record`, `broken link` or `seal
@@ -1463,9 +1464,12 @@ starting record's legacy-range hash and count, while sequence- or hash-bearing
 rows can never be laundered into that legacy range.
 
 Operational seals and verification follow the same background model as the
-audit chain. The retention page can write seals and start verification without
-blocking users. A verified result means the reconstructed chain and seals
-matched; a failure reports the exact first failing sequence and its nature.
+audit chain. Administrators use the retention page to write seals or start
+verification without blocking users; Administrators and Test Managers can
+also start and inspect verification from **Test Management → Audit reviews**
+or the REST API without receiving access to the administrator-only live log.
+A verified result means the reconstructed chain and seals matched; a failure
+reports the exact first failing sequence and its nature.
 When **external anchoring not configured** is shown, internal inconsistencies
 are still detected but wholesale replacement of both chain and seal evidence
 cannot be proven. One residual boundary is explicit: complete destruction of
@@ -1567,17 +1571,18 @@ does not need incompatible event renames.
 | `user.role_changed` | user role changed | yes |
 
 **Exports** — **Administration → Audit** offers CSV, JSON and PDF audit
-exports; Test Managers use the export panel on **Test Management → Audit
-reviews** because the system audit-reading page itself remains
-administrator-only. **Administration → Operational Logs** offers CSV, with bounded
-inline exports also available as JSON Lines. Every export covers
-**all records matching the current filters** (never just the rendered page),
+exports. **Administration → Operational Logs** offers CSV and JSON Lines.
+Test Managers use the export panels on **Test Management → Audit reviews**
+for audit CSV/JSON/PDF and operational-log CSV/JSON Lines because the system
+audit-reading and live operational-log pages themselves remain
+administrator-only. Every export covers **all records matching the current
+filters** (never just the rendered page),
 against a fixed UTC cutoff, in stable order, UTF-8 with headers and
-spreadsheet-formula protection where applicable. Audit export is governed by
-the audit/log-export capability in the fixed permission matrix
-(Administrator and Test Manager); operational-log export remains
-administrator-only. Exports up to `logs_export_inline_max` stream directly;
-larger ones run as background jobs with a status page and a time-limited
+spreadsheet-formula protection where applicable. Audit and operational-log
+exports are governed by the same audit/log-export capability in the fixed
+permission matrix (Administrator and Test Manager). Exports up to
+`logs_export_inline_max` stream directly; larger ones run as background jobs
+with a status page and a time-limited
 (mode-0600) download. Job access is re-checked at download time;
 non-administrator exporters can access only jobs they created. Above
 `logs_export_max_rows` the request is refused — narrow the filters. Nothing
@@ -1664,7 +1669,13 @@ Procedure:
 3. Install the new package (new payload dir, or the same `--payload`
    — the installer merges; stale files from removed components are
    cleaned by name only).
-4. `toctl db-upgrade` — additive migrations only.
+4. `toctl db-upgrade` — additive migrations only. For the 2.9.0 evidence-chain
+   upgrade, plan a maintenance window before running it. The installer prints
+   the same warning before migrating: the documented reference measurement is
+   15 minutes for a 5,000,000-row SQLite audit table, while the measured
+   release rehearsal completed in about 3.6 minutes on the documented host.
+   Customer hardware, database engine and row shape differ, so rehearse on a
+   backup copy where the database is unusually large.
 5. Start services; verify `toctl readiness` and spot-check history.
 
 **Recovery precautions.** There is no automatic DB downgrade —
@@ -3691,7 +3702,9 @@ Use this order when enabling the module on an existing installation:
 1. **Back up first.** The upgrade applies additive Alembic migrations;
    take the normal database and data-directory backup before starting.
 2. **Upgrade and start the application.** Migrations run automatically
-   on first start. Verify the migration chain in the application log.
+   on first start. Plan the 2.9.0 evidence-chain migration as a maintenance
+   window using the warning in §8.2, then verify the migration chain in the
+   application log.
 3. **Enable the module** in Administration → Modules / module settings.
 4. **Grant access.** Give users Arktos Drumlin access and assign their
    default workspace role. Create project memberships for private projects.

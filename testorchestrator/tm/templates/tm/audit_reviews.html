@@ -15,6 +15,26 @@
   <div class="field"><label for="status">Status</label><select id="status" name="status"><option value="">All</option><option value="open"{% if status == 'open' %} selected{% endif %}>Open</option><option value="completed"{% if status == 'completed' %} selected{% endif %}>Completed</option></select></div>
   <div class="form-actions"><button class="button secondary sm">Filter</button></div>
 </form>
+<details class="card audit-integrity-panel">
+  <summary><strong>Audit integrity verification</strong> <span class="muted">background chain check for authorised reviewers</span></summary>
+  {% if integrity.latest_verification %}
+  <p>Latest verification: <span class="badge{% if integrity.latest_verification.status == 'verified' %} success{% else %} warning{% endif %}">{{ integrity.latest_verification.status }}</span>
+    finished {{ integrity.latest_verification.finished_at|localtime }}; checked {{ integrity.latest_verification.checked_count }} chained record{% if integrity.latest_verification.checked_count != 1 %}s{% endif %}.</p>
+  {% if integrity.latest_verification.status != 'verified' %}<p class="muted">First failure: sequence {{ integrity.latest_verification.first_failing_sequence }} — {{ integrity.latest_verification.failure_nature }}. {{ integrity.latest_verification.failure_message }}</p>{% endif %}
+  {% else %}<p class="muted">No audit integrity verification has completed yet.</p>{% endif %}
+  <form method="post" action="{{ url_for('tm.audit_review_integrity_verify') }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button secondary sm">Run verification in background</button></form>
+  <p class="muted">The check never blocks interactive work. Seal and external-anchor configuration remain administrator-only.</p>
+</details>
+<details class="card audit-integrity-panel">
+  <summary><strong>Operational-log integrity verification</strong> <span class="muted">background category-chain check for authorised reviewers</span></summary>
+  {% if operational_integrity.latest_verification %}
+  <p>Latest verification: <span class="badge{% if operational_integrity.latest_verification.status == 'verified' %} success{% else %} warning{% endif %}">{{ operational_integrity.latest_verification.status }}</span>
+    finished {{ operational_integrity.latest_verification.finished_at|localtime }}; checked {{ operational_integrity.latest_verification.checked_count }} chained record{% if operational_integrity.latest_verification.checked_count != 1 %}s{% endif %}.</p>
+  {% if operational_integrity.latest_verification.status != 'verified' %}<p class="muted">First failure: sequence {{ operational_integrity.latest_verification.first_failing_sequence }} — {{ operational_integrity.latest_verification.failure_nature }}. {{ operational_integrity.latest_verification.failure_message }}</p>{% endif %}
+  {% else %}<p class="muted">No operational-log integrity verification has completed yet.</p>{% endif %}
+  <form method="post" action="{{ url_for('tm.audit_review_operational_integrity_verify') }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button secondary sm">Run verification in background</button></form>
+  <p class="muted">The operational-log screens, retention settings, seals and anchoring configuration remain administrator-only.</p>
+</details>
 <details class="card audit-export-panel">
   <summary><strong>Export filtered audit data</strong> <span class="muted">CSV, JSON or PDF through the bounded export mechanism</span></summary>
   <form method="get" action="{{ url_for('main.audit_export') }}" class="filter-bar">
@@ -29,6 +49,20 @@
     <div class="form-actions"><button class="button secondary sm">Export</button></div>
   </form>
   <p class="muted">Exports use the same fixed filter snapshot and row caps everywhere; large exports continue as downloadable background jobs.</p>
+</details>
+<details class="card audit-export-panel">
+  <summary><strong>Export filtered operational-log data</strong> <span class="muted">CSV or open JSON Lines through the bounded export mechanism</span></summary>
+  <form method="get" action="{{ url_for('system.operational_logs_export') }}" class="filter-bar">
+    <div class="field"><label for="op-export-severity">Severity</label><input id="op-export-severity" name="severity"></div>
+    <div class="field"><label for="op-export-component">Component</label><input id="op-export-component" name="component"></div>
+    <div class="field"><label for="op-export-category">Category</label><input id="op-export-category" name="category"></div>
+    <div class="field"><label for="op-export-project">Project id</label><input id="op-export-project" name="project"></div>
+    <div class="field"><label for="op-export-since">From</label><input id="op-export-since" type="date" name="since"></div>
+    <div class="field"><label for="op-export-until">To</label><input id="op-export-until" type="date" name="until"></div>
+    <div class="field"><label for="op-export-format">Format</label><select id="op-export-format" name="format"><option value="csv">CSV</option><option value="jsonl">JSON Lines</option></select></div>
+    <div class="form-actions"><button class="button secondary sm">Export</button></div>
+  </form>
+  <p class="muted">Operational-log exports are allowed for audit reviewers without opening the administrator-only live log screens.</p>
 </details>
 <section class="card">
 {% if reviews %}

@@ -13,7 +13,7 @@ from ..audit import record_page_view
 from ..branding import PRODUCT_DISPLAY_NAME
 from ..config import BASE_DIR
 from ..extensions import db
-from ..models import AuditEvent, Role, record_audit
+from ..models import Role, record_audit
 from ..network import access_links
 from ..security import role_required
 from . import main_bp
@@ -380,28 +380,16 @@ def audit():
     from .. import logexport
     q = logexport.audit_query(filters)
     page = max(1, request.args.get("page", 1, type=int) or 1)
-    total = q.count()
     # Indexed, allow-listed sortable dimensions (GX-REV-10). Free-text q is
     # intentionally a narrowing convenience; exact governed searches use the
     # indexed structured fields rather than scanning unbounded text.
-    sort_columns = {
-        "actor": AuditEvent.actor_key,
-        "event": AuditEvent.event_code,
-        "object": AuditEvent.object_type,
-        "project": AuditEvent.project_id,
-        "outcome": AuditEvent.outcome,
-        "source": AuditEvent.source,
-        "request_id": AuditEvent.request_id,
-        "date": AuditEvent.occurred_at,
-    }
-    sort = filters.get("sort") if filters.get("sort") in sort_columns else "date"
+    sort_names = {"actor", "event", "object", "project", "outcome", "source",
+                  "request_id", "date"}
+    sort = filters.get("sort") if filters.get("sort") in sort_names else "date"
     direction = "asc" if filters.get("direction") == "asc" else "desc"
-    column = sort_columns[sort]
-    primary = column.asc() if direction == "asc" else column.desc()
-    events = (q.order_by(primary, AuditEvent.id.asc()
-                         if direction == "asc" else AuditEvent.id.desc())
-               .offset((page - 1) * AUDIT_PAGE_SIZE)
-               .limit(AUDIT_PAGE_SIZE).all())
+    from ..audit_search import paginate_audit_query
+    events, total = paginate_audit_query(
+        q, page, AUDIT_PAGE_SIZE, sort, direction)
     pages = max(1, -(-total // AUDIT_PAGE_SIZE))
     from urllib.parse import urlencode
     query_args = {key: value for key, value in filters.items() if value}

@@ -130,7 +130,7 @@ Execute scripts in a controlled test environment before production use. Evidence
 | GX-MIG-01 | Upgrade a disposable pre-chain database. | Existing audit rows are unchanged and marked legacy; a starting record seals the legacy range. |
 | GX-MIG-02 | Inspect chained operational-log categories after same upgrade. | Legacy rows receive equivalent treatment. |
 | GX-MIG-03 | Open UI and exports containing legacy rows. | Rows show visible “legacy, pre-chain” marker. |
-| GX-MIG-04 | Review the generated test-traceability evidence status and, where customer scale requires it, rehearse migration on a disposable copy containing at least 5,000,000 audit rows. | The release evidence either attaches a measured scale migration completing inside the administrator-visible maintenance-window expectation, or honestly marks the scale evidence as pending; in the pending state the customer validation team must not treat GX-MIG-04 as closed. |
+| GX-MIG-04 | Review `docs/tm/evidence/delta3-scale-performance.json` and the acceptance matrix; where customer scale or infrastructure differs materially, rehearse migration on a disposable customer copy containing at least 5,000,000 audit rows. | Release evidence attaches a measured migration of 5,000,000 generated pre-chain rows on a real pre-upgrade schema: the measured upgrade completed in 216.7 seconds, within the administrator-visible 15-minute reference window, marked all rows legacy and passed post-upgrade verification. Customer-specific infrastructure still requires local operational confirmation. |
 
 ## GX-VAL
 

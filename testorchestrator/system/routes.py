@@ -1112,7 +1112,7 @@ def operational_logs_tail():
 
 
 @system_bp.route("/logs/export")
-@role_required(Role.ADMIN)
+@login_required
 def operational_logs_export():
     """Export ALL rows matching the current filters — inline CSV/JSONL
     when bounded, a background job for large exports. Audited with
@@ -1120,6 +1120,9 @@ def operational_logs_export():
     from .. import logexport
     from .. import usertz as _utz
     from ..models import record_audit
+    from ..tm.permissions import audit_governance_capable
+    if not audit_governance_capable(current_user, "audit.export"):
+        abort(403)
     fmt = request.args.get("format", "csv")
     if fmt not in ("csv", "jsonl"):
         fmt = "csv"
@@ -1127,7 +1130,7 @@ def operational_logs_export():
     try:
         mode, job, count, cutoff, max_id = logexport.request_export(
             "operational", filters, current_user.username,
-            tz_name=_utz.request_tz_name(), commit=False)
+            tz_name=_utz.request_tz_name(), commit=False, export_format=fmt)
     except logexport.TooManyRowsError as exc:
         record_audit(current_user.username, "logs.export.denied",
                      f"operational export refused: {exc}")
@@ -1148,7 +1151,7 @@ def operational_logs_export():
         logexport.start_export_job(job.id)
         return redirect(url_for("system.log_export_status",
                                 job_id=job.id))
-    fname = logexport.export_filename("operational", "inline", cutoff)
+    fname = logexport.export_filename("operational", "inline", cutoff, fmt)
     app = current_app._get_current_object()
     if fmt == "jsonl":
         return Response(
@@ -1156,7 +1159,7 @@ def operational_logs_export():
                                    max_id, tz_name=_utz.request_tz_name()),
             mimetype="application/x-ndjson",
             headers={"Content-Disposition":
-                     f"attachment; filename={fname}l"})
+                     f"attachment; filename={fname}"})
     return Response(
         logexport.stream_csv(app, "operational", filters, cutoff, max_id,
                              tz_name=_utz.request_tz_name()),
@@ -1368,6 +1371,7 @@ def log_export_download(job_id):
     record_audit(current_user.username, "logs.export.download",
                  f"{job.kind} export {job.id[:8]}: {job.row_count} rows")
     mimetype = {"csv": "text/csv", "json": "application/json",
+                "jsonl": "application/x-ndjson",
                 "pdf": "application/pdf"}.get(
         getattr(job, "format", "csv"), "text/csv")
     return send_file(path, mimetype=mimetype,

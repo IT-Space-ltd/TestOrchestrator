@@ -17,6 +17,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 from sqlalchemy import text
 
@@ -36,6 +37,13 @@ EXTERNAL_WRITTEN = "written"
 EXTERNAL_FAILED = "failed"
 MISSING_RECORD_FAILURE = "missing record"
 CHANGED_CONTENT_FAILURE = "changed content"
+AUDIT_MIGRATION_REFERENCE_ROWS = 5_000_000
+AUDIT_MIGRATION_MAINTENANCE_WINDOW_MINUTES = 15
+AUDIT_MIGRATION_MAINTENANCE_MESSAGE = (
+    "Database migration maintenance: plan a 15-minute window for the "
+    "validated 5,000,000-audit-row reference migration. Writes are suspended "
+    "while the migration runs; larger or slower installations should rehearse "
+    "on a copy before upgrading.")
 
 
 @dataclass(frozen=True)
@@ -143,11 +151,29 @@ def _legacy_entry(row: AuditEvent) -> dict:
     }
 
 
+def legacy_range_hash_and_count(rows) -> tuple[str, int]:
+    """Hash a legacy range incrementally without materialising canonical JSON.
+
+    The concatenated chunks are byte-for-byte the canonical JSON document
+    historically produced in one string. Incremental hashing is load-bearing
+    for upgrade rehearsals with millions of pre-chain rows: the evidence
+    format stays unchanged while memory use remains bounded.
+    """
+    digest = hashlib.sha256()
+    digest.update(
+        b'{"format":"audit-legacy-range-sha256-v1","legacy_records":[')
+    count = 0
+    for row in rows:
+        if count:
+            digest.update(b",")
+        digest.update(canonical_json(_legacy_entry(row)).encode("utf-8"))
+        count += 1
+    digest.update(b"]}")
+    return digest.hexdigest(), count
+
+
 def legacy_range_hash(rows) -> str:
-    return sha256_text(canonical_json({
-        "format": "audit-legacy-range-sha256-v1",
-        "legacy_records": [_legacy_entry(row) for row in rows],
-    }))
+    return legacy_range_hash_and_count(rows)[0]
 
 
 def chain_start():
@@ -195,15 +221,16 @@ def new_chain_start_row(occurred_at: datetime | None = None) -> AuditEvent:
     """
     sequence = _next_start_sequence()
     if sequence == 0:
-        prior_rows = []
+        legacy_hash, prior_count = legacy_range_hash_and_count(())
     else:
-        prior_rows = AuditEvent.query.order_by(AuditEvent.id.asc()).all()
-    legacy_hash = legacy_range_hash(prior_rows)
+        prior_rows = AuditEvent.query.order_by(
+            AuditEvent.id.asc()).yield_per(1000)
+        legacy_hash, prior_count = legacy_range_hash_and_count(prior_rows)
     when = occurred_at or utcnow()
-    detail = (f"Audit integrity chain started; {len(prior_rows)} legacy "
+    detail = (f"Audit integrity chain started; {prior_count} legacy "
               f"pre-chain record(s) sealed with SHA-256 {legacy_hash}.")
     changes = {
-        "legacy_record_count": len(prior_rows),
+        "legacy_record_count": prior_count,
         "legacy_range_sha256": legacy_hash,
         "chain_format": "audit-record-sha256-v1",
     }
@@ -582,6 +609,143 @@ def audit_evidence_rows() -> list:
         row.sequence_no is None, row.sequence_no or 0, int(row.id)))
 
 
+_AUDIT_STREAM_COLUMNS = (
+    "id, occurred_at, username, event, detail, detail_full, sequence_no, "
+    "actor_user_id, actor_key, event_code, object_type, object_id, project_id, "
+    "outcome, source, request_id, session_id, token_id, reason, changes_json, "
+    "content_reference, content_hash, is_legacy, previous_hash, record_hash"
+)
+
+
+def _stream_audit_rows(where_sql: str, params: dict, order_sql: str):
+    """Yield lightweight live audit rows with bounded result buffering."""
+    connection = db.session.connection().execution_options(stream_results=True)
+    result = connection.execute(text(
+        f"SELECT {_AUDIT_STREAM_COLUMNS} FROM audit_events "
+        f"WHERE {where_sql} ORDER BY {order_sql}"), params)
+    try:
+        for row in result.mappings().yield_per(1000):
+            yield SimpleNamespace(**dict(row))
+    finally:
+        result.close()
+
+
+def _stream_chain_rows(start: AuditEvent):
+    return _stream_audit_rows(
+        "sequence_no >= :sequence", {"sequence": int(start.sequence_no)},
+        "sequence_no ASC")
+
+
+def _stream_pre_chain_rows(start: AuditEvent):
+    return _stream_audit_rows(
+        "id != :start_id AND (sequence_no IS NULL OR sequence_no < :sequence)",
+        {"start_id": int(start.id), "sequence": int(start.sequence_no)},
+        "id ASC")
+
+
+def _streamed_chain_link_evaluation(start: AuditEvent):
+    expected_sequence = int(start.sequence_no)
+    previous_hash = ZERO_HASH
+    checked = 0
+    last_sequence = None
+    last_hash = ""
+    external_state = external_anchor_status()["status"]
+    for row in _stream_chain_rows(start):
+        sequence = int(row.sequence_no)
+        if sequence != expected_sequence:
+            return ChainEvaluation(
+                status="failed", first_failing_sequence=expected_sequence,
+                failure_nature=MISSING_RECORD_FAILURE,
+                failure_message=(f"expected sequence {expected_sequence} but found "
+                                 f"sequence {sequence}"),
+                checked_count=checked, external_status=external_state), checked, last_sequence, last_hash
+        failure = _chain_link_failure(row, previous_hash)
+        if failure is not None:
+            nature, message = failure
+            return ChainEvaluation(
+                status="failed", first_failing_sequence=sequence,
+                failure_nature=nature, failure_message=message,
+                checked_count=checked, external_status=external_state), checked, last_sequence, last_hash
+        previous_hash = row.record_hash
+        expected_sequence += 1
+        checked += 1
+        last_sequence = sequence
+        last_hash = row.record_hash
+    return None, checked, last_sequence, last_hash
+
+
+def _evaluate_live_chain_streaming() -> ChainEvaluation:
+    """Bounded-memory verifier for the normal no-archive evidence shape.
+
+    Verified-archive retention still uses the reconstruction path below. The
+    common installation shape — one live audit table — no longer materialises
+    millions of ORM objects merely to recompute a sequential hash chain.
+    """
+    start = (AuditEvent.query
+             .filter_by(event_code=CHAIN_START_EVENT_CODE)
+             .order_by(AuditEvent.sequence_no.asc(), AuditEvent.id.asc())
+             .first())
+    external_state = external_anchor_status()["status"]
+    if start is None:
+        return ChainEvaluation(
+            status="failed", first_failing_sequence=0,
+            failure_nature=MISSING_RECORD_FAILURE,
+            failure_message="the documented audit chain starting record is missing",
+            external_status=external_state)
+    if start.sequence_no is None:
+        return ChainEvaluation(
+            status="failed", first_failing_sequence=0,
+            failure_nature=MISSING_RECORD_FAILURE,
+            failure_message="the documented audit chain starting record has no sequence",
+            external_status=external_state)
+
+    chain_failure, checked, last_sequence, last_hash = (
+        _streamed_chain_link_evaluation(start))
+    if chain_failure is not None:
+        return chain_failure
+    if checked == 0 or last_sequence is None:
+        return ChainEvaluation(
+            status="failed", first_failing_sequence=0,
+            failure_nature=MISSING_RECORD_FAILURE,
+            failure_message="the audit chain contains no records",
+            external_status=external_state)
+
+    expected_legacy_hash = legacy_range_hash(_stream_pre_chain_rows(start))
+    if start.content_hash != expected_legacy_hash:
+        return ChainEvaluation(
+            status="failed", first_failing_sequence=int(start.sequence_no),
+            failure_nature=CHANGED_CONTENT_FAILURE,
+            failure_message="the starting record's legacy-range hash no longer matches",
+            checked_count=checked, external_status=external_state)
+
+    seals = AuditSeal.query.order_by(AuditSeal.id.asc()).all()
+    path_text = external_anchor_path()
+    external_hashes, external_error = _read_external_seal_hashes(path_text)
+    for seal in seals:
+        covered = (AuditEvent.query
+                   .filter_by(sequence_no=int(seal.last_sequence)).first())
+        failure = _seal_validation_failure(
+            seal, covered, int(seal.last_sequence - start.sequence_no + 1),
+            external_hashes, external_error)
+        if failure:
+            return ChainEvaluation(
+                status="failed", first_failing_sequence=int(seal.last_sequence),
+                failure_nature="seal mismatch", failure_message=failure,
+                checked_count=checked, last_sequence=last_sequence,
+                last_hash=last_hash, seal_count=len(seals),
+                external_status=external_state)
+    return ChainEvaluation(
+        status="verified", checked_count=checked,
+        last_sequence=last_sequence, last_hash=last_hash,
+        seal_count=len(seals), external_status=external_state)
+
+
+def _verified_audit_archives_exist() -> bool:
+    return db.session.query(
+        OperationalLogArchive.query.filter_by(
+            category="audit-trail", status="verified").exists()).scalar()
+
+
 def _pre_chain_evidence(rows: list, start) -> list:
     return [row for row in rows if int(row.id) != int(start.id) and (
         row.sequence_no is None or int(row.sequence_no) < int(start.sequence_no))]
@@ -747,6 +911,8 @@ def _evaluate_seals(rows: list[AuditEvent], start: AuditEvent) -> ChainEvaluatio
 
 def evaluate_audit_chain() -> ChainEvaluation:
     """Recompute the chain and validate database/external seal evidence."""
+    if not _verified_audit_archives_exist():
+        return _evaluate_live_chain_streaming()
     failure, rows, start_or_none = _evaluate_rows()
     if failure is not None:
         return failure

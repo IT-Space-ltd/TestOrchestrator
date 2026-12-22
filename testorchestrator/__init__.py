@@ -894,6 +894,8 @@ def _register_update_cli(app: Flask) -> None:
         try:
             updater.verify_bundle(bundle, key)
             click.echo("bundle signature+digests verified")
+            from .audit_integrity import AUDIT_MIGRATION_MAINTENANCE_MESSAGE
+            click.echo(AUDIT_MIGRATION_MAINTENANCE_MESSAGE)
             if not updater.drain(drain_timeout):
                 raise updater.UpdateError("drain timeout — active runs remain")
             click.echo("drained")

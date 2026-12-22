@@ -81,11 +81,13 @@ remain read-only for non-members regardless of their default TM role.
 
 ## Audit trail and mandatory reasons
 
-System-audit reading and integrity administration endpoints have the same
-administrator-only permission as the system audit screens. Audit review,
-exception-resolution, export and project record-history endpoints use the
-separate fixed-matrix capabilities documented below; tokens never widen the
-owner's authority. `GET /audit/events` returns the installation-wide trail
+System-audit reading, seal writing and integrity-configuration endpoints
+have the same administrator-only permission as the system audit screens.
+Starting and reading integrity verification runs use the fixed
+`audit.integrity.run` capability granted to administrators and Test Managers;
+audit review, exception-resolution, export and project record-history endpoints
+use the separate fixed-matrix capabilities documented below. Tokens never widen
+the owner's authority. `GET /audit/events` returns the installation-wide trail
 and supports text search `q` plus equality filters for
 `event_code`, `project_id`, `outcome`, `source`, `request_id`, `object_type`,
 `object_id` and `actor`, date bounds `from`/`to`, and normal pagination.
@@ -204,8 +206,13 @@ canonical hash.
 
 ## Operational evidence log
 
-Operational-log endpoints have the same administrator-only permission as the
-system operational-log screens. `GET /operational-log/events` returns enriched
+Operational-log event reading, seal writing, retention, legal-hold, archive
+administration and external-output configuration endpoints have the same
+administrator-only permission as the system operational-log screens. Starting
+and reading integrity verification runs uses the fixed `audit.integrity.run`
+capability held by Administrators and Test Managers; operational-log exports
+use the fixed audit/log export capability held by the same two roles.
+`GET /operational-log/events` returns enriched
 events in reverse time order with normal pagination and supports text search
 `q`, date bounds `from`/`to`, and equality filters for `severity`,
 `component`, `category`, `project_id`, `execution_id`, `worker_id`,
@@ -220,6 +227,16 @@ event; its details JSON records the chain scope, bootstrap reason, legacy-row
 count and legacy-range hash. Security-category chains are bootstrapped even
 when an installation or upgrade has no historical rows, and an ordinary
 category's critical-entry chain is bootstrapped before its first critical row.
+
+`POST /operational-log/exports` accepts `format` (`csv` or `jsonl`), a
+`filters` object using the same operational-event names as the event-list
+endpoint (`from`/`to` are accepted as date bounds), and an optional
+`timezone`. Small exports stream inline as CSV or open JSON Lines; large
+exports return `202` with `mode:"job"` and `job_id`. `GET
+/operational-log/exports/{job_id}` returns job state and `GET
+/operational-log/exports/{job_id}/download` downloads a completed unexpired
+file. Non-administrators can use only jobs they created, and exports beyond
+the hard row cap fail loudly rather than truncating.
 
 `GET /operational-log/integrity` returns the latest persisted verification
 posture, latest category seals and external anchoring state without running a

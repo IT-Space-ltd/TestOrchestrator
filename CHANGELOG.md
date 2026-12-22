@@ -234,13 +234,26 @@
   visible to project members with view rights.
 - **Audit search and export formats.** The audit trail page gains
   sorting and filtering across actor, event, object, project, outcome,
-  source, request id and date. Exports are available as CSV, JSON or PDF
-  through the existing background export mechanism; JSON and PDF carry
+  source, request id and date. Audit exports are available as CSV, JSON or
+  PDF through the existing background export mechanism; JSON and PDF carry
   metadata describing filter criteria, generation time and row count,
   and the PDF includes a canonical SHA-256 file-hash footer for offline
-  integrity verification. Equivalent review, exception, coverage,
-  settings, record-history and export endpoints are exposed through the
-  REST API and OpenAPI document.
+  integrity verification. Operational-log exports are available as CSV or
+  open JSON Lines with the same bounded snapshot, owner-scoped background
+  jobs and loud row-cap failures. Administrators and Test Managers can run
+  audit and operational-log integrity verification and use the governed
+  export panels from the audit-review workspace without opening the
+  administrator-only live-log screens. Equivalent review, exception,
+  coverage, settings, record-history, export and verification endpoints are
+  exposed through the REST API and OpenAPI document.
+- **Audit scale hardening and release evidence.** Filtered audit searches
+  use covering indexes so large installations avoid whole-table page scans,
+  including searches over pre-upgrade actor identities. Installation and
+  upgrade paths warn administrators to plan the evidence-chain migration as
+  a maintenance window before schema migration begins. The validation pack
+  now includes a final acceptance matrix and machine-readable performance
+  evidence for million-row chain verification, five-million-row audit
+  search and a complete five-million-row pre-upgrade migration rehearsal.
 - **Version-scoped keyword data hardening.** Obsolete case-level keyword
   assignments left by pre-versioned data or external seed scripts are copied
   onto each case's current version during upgrade, after which their invisible

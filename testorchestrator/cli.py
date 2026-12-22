@@ -494,6 +494,8 @@ def _run_install_migrations(args, data, secret) -> int:
     import os
     if args.dry_run:
         return 0
+    from .audit_integrity import AUDIT_MIGRATION_MAINTENANCE_MESSAGE
+    print(f"[install] {AUDIT_MIGRATION_MAINTENANCE_MESSAGE}")
     env = dict(os.environ, TO_INSTANCE_DIR=str(data),
                TO_SECRET_KEY=secret)
     result = _run_toctl(["db-upgrade"], env)
