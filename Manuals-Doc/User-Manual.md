@@ -2370,18 +2370,20 @@ switcher to move between **Arktos Firn** (test orchestration) and
 **Arktos Drumlin** (test management). Whenever you open a project-scoped
 page, the sidebar header shows the current project directly under the
 module name and links it back to the project overview.
-Inside Arktos Drumlin the sidebar contains the module navigation and a
-collapsible **Current project** section. The primary module entries keep
-the same order and position on module, project, and settings pages; the
-current project section is additional context below them rather than a
-replacement. Opening a project stores it as your current project for the
-workspace, so the project header and its four primary areas — Overview,
-Requirements, Test Plans, and Test Cases — remain in context as you move
-through the project. Executions, reports, and baselines open from
-Overview; Keywords, Platforms, Inventory, and Members are managed under
-Project settings.
+Inside Arktos Drumlin the sidebar contains the module navigation. On
+project-scoped pages an indented collapsible project group is nested
+directly beneath **Projects** and is labeled with the project name and
+short code. **Projects** itself remains a working link to the project
+list. The project group contains Overview, Requirements, Test Plans, and
+Test Cases in the same order as the project header, highlights the active
+area, and disappears completely outside project context. The primary
+module entries keep the same content and order on module, project, and
+settings pages. While you move through project pages, the project header
+and its four primary areas remain in context. Executions, reports, and
+baselines open from Overview; Keywords, Platforms, Inventory, and Members
+are managed under Project settings.
 
-The current project is per user and per workspace. It is not a global
+Project context follows the page you are viewing; it is not a global
 selection and does not grant access by itself. Private projects are
 visible only to members; non-members receive the same not-found response
 as for a project that does not exist.

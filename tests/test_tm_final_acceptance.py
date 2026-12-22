@@ -111,7 +111,7 @@ def acceptance_scenario(client, app):
 
 
 def test_workspace_identity_and_sidebar_navigation_contract(client, acceptance_scenario):
-    """UIX-07/08: exactly three identity cues, current-project group, active state."""
+    """UIX-07/08: identity cues, nested project navigation, active state."""
     login(client, "admin")
     home = client.get("/tm/home")
     assert home.status_code == 200
@@ -129,7 +129,9 @@ def test_workspace_identity_and_sidebar_navigation_contract(client, acceptance_s
     assert project_page.status_code == 200
     project_text = project_page.get_data(as_text=True)
     assert "nav-current-project" in project_text
-    assert "<summary>Current project</summary>" in project_text
+    assert "Current project" not in project_text
+    assert 'class="nav-current-project-name">Final acceptance</span>' in project_text
+    assert 'class="nav-current-project-code">FINAL</span>' in project_text
     assert 'aria-current="page">Test Cases</a>' in project_text
     assert 'aria-current="page">Home</a>' not in project_text
     assert "Arktos Drumlin workspace" not in project_text

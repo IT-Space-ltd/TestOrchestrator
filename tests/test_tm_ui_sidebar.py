@@ -1,6 +1,7 @@
 """Regression contracts for workspace sidebar identity and project context."""
 
 import re
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -32,12 +33,49 @@ def _create_project():
     return project.id
 
 
-def _current_project_group(text):
-    match = re.search(
-        r'<details class="nav-sub nav-current-project" open>(?P<body>.*?)</details>',
-        text, re.DOTALL)
-    assert match is not None
-    return match.group("body")
+class _NavNode:
+    def __init__(self, tag, attrs, parent):
+        self.tag = tag
+        self.attrs = dict(attrs)
+        self.parent = parent
+        self.children = []
+
+    def text(self):
+        parts = []
+        for child in self.children:
+            if isinstance(child, str):
+                parts.append(child)
+            else:
+                parts.append(child.text())
+        return " ".join("".join(parts).split())
+
+
+class _NavFragmentParser(HTMLParser):
+    _VOID_TAGS = {"br", "hr", "img", "input", "link", "meta"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.root = _NavNode("root", [], None)
+        self._stack = [self.root]
+
+    def handle_starttag(self, tag, attrs):
+        node = _NavNode(tag, attrs, self._stack[-1])
+        self._stack[-1].children.append(node)
+        if tag not in self._VOID_TAGS:
+            self._stack.append(node)
+
+    def handle_startendtag(self, tag, attrs):
+        self._stack[-1].children.append(
+            _NavNode(tag, attrs, self._stack[-1]))
+
+    def handle_endtag(self, tag):
+        for index in range(len(self._stack) - 1, 0, -1):
+            if self._stack[index].tag == tag:
+                del self._stack[index:]
+                return
+
+    def handle_data(self, data):
+        self._stack[-1].children.append(data)
 
 
 EXPECTED_DRUMLIN_PRIMARY_NAV = (
@@ -49,11 +87,6 @@ EXPECTED_DRUMLIN_PRIMARY_NAV = (
     ("/tm/templates/personal", "My templates"),
 )
 
-_SIDEBAR_LINK_RE = re.compile(
-    r'<li><a\s+class="[^\"]*"\s+href="(?P<href>[^\"]+)"[^>]*>'
-    r'(?P<label>.*?)</a>',
-    re.DOTALL)
-
 
 def _main_nav(text):
     match = re.search(
@@ -63,20 +96,121 @@ def _main_nav(text):
     return match.group("nav")
 
 
-def _visible_link_label(markup):
-    return " ".join(re.sub(r"<[^>]+>", "", markup).split())
+def _parse_nav(text):
+    parser = _NavFragmentParser()
+    parser.feed(_main_nav(text))
+    parser.close()
+    return parser.root
+
+
+def _has_class(node, class_name):
+    return class_name in node.attrs.get("class", "").split()
+
+
+def _direct_elements(node, tag):
+    return [child for child in node.children
+            if isinstance(child, _NavNode) and child.tag == tag]
+
+
+def _descendants(node, tag=None):
+    for child in node.children:
+        if not isinstance(child, _NavNode):
+            continue
+        if tag is None or child.tag == tag:
+            yield child
+        yield from _descendants(child, tag)
+
+
+def _is_descendant(node, ancestor):
+    current = node.parent
+    while current is not None:
+        if current is ancestor:
+            return True
+        current = current.parent
+    return False
+
+
+def _nav_list(root):
+    nav_lists = [node for node in _descendants(root, "ul")
+                 if _has_class(node, "nav-list")]
+    assert len(nav_lists) == 1
+    return nav_lists[0]
+
+
+def _direct_link(item):
+    links = _direct_elements(item, "a")
+    assert len(links) == 1
+    return links[0]
 
 
 def _primary_nav_entries(text):
     entries = []
-    for match in _SIDEBAR_LINK_RE.finditer(_main_nav(text)):
-        entries.append((match.group("href"),
-                        _visible_link_label(match.group("label"))))
+    for item in _direct_elements(_nav_list(_parse_nav(text)), "li"):
+        direct_links = _direct_elements(item, "a")
+        if direct_links:
+            entries.append((direct_links[0].attrs.get("href"),
+                            direct_links[0].text()))
     return entries[:len(EXPECTED_DRUMLIN_PRIMARY_NAV)]
 
 
 def _assert_stable_drumlin_primary_nav(text):
     assert _primary_nav_entries(text) == list(EXPECTED_DRUMLIN_PRIMARY_NAV)
+
+
+def _projects_nav_item(root):
+    for item in _direct_elements(_nav_list(root), "li"):
+        direct_links = _direct_elements(item, "a")
+        if direct_links and direct_links[0].attrs.get("href") == "/tm/projects":
+            return item
+    raise AssertionError("top-level Projects entry missing")
+
+
+def _assert_project_nav_nested_under_projects(text, project_id):
+    root = _parse_nav(text)
+    projects_item = _projects_nav_item(root)
+    projects_link = _direct_link(projects_item)
+    assert projects_link.attrs.get("href") == "/tm/projects"
+
+    trees = [node for node in _direct_elements(projects_item, "ul")
+             if _has_class(node, "nav-project-tree")]
+    assert len(trees) == 1
+    details = [node for node in _descendants(trees[0], "details")
+               if _has_class(node, "nav-current-project")]
+    assert len(details) == 1
+    detail = details[0]
+    assert "open" in detail.attrs
+    assert _is_descendant(detail, projects_item)
+    all_project_details = [
+        node for node in _descendants(_nav_list(root), "details")
+        if _has_class(node, "nav-current-project")]
+    assert all_project_details == [detail]
+
+    summaries = _direct_elements(detail, "summary")
+    assert len(summaries) == 1
+    summary = summaries[0]
+    assert summary.text() == "Webshop expansion SHOP"
+    span_classes = {
+        class_name
+        for span in _descendants(summary, "span")
+        for class_name in span.attrs.get("class", "").split()
+    }
+    assert "nav-current-project-name" in span_classes
+    assert "nav-current-project-code" in span_classes
+    assert "Current project" not in _main_nav(text)
+
+    tab_lists = [node for node in _descendants(detail, "ul")
+                 if _has_class(node, "nav-project-tab-list")]
+    assert len(tab_lists) == 1
+    tabs = []
+    for item in _direct_elements(tab_lists[0], "li"):
+        tabs.append(_direct_link(item))
+    assert [(tab.text(), tab.attrs.get("href")) for tab in tabs] == [
+        ("Overview", f"/tm/projects/{project_id}"),
+        ("Requirements", f"/tm/projects/{project_id}/requirements"),
+        ("Test Plans", f"/tm/projects/{project_id}/plans"),
+        ("Test Cases", f"/tm/projects/{project_id}/spec"),
+    ]
+    return detail, tabs
 
 
 def _sidebar_header(text):
@@ -107,8 +241,8 @@ def _assert_sidebar_header_project_context(text, url, name, code=None):
     else:
         assert 'class="sidebar-project-context-code"' in body
         assert code in body
-    assert 'class="sidebar-project-context-label"' in header
-    assert "Current project" in header
+    assert 'class="sidebar-project-context-label"' not in header
+    assert "Current project" not in header
 
 
 def _assert_sidebar_header_project(text, project_id):
@@ -116,7 +250,7 @@ def _assert_sidebar_header_project(text, project_id):
         text, f"/tm/projects/{project_id}", "Webshop expansion", "SHOP")
 
 
-def test_project_sidebar_shows_selected_project_under_module_section(client, app):
+def test_project_sidebar_nests_selected_project_under_projects_entry(client, app):
     with app.app_context():
         project_id = _create_project()
     login(client, "admin")
@@ -127,27 +261,20 @@ def test_project_sidebar_shows_selected_project_under_module_section(client, app
 
     nav = _main_nav(text)
     badge_pos = text.index('class="workspace-badge"')
+    projects_pos = nav.index('>Projects</a>')
     group_pos = nav.index('class="nav-sub nav-current-project"')
-    home_pos = nav.index('>Home</a>')
+    search_pos = nav.index('>Search</a>')
     templates_pos = nav.index('>My templates</a>')
     assert badge_pos < text.index('>Home</a>')
-    assert home_pos < templates_pos < group_pos
+    assert projects_pos < group_pos < search_pos < templates_pos
     _assert_stable_drumlin_primary_nav(text)
 
-    group = _current_project_group(text)
-    assert "<summary>Current project</summary>" in group
-    link = re.search(
-        rf'<a class="nav-current-project-link(?P<active>[^\"]*)" '
-        rf'href="/tm/projects/{project_id}"(?P<attrs>[^>]*)>(?P<body>.*?)</a>',
-        group, re.DOTALL)
-    assert link is not None
-    body = " ".join(link.group("body").split())
-    assert 'class="nav-current-project-name"' in body
-    assert "Webshop expansion" in body
-    assert 'class="nav-current-project-code"' in body
-    assert "SHOP" in body
-    assert 'aria-current="page"' not in link.group("attrs")
-    assert 'aria-current="page">Test Cases</a>' in group
+    _, tabs = _assert_project_nav_nested_under_projects(text, project_id)
+    active_tabs = [tab for tab in tabs
+                   if tab.attrs.get("aria-current") == "page"]
+    assert len(active_tabs) == 1
+    assert active_tabs[0].text() == "Test Cases"
+    assert "active" in active_tabs[0].attrs.get("class", "").split()
 
 
 def test_sidebar_header_project_line_across_project_pages_and_execution(client, app):
@@ -220,36 +347,36 @@ def test_primary_sidebar_entries_are_stable_across_contexts(client, app):
         _assert_stable_drumlin_primary_nav(text)
         if path in project_paths:
             nav = _main_nav(text)
-            assert nav.index('>My templates</a>') < nav.index(
-                'class="nav-sub nav-current-project"'), path
+            assert nav.index('>Projects</a>') < nav.index(
+                'class="nav-sub nav-current-project"') < nav.index(
+                '>Search</a>'), path
 
 
-def test_project_overview_selection_uses_project_link_as_current_entry(client, app):
+def test_project_overview_selection_marks_overview_tab_as_current(client, app):
     with app.app_context():
         project_id = _create_project()
     login(client, "admin")
 
     page = client.get(f"/tm/projects/{project_id}")
     assert page.status_code == 200
-    group = _current_project_group(page.get_data(as_text=True))
-    link = re.search(
-        rf'<a class="nav-current-project-link(?P<classrest>[^\"]*)" '
-        rf'href="/tm/projects/{project_id}"(?P<attrs>[^>]*)>',
-        group, re.DOTALL)
-    assert link is not None
-    assert " active" in link.group("classrest")
-    assert 'aria-current="page"' in link.group("attrs")
+    _, tabs = _assert_project_nav_nested_under_projects(
+        page.get_data(as_text=True), project_id)
+    overview = tabs[0]
+    assert overview.text() == "Overview"
+    assert "active" in overview.attrs.get("class", "").split()
+    assert overview.attrs.get("aria-current") == "page"
 
 
 def test_sidebar_has_no_empty_current_project_artifact_outside_project(client):
     login(client, "admin")
-    page = client.get("/tm/home")
-    assert page.status_code == 200
-    text = page.get_data(as_text=True)
-    assert 'class="workspace-badge"' in text
-    assert "nav-current-project" not in text
-    assert "sidebar-project-context" not in text
-    assert "Current project" not in text
+    for path in ("/tm/home", "/tm/projects", "/tm/search"):
+        page = client.get(path)
+        assert page.status_code == 200, path
+        text = page.get_data(as_text=True)
+        assert 'class="workspace-badge"' in text
+        assert "nav-current-project" not in text
+        assert "sidebar-project-context" not in text
+        assert "Current project" not in text
 
 
 def test_firn_project_sidebar_header_follows_project_and_execution_context(
@@ -314,16 +441,28 @@ def test_legacy_module_off_firn_shell_stays_unbadged(client, app):
     assert "workspace-badge" not in text
 
 
-def test_current_project_group_is_visually_separated_with_sidebar_tokens():
+def test_current_project_group_is_visually_nested_with_sidebar_tokens():
     css = Path("testorchestrator/static/css/app.css").read_text(
         encoding="utf-8")
-    rule = re.search(r"\.nav-current-project\s*\{(?P<body>.*?)\}", css,
-                     re.DOTALL)
-    assert rule is not None
-    body = rule.group("body")
-    assert "margin-top:" in body
-    assert "padding-top:" in body
-    assert "border-top: 1px solid var(--sidebar-section-border)" in body
+    tree_rule = re.search(r"\.nav-project-tree\s*\{(?P<body>.*?)\}", css,
+                          re.DOTALL)
+    group_rule = re.search(r"\.nav-current-project\s*\{(?P<body>.*?)\}",
+                           css, re.DOTALL)
+    summary_rule = re.search(
+        r"\.nav-current-project\s*>\s*summary\s*\{(?P<body>.*?)\}",
+        css, re.DOTALL)
+    tab_rule = re.search(
+        r"\.nav-project-tab-list\s+a\s*\{(?P<body>.*?)\}", css,
+        re.DOTALL)
+    assert tree_rule is not None
+    assert group_rule is not None
+    assert summary_rule is not None
+    assert tab_rule is not None
+    assert "list-style: none" in tree_rule.group("body")
+    assert "border-left: 1px solid var(--sidebar-section-border)" in \
+        group_rule.group("body")
+    assert "padding-left: 1.2rem" in summary_rule.group("body")
+    assert "padding-left: 2rem" in tab_rule.group("body")
 
 
 def _hex_luminance(value):
@@ -370,18 +509,13 @@ def test_sidebar_header_project_context_uses_sidebar_tokens():
     link_rule = re.search(
         r"\.sidebar-project-context-link\s*\{(?P<body>.*?)\}", css,
         re.DOTALL)
-    label_rule = re.search(
-        r"\.sidebar-project-context-label\s*\{(?P<body>.*?)\}", css,
-        re.DOTALL)
     code_rule = re.search(
         r"\.sidebar-project-context-code\s*\{(?P<body>.*?)\}", css,
         re.DOTALL)
     assert context_rule is not None
     assert link_rule is not None
-    assert label_rule is not None
     assert code_rule is not None
     assert "color: var(--sidebar-fg)" in link_rule.group("body")
-    assert "color: var(--sidebar-section-fg)" in label_rule.group("body")
     assert "color: var(--sidebar-section-fg)" in code_rule.group("body")
     assert re.search(
         r"\.sidebar-project-context-link:focus-visible\s*\{[^}]*"

@@ -379,13 +379,6 @@ a { color: var(--accent); }
   gap: 0.15rem;
   margin: 0.45rem 1.25rem 0;
 }
-.sidebar-project-context-label {
-  font-size: 0.66rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--sidebar-section-fg);
-}
 .sidebar-project-context-link {
   display: flex;
   flex-direction: column;
@@ -759,14 +752,28 @@ pre.example {
 .nav-sub-nested > summary { padding-left: 2.4rem; font-weight: 400; }
 .nav-sub-list-deep a { padding-left: 3.2rem; }
 
-.nav-current-project {
-  margin-top: 0.5rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--sidebar-section-border);
+.nav-project-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
-.nav-current-project-link {
+.nav-current-project {
+  margin: 0 0 0.15rem 1.2rem;
+  border-left: 1px solid var(--sidebar-section-border);
+}
+.nav-current-project > summary {
+  padding-left: 1.2rem;
+}
+.nav-current-project-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+  min-width: 0;
+}
+.nav-project-tab-list a {
   padding-top: 0.45rem;
   padding-bottom: 0.45rem;
+  padding-left: 2rem;
 }
 .nav-current-project-name, .nav-current-project-code { display: block; }
 .nav-current-project-name {
@@ -776,9 +783,8 @@ pre.example {
 .nav-current-project-code {
   font-size: var(--fs-xs);
   letter-spacing: 0.04em;
-  opacity: 0.78;
+  color: var(--sidebar-section-fg);
 }
-.nav-current-project-link.active .nav-current-project-code { opacity: 0.9; }
 
 
 /* --- project-page tabs --- */
