@@ -1,3 +1,4 @@
+{% import "shared/_reason_confirm.html" as reason_ui %}
 <p>Project-bound ingestion connections. Each connection owns exactly one
    ingest-scope credential locked to <b>this project</b> — it cannot submit
    results anywhere else, and deleting the connection revokes it. Token
@@ -35,11 +36,11 @@
         <button class="button secondary sm" type="submit">Rotate token</button>
       </form>
       <form method="post" style="display:inline"
-            action="{{ url_for('portal.ci_integration_delete', project_id=project.id, integration_id=i.id) }}"
-            data-confirm="Delete this connection and revoke its credential?">
+            action="{{ url_for('portal.ci_integration_delete', project_id=project.id, integration_id=i.id) }}">
         {{ plain_form.csrf_token }}
-        <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
-        <button class="button danger sm" type="submit">Delete</button>
+        {{ reason_ui.reason_confirm("Delete", "Delete CI connection " ~ i.name,
+                'Deleting this connection revokes its project-bound ingestion credential.',
+                button_class="button danger sm") }}
       </form>
       {% endif %}
     </td>

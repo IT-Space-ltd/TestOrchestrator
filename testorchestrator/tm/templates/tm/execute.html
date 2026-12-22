@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% import "tm/_attachments.html" as att %}
 {% import "tm/_issues.html" as issue_ui %}
 {% import "tm/_extension_panels.html" as extension_ui %}
@@ -229,7 +230,7 @@
         {% if project.opt_assignments and can_assign %}
         <div class="form-actions no-print">
           {% if row.assignment %}
-          <form method="post" action="{{ url_for('tm.unassign', project_id=project.id, plan_id=plan.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="assignment_id" value="{{ row.assignment.id }}"><input type="hidden" name="build_id" value="{{ build.id if build else '' }}"><input type="text" name="reason" required minlength="10" maxlength="512" size="14" placeholder="Reason (10+)" aria-label="Mandatory unassignment reason"><button class="button secondary sm">Unassign</button></form>
+          <form method="post" action="{{ url_for('tm.unassign', project_id=project.id, plan_id=plan.id) }}" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="assignment_id" value="{{ row.assignment.id }}"><input type="hidden" name="build_id" value="{{ build.id if build else '' }}">{{ reason_ui.reason_confirm('Unassign', 'Unassign test case', 'Removing this assignment is audited.', confirm_label='Unassign', button_class='button secondary sm') }}</form>
           {% endif %}
           <details class="inline-details"><summary class="button secondary sm">Assign</summary>
             <form method="post" action="{{ url_for('tm.assign', project_id=project.id, plan_id=plan.id) }}">
@@ -319,7 +320,13 @@
           </div>
           {% if row.effective and row.effective.executor == current_user.username %}
           <div class="field checkbox-field"><label><input type="checkbox" name="correct" value="1"> correct my latest result (within the grace window)</label></div>
-          <div class="field"><label for="correction-reason-{{ row.entry.id }}">Correction reason (mandatory)</label><input type="text" id="correction-reason-{{ row.entry.id }}" name="reason" maxlength="512" placeholder="At least 10 characters"></div>
+          <details class="reason-confirm-inline reason-confirm-conditional" data-correction-reason>
+            <summary class="button secondary sm">Correction reason</summary>
+            <div class="reason-confirm-panel">
+              {{ reason_ui.reason_fields(required=False, reason_label='Correction reason',
+                  reason_hint='Mandatory when correcting a result. Enter at least 10 characters.') }}
+            </div>
+          </details>
           {% endif %}
           {% if project.opt_enforce_dependencies and row.dependency_blockers and can_override_dependencies %}
           <div class="field checkbox-field"><label><input type="checkbox" name="dependency_override" value="1"> override enforced dependency block</label></div>
@@ -399,10 +406,11 @@
         {% for sig in execution_signature_map.get(h.id, []) %}<span class="badge success">{{ sig.meaning }} signed</span> <small class="muted">{{ sig.signer_printed_name }} · {{ sig.signed_at|localtime }}</small>{% endfor %}
         {% if project.opt_inventory and h.inventory_item %}<span class="muted">on {{ h.inventory_item.name }}</span>{% endif %}
         {% if can_delete_results %}
-        <form method="post" class="inline" action="{{ url_for('tm.delete_result', project_id=project.id, plan_id=plan.id, execution_id=h.id) }}" data-confirm="Delete this result? All result figures will be recalculated.">
+        <form method="post" class="inline" action="{{ url_for('tm.delete_result', project_id=project.id, plan_id=plan.id, execution_id=h.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="text" name="reason" maxlength="512" size="24" placeholder="Reason (10+ chars)" aria-label="Deletion reason">
-          <button type="submit" class="button danger sm">Delete result</button>
+          {{ reason_ui.reason_confirm('Delete result', 'Delete execution result',
+              'Deleting this result is audited and all result figures are recalculated.',
+              confirm_label='Delete result', button_class='button danger sm') }}
         </form>
         {% endif %}
         {% if h.notes %}<p>{{ h.notes }}</p>{% endif %}

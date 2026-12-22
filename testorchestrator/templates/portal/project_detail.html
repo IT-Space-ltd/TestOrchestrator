@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}{{ project.name }} · {{ product_display_name }}{% endblock %}
 {% block content_class %}content-wide{% endblock %}
 {% block content %}
@@ -436,9 +437,13 @@
             <button class="button" type="submit">Run now</button></form>
           {% endif %}
           <form method="post" action="{{ url_for('portal.toggle_schedule', schedule_id=s.id) }}" class="inline">
-            {{ plain_form.csrf_token }}<input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason"><button class="button secondary" type="submit">{{ "Disable" if s.enabled else "Enable" }}</button></form>
+            {{ plain_form.csrf_token }}{{ reason_ui.reason_confirm(("Disable" if s.enabled else "Enable"), ("Disable" if s.enabled else "Enable"),
+                    'Enabling resumes future scheduled runs; disabling pauses them without deleting execution history.',
+                    button_class="button secondary") }}</form>
           <form method="post" action="{{ url_for('portal.delete_schedule', schedule_id=s.id) }}" class="inline">
-            {{ plain_form.csrf_token }}<input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason"><button class="button secondary" type="submit">Delete</button></form>
+            {{ plain_form.csrf_token }}{{ reason_ui.reason_confirm("Delete", "Delete schedule " ~ s.name,
+                    'Deleting removes this schedule; existing executions are kept.',
+                    button_class="button secondary") }}</form>
           <details class="inline-details">
             <summary class="button secondary">Edit</summary>
             <form method="post" action="{{ url_for('portal.edit_schedule', schedule_id=s.id) }}" class="edit-form">
@@ -972,9 +977,9 @@
         <form method="post" class="inline"
               action="{{ url_for('portal.store_toggle', store_id=s.id) }}">
           {{ plain_form.csrf_token }}
-          <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
-          <button class="button sm secondary">
-            {{ "Deactivate" if s.active else "Activate" }}</button></form>
+          {{ reason_ui.reason_confirm(("Deactivate" if s.active else "Activate"), ("Deactivate" if s.active else "Activate"),
+                  'Activating allows new artifacts to use this store; deactivating stops new writes while retained historical artifacts remain readable.',
+                  button_class="button sm secondary") }}</form>
         {% endif %}
         {% if can_edit %}
         <details class="inline-details">
@@ -1051,11 +1056,11 @@
             <button type="button" class="button danger" data-cancel-details>Cancel</button>
           </form></details>
         <form method="post" class="inline"
-              action="{{ url_for('portal.store_delete', store_id=s.id) }}"
-              data-confirm="Remove or retire this destination? If stored artifacts still reference it, the destination is retired — configuration kept for retrieval, no new writes. Otherwise it is removed.">
+              action="{{ url_for('portal.store_delete', store_id=s.id) }}">
           {{ plain_form.csrf_token }}
-          <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
-          <button class="button sm danger">Remove</button></form>
+          {{ reason_ui.reason_confirm("Remove", "Remove storage destination",
+                  'Removing a destination with stored artifacts retires it: configuration is kept for retrieval, but no new writes are accepted.',
+                  button_class="button sm danger") }}</form>
         {% endif %}</td>
     </tr>
     {% else %}<tr><td colspan="6" class="muted">No store configured —
@@ -1365,10 +1370,11 @@
     <p class="muted"><em>Example:</em> keep artifact files for 30
     days and execution summaries for 180 days — example values only,
     not defaults.</p>
-    <div class="field"><label for="retention-policy-reason">Configuration-change reason</label><br>
-      <input id="retention-policy-reason" type="text" name="reason" required minlength="10" maxlength="500" size="42" placeholder="At least 10 characters"></div>
+
     <div class="btn-row">
-      <button class="button secondary" type="submit">Save retention policy</button>
+      {{ reason_ui.reason_confirm("Save retention policy", "Save retention policy",
+            'Saving changes future cleanup eligibility for project artifacts and metadata; no files are removed until a cleanup run.',
+            button_class="button secondary") }}
     </div>
   </form>
   <form method="post" class="add-form"
@@ -1380,11 +1386,11 @@
   {% if current_user.role.value == 'admin' %}
   <form method="post" class="add-form"
         action="{{ url_for('portal.retention_run',
-                           project_id=project.id) }}"
-        data-confirm="Run retention cleanup now? This deletes expired artifact files and eligible execution records under the current policy.">
+                           project_id=project.id) }}">
     {{ plain_form.csrf_token }}
-      <input type="text" name="reason" required minlength="10" maxlength="500" size="32" placeholder="Retention-action reason" aria-label="Mandatory retention-action reason">
-      <button class="button" type="submit">Run cleanup now</button>
+      {{ reason_ui.reason_confirm("Run cleanup now", "Run cleanup now",
+              'Running cleanup permanently removes artifact data eligible under the configured retention policy. Preview first if unsure.',
+              button_class="button") }}
   </form>
   {% endif %}
   <p class="muted">Git publication is a separate retention domain:

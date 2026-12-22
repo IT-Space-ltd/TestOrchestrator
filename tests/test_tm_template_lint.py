@@ -158,8 +158,8 @@ def test_tm_data_driven_behaviour_is_implemented_in_shared_script():
     reports = (TM_TEMPLATE_DIR / "reports.html").read_text(encoding="utf-8")
     assert 'id="report" name="report" data-submit-on-change' in reports
     assert 'type="button" class="button secondary" data-print' in reports
-    case_detail = (TM_TEMPLATE_DIR / "case_detail.html").read_text(encoding="utf-8")
-    assert 'data-confirm="Delete this test case?"' in case_detail
+    cf_admin = (TM_TEMPLATE_DIR / "cf_admin.html").read_text(encoding="utf-8")
+    assert 'data-confirm="Retire this field? Values stay visible in history."' in cf_admin
     plan_detail = (TM_TEMPLATE_DIR / "plan_detail.html").read_text(encoding="utf-8")
     assert 'name="urgency" data-submit-on-change' in plan_detail
 

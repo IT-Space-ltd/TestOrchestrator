@@ -147,7 +147,7 @@ def test_archived_project_administration_tiles_restore_and_delete(
     assert "Edit project" not in administration
     assert "Restore" in administration
     assert "Delete permanently" in administration
-    assert 'data-confirm="Deletion is permanent and cannot be undone."' in administration
+    assert 'data-reason-description="Deletion is permanent and cannot be undone. Enter the audited reason and type the project code to confirm."' in administration
     assert re.search(
         r'<form method="post" action="/tm/projects/[^/]+/delete" '
         r'class="card project-settings-tile project-admin-action project-admin-delete"',

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}XML mapping profiles · {{ project.name }}{% endblock %}
 {% block content %}
 <h1>XML mapping profiles — {{ project.name }}</h1>
@@ -54,10 +55,11 @@
       <td>{{ row.updated_at | localtime }}</td>
       <td class="form-actions">
         <a class="button secondary sm" href="{{ url_for('tm.xml_mapping_profile_edit', project_id=project.id, profile_id=row.id) }}">Edit</a>
-        <form method="post" action="{{ url_for('tm.xml_mapping_profile_delete', project_id=project.id, profile_id=row.id) }}" data-confirm="Delete mapping profile {{ row.name }}?">
+        <form method="post" action="{{ url_for('tm.xml_mapping_profile_delete', project_id=project.id, profile_id=row.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
-          <button type="submit" class="button danger sm">Delete</button>
+          {{ reason_ui.reason_confirm('Delete', 'Delete mapping profile ' ~ row.name,
+              'Deleting this mapping profile is audited.',
+              confirm_label='Delete profile', button_class='button danger sm') }}
         </form>
       </td>
     </tr>{% endfor %}</tbody>

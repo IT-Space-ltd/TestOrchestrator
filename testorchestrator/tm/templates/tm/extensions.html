@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Extensions · Arktos Drumlin{% endblock %}
 {% block content_class %}wide{% endblock %}
 {% block content %}
@@ -28,9 +29,11 @@
       </div>
     </div>
   </section>
-  <div class="field"><label for="threshold-reason">Configuration-change reason</label>
-    <input id="threshold-reason" type="text" name="reason" required minlength="10" maxlength="500" size="42" placeholder="At least 10 characters"></div>
-  <div class="form-actions"><button type="submit" class="button secondary">Save threshold</button></div>
+  <div class="form-actions">
+    {{ reason_ui.reason_confirm('Save threshold', 'Confirm fault-isolation change',
+        'Changing the automatic-disable threshold is an audited configuration change.',
+        confirm_label='Save threshold', button_class='button secondary') }}
+  </div>
 </form>
 
 {% if rows %}
@@ -45,12 +48,14 @@
         <input type="hidden" name="extension_key" value="{{ row.key }}">
         {% if row.enabled %}
         <input type="hidden" name="action" value="disable">
-        <input type="text" name="reason" required minlength="10" maxlength="500" size="18" placeholder="Reason (10+ chars)" aria-label="Mandatory extension disable reason">
-        <button type="submit" class="button secondary sm">Disable</button>
+        {{ reason_ui.reason_confirm('Disable', 'Disable extension ' ~ (row.display_name or row.key),
+            'Disabling this extension is an audited configuration change.',
+            confirm_label='Disable extension', button_class='button secondary sm') }}
         {% else %}
         <input type="hidden" name="action" value="enable">
-        <input type="text" name="reason" required minlength="10" maxlength="500" size="18" placeholder="Reason (10+ chars)" aria-label="Mandatory extension enable reason">
-        <button type="submit" class="button primary sm">Enable</button>
+        {{ reason_ui.reason_confirm('Enable', 'Enable extension ' ~ (row.display_name or row.key),
+            'Enabling this extension is an audited configuration change.',
+            confirm_label='Enable extension', button_class='button primary sm') }}
         {% endif %}
       </form>
       {% endif %}
@@ -111,9 +116,11 @@
           {% endfor %}
         </div>
       </section>
-      <div class="field"><label for="cfg-reason-{{ row.key }}">Configuration-change reason</label>
-        <input id="cfg-reason-{{ row.key }}" type="text" name="reason" required minlength="10" maxlength="500" size="42" placeholder="At least 10 characters"></div>
-      <div class="form-actions"><button type="submit" class="button primary">Save configuration</button></div>
+      <div class="form-actions">
+        {{ reason_ui.reason_confirm('Save configuration', 'Confirm extension configuration change',
+            'Saving these extension settings is an audited configuration change.',
+            confirm_label='Save configuration', button_class='button primary') }}
+      </div>
     </form>
   </details>
   {% endif %}

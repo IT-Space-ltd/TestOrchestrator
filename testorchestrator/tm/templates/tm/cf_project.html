@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Custom fields · {{ project.name }}{% endblock %}
 {% block content %}
 <h1>Custom fields — {{ project.name }}</h1>
@@ -13,8 +14,10 @@
     <strong>{{ f.label }}</strong> <span class="muted">({{ f.type }}, applies to {{ f.applies_to }}{% if f.required %}, required{% endif %})</span></label></p>
   {% endfor %}
   {% if not fields %}<p class="muted">No active custom fields exist yet — ask an administrator to define them.</p>{% endif %}
-  {% if fields %}<div class="field"><label for="cf-project-reason">Configuration-change reason</label>
-    <input id="cf-project-reason" type="text" name="reason" required minlength="10" maxlength="500" size="42" placeholder="At least 10 characters"></div>
-  <div class="form-actions"><button type="submit" class="button primary">Save</button></div>{% endif %}
+  {% if fields %}<div class="form-actions">
+    {{ reason_ui.reason_confirm('Save', 'Save enabled custom fields',
+        'Changing project custom-field enablement is audited.',
+        confirm_label='Save custom fields', button_class='button primary') }}
+  </div>{% endif %}
 </form>
 {% endblock %}

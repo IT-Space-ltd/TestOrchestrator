@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Audit review settings · Arktos Drumlin{% endblock %}
 {% block content %}
 <h1>Audit review settings</h1>
@@ -11,8 +12,11 @@
     <fieldset><legend>Saved critical-event filters</legend><div class="checkbox-grid">
       {% for key, meta in critical_groups.items() %}<label class="check"><input type="checkbox" name="critical_filters" value="{{ key }}"{% if key in settings.critical_filters %} checked{% endif %}> {{ meta.label }}</label>{% endfor %}
     </div></fieldset>
-    <div class="field"><label for="reason">Configuration-change reason *</label><input id="reason" name="reason" required minlength="10" maxlength="500" placeholder="At least 10 characters"></div>
   </section>
-  <div class="form-actions"><button class="button primary">Save settings</button></div>
+  <div class="form-actions">
+    {{ reason_ui.reason_confirm('Save settings', 'Save audit review settings',
+        'Changing audit review settings is audited.',
+        confirm_label='Save settings', button_class='button primary') }}
+  </div>
 </form>
 {% endblock %}

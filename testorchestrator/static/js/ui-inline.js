@@ -352,10 +352,14 @@
       var count = specBulkBoxes.filter(function (box) { return box.checked; }).length;
       if (specBulkBar) { specBulkBar.hidden = count === 0; }
       if (specBulkCount) { specBulkCount.textContent = count + " selected"; }
-      specBulkForm.setAttribute(
-        "data-confirm",
-        "Apply the selected bulk operation to " + count +
-        " selected test case" + (count === 1 ? "" : "s") + "?");
+      var reasonConfirm = specBulkForm.querySelector("[data-reason-confirm]");
+      if (reasonConfirm) {
+        reasonConfirm.setAttribute(
+          "data-reason-description",
+          "Apply the selected bulk operation to " + count +
+          " selected test case" + (count === 1 ? "" : "s") +
+          ". Status changes and deletion require an audited reason.");
+      }
     }
     specBulkBoxes.forEach(function (box) {
       box.addEventListener("change", updateSpecBulkSelection);

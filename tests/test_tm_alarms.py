@@ -299,6 +299,8 @@ def test_health_page_banner_and_audited_ui_acknowledgement(app, client):
     assert "System alarms" in html
     assert "audit write failed" in html
     assert "Acknowledgement comment" in html
+    assert 'data-reason-title="Acknowledge system alarm"' in html
+    assert 'placeholder="Required acknowledgement comment"' not in html
 
     empty = client.post(f"/system/alarms/{alarm_id}/acknowledge",
                         data={"comment": " "}, follow_redirects=True)

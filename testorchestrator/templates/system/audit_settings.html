@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Audit settings · {{ product_display_name }}{% endblock %}
 {% block content_class %}wide{% endblock %}
 {% block content %}
@@ -75,9 +76,10 @@
              value="{{ seal_external_path }}" maxlength="500"
              placeholder="/secure/audit-seals/seals.jsonl">
       <p class="muted">Leave empty to disable external anchoring. The file is appended as JSON lines with mode 0600 where supported.</p></div>
-    <div class="field"><label for="integrity-reason">Configuration-change reason</label>
-      <input type="text" id="integrity-reason" name="reason" required minlength="10" maxlength="500"></div>
-    <button type="submit" class="button">Save anchoring</button>
+
+    {{ reason_ui.reason_confirm("Save anchoring", "Save anchoring",
+            'Saving changes where future audit seal anchors are appended; existing seals and database evidence are unchanged.',
+            button_class="button") }}
   </form>
 </section>
 
@@ -112,10 +114,10 @@
         <option value="{{ row.code }}">{{ row.code }} — {{ row.description }}</option>
         {% endfor %}
       </select></div>
-    <div class="field"><label for="reason">Configuration-change reason</label>
-      <input type="text" id="reason" name="reason" required minlength="10" maxlength="500">
-      <p class="muted">At least 10 characters; written to the audit record.</p></div>
-    <button type="submit" class="button">Require a reason</button>
+
+    {{ reason_ui.reason_confirm("Require a reason", "Require a reason",
+            'Requiring a reason applies to future audited events in the selected category; fixed baseline requirements cannot be weakened.',
+            button_class="button") }}
   </form>
 </section>
 
@@ -129,9 +131,10 @@
     {{ form.csrf_token }}
     <input type="hidden" name="action" value="remove">
     <input type="hidden" name="event_code" value="{{ code }}">
-    <div class="field"><label for="remove-reason-{{ loop.index }}">Reason for removing <code>{{ code }}</code></label>
-      <input type="text" id="remove-reason-{{ loop.index }}" name="reason" required minlength="10" maxlength="500"></div>
-    <button type="submit" class="button danger">Remove addition</button>
+
+    {{ reason_ui.reason_confirm("Remove addition", "Remove addition",
+            'Removing this addition means future events of that code no longer require the extra reason; fixed baseline requirements remain.',
+            button_class="button danger") }}
   </form>
   {% endfor %}
 </section>

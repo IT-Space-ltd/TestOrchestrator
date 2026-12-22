@@ -1,3 +1,4 @@
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% if can_edit or can_archive or can_delete %}
 <section class="settings-hub-section project-settings-section" aria-labelledby="project-settings-administration-heading">
   <div class="settings-hub-section-head">
@@ -18,25 +19,25 @@
     {% if project.status.value == "active" %}
     <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="card project-settings-tile project-admin-action">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="text" name="reason" size="18" maxlength="512" placeholder="Reason (10+ chars)" aria-label="Mandatory lifecycle reason">
       <input type="hidden" name="status" value="on_hold">
       <div class="project-settings-tile-content">
         <h3>Put on hold</h3>
         <p class="muted">Pause active work while keeping the project visible.</p>
         <div class="project-admin-controls">
-          <button type="submit" class="button secondary">Put on hold</button>
+          {{ reason_ui.reason_confirm('Put on hold', 'Put project on hold', 'Pausing active work is audited.',
+              confirm_label='Put on hold', button_class='button secondary') }}
         </div>
       </div>
     </form>
     <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="card project-settings-tile project-admin-action">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="text" name="reason" size="18" maxlength="512" placeholder="Reason (10+ chars)" aria-label="Mandatory lifecycle reason">
       <input type="hidden" name="status" value="closed">
       <div class="project-settings-tile-content">
         <h3>Close (read-only)</h3>
         <p class="muted">Preserve the project without further changes.</p>
         <div class="project-admin-controls">
-          <button type="submit" class="button secondary">Close (read-only)</button>
+          {{ reason_ui.reason_confirm('Close (read-only)', 'Close project as read-only', 'Closing the project is audited.',
+              confirm_label='Close (read-only)', button_class='button secondary') }}
         </div>
       </div>
     </form>
@@ -44,13 +45,13 @@
     {% if project.status.value == "on_hold" %}
     <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="card project-settings-tile project-admin-action">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="text" name="reason" size="18" maxlength="512" placeholder="Reason (10+ chars)" aria-label="Mandatory lifecycle reason">
       <input type="hidden" name="status" value="active">
       <div class="project-settings-tile-content">
         <h3>Reactivate</h3>
         <p class="muted">Return the project to active use.</p>
         <div class="project-admin-controls">
-          <button type="submit" class="button secondary">Reactivate</button>
+          {{ reason_ui.reason_confirm('Reactivate', 'Reactivate project', 'Returning the project to active use is audited.',
+              confirm_label='Reactivate', button_class='button secondary') }}
         </div>
       </div>
     </form>
@@ -58,13 +59,13 @@
     {% if project.status.value in ("active", "on_hold", "closed") %}
     <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="card project-settings-tile project-admin-action">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="text" name="reason" size="18" maxlength="512" placeholder="Reason (10+ chars)" aria-label="Mandatory lifecycle reason">
       <input type="hidden" name="status" value="archived">
       <div class="project-settings-tile-content">
         <h3>Archive</h3>
         <p class="muted">Hide the project from active lists while keeping it restorable.</p>
         <div class="project-admin-controls">
-          <button type="submit" class="button secondary">Archive</button>
+          {{ reason_ui.reason_confirm('Archive', 'Archive project', 'Archiving the project is audited.',
+              confirm_label='Archive', button_class='button secondary') }}
         </div>
       </div>
     </form>
@@ -72,13 +73,14 @@
     {% if project.status.value == "archived" %}
     <form method="post" action="{{ url_for('tm.project_status', project_id=project.id) }}" class="card project-settings-tile project-admin-action">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="text" name="reason" size="18" maxlength="512" placeholder="Reason (10+ chars)" aria-label="Mandatory lifecycle reason">
       <input type="hidden" name="status" value="active">
       <div class="project-settings-tile-content">
         <h3>Restore</h3>
         <p class="muted">Return the archived project to active use.</p>
         <div class="project-admin-controls">
-          <button type="submit" class="button secondary">Restore</button>
+          {{ reason_ui.reason_confirm('Restore', 'Restore archived project',
+              'Returning the archived project to active use is audited.',
+              confirm_label='Restore project', button_class='button secondary') }}
         </div>
       </div>
     </form>
@@ -86,21 +88,20 @@
     {% endif %}
     {% if can_delete and project.status.value == "archived" %}
     <form method="post" action="{{ url_for('tm.project_delete', project_id=project.id) }}" class="card project-settings-tile project-admin-action project-admin-delete"
-          data-confirm="Deletion is permanent and cannot be undone.">
+         >
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="project-settings-tile-content">
         <h3>Delete permanently</h3>
         <p class="muted">Remove all project data after typing the project code.</p>
-        <div class="field project-admin-confirm">
-          <label for="confirm_code">Type <span class="mono">{{ project.code }}</span> to confirm</label>
-          <input type="text" id="confirm_code" name="confirm_code" class="mono" autocomplete="off">
-        </div>
-        <div class="field project-admin-confirm">
-          <label for="delete_reason">Deletion reason (mandatory)</label>
-          <input type="text" id="delete_reason" name="reason" maxlength="512" placeholder="At least 10 characters" autocomplete="off">
-        </div>
         <div class="project-admin-controls">
-          <button type="submit" class="button danger">Delete project</button>
+          {% call reason_ui.reason_confirm('Delete project', 'Delete project permanently',
+              'Deletion is permanent and cannot be undone. Enter the audited reason and type the project code to confirm.',
+              confirm_label='Delete permanently', button_class='button danger') %}
+          <div class="field project-admin-confirm reason-confirm-field">
+            <label for="confirm_code"><span>Type <span class="mono">{{ project.code }}</span> to confirm</span></label>
+            <input type="text" id="confirm_code" name="confirm_code" class="mono" autocomplete="off" required>
+          </div>
+          {% endcall %}
         </div>
       </div>
     </form>

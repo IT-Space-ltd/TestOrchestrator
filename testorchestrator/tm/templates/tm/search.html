@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Search · Arktos Drumlin{% endblock %}
 {% block content_class %}content-wide{% endblock %}
 {% block content %}
@@ -159,8 +160,9 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="delete_filter">
         <input type="hidden" name="filter_id" value="{ filter_row.id }">
-        <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
-        <button type="submit" class="button ghost sm">Delete</button>
+        {{ reason_ui.reason_confirm('Delete', 'Delete saved filter',
+            'Deleting this saved filter is audited.',
+            confirm_label='Delete filter', button_class='button ghost sm') }}
       </form>
       {% endif %}
     </li>

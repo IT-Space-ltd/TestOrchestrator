@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}SSO provider · {{ product_display_name }}{% endblock %}
 {% block content_class %}wide{% endblock %}
 {% block content %}
@@ -52,14 +53,13 @@
 </form>
 <form method="post" action="{{ url_for('sso_admin.toggle', provider_id=p.id) }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <div class="field"><label for="provider-state-reason">Mandatory reason</label><input type="text" name="reason" id="provider-state-reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason"></div>
   <div class="btn-row">
-  {% if p.enabled %}
-    <button type="submit" class="button secondary sm">Disable provider</button>
-  {% else %}
-    <button type="submit" class="button secondary sm">Enable provider</button>
-    <small class="muted">refused while issuer, client id or the secret reference are missing</small>
-  {% endif %}
+    {{ reason_ui.reason_confirm('Disable provider' if p.enabled else 'Enable provider',
+        'Disable provider' if p.enabled else 'Enable provider',
+        'Changing the provider state is audited.',
+        confirm_label='Disable provider' if p.enabled else 'Enable provider',
+        button_class='button secondary sm') }}
+    {% if not p.enabled %}<small class="muted">refused while issuer, client id or the secret reference are missing</small>{% endif %}
   </div>
 </form>
 </section>

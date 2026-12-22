@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Workers & runtimes · {{ product_display_name }}{% endblock %}
 {% block content_class %}wide{% endblock %}
 {% block content %}
@@ -127,16 +128,15 @@ license them.</p>
           </form>
           <form method="post" action="{{ url_for('system.toggle_runner', runner_id=r.id) }}" class="inline">
             {{ runner_form.csrf_token }}
-            <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
-            <button type="submit" class="button secondary sm"
-              title="Disabled targets take no new assignments; bound queued/running work is never retargeted">
-              {{ "Enable" if not r.enabled else "Disable" }}</button>
+            {{ reason_ui.reason_confirm(("Enable" if not r.enabled else "Disable"), ("Enable" if not r.enabled else "Disable") ~ " runner " ~ r.name,
+                    'Disabled targets take no new assignments; bound queued or running work is never retargeted.',
+                    button_class="button secondary sm", summary_title="Disabled targets take no new assignments; bound queued/running work is never retargeted") }}
           </form>
-          <form method="post" action="{{ url_for('system.remove_runner', runner_id=r.id) }}" class="inline"
-            data-confirm="Remove target {{ r.name }}? Queued/running work bound to it is never retargeted.">
+          <form method="post" action="{{ url_for('system.remove_runner', runner_id=r.id) }}" class="inline">
             {{ runner_form.csrf_token }}
-            <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
-            <button type="submit" class="button danger sm">Remove</button>
+            {{ reason_ui.reason_confirm("Remove", "Remove runner " ~ r.name,
+                    'Removing this target is audited. Queued or running work bound to it is never retargeted.',
+                    button_class="button danger sm") }}
           </form>
             </span>
           </details>
@@ -366,8 +366,9 @@ license them.</p>
               </form></details>
             <form method="post" action="{{ url_for('system.toggle_runtime', runtime_id=rt.id) }}" class="inline">
               {{ runtime_form.csrf_token }}
-              <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
-              <button type="submit" class="button secondary sm">{{ "Disable" if rt.enabled else "Enable" }}</button></form>
+              {{ reason_ui.reason_confirm(("Disable" if rt.enabled else "Enable"), ("Disable" if rt.enabled else "Enable") ~ " runtime " ~ rt.name,
+                      'Changing runtime availability affects future worker assignments.',
+                      button_class="button secondary sm") }}</form>
             <details class="inline-details">
               <summary class="button secondary sm">Edit</summary>
               <form method="post" action="{{ url_for('system.edit_runtime', runtime_id=rt.id) }}" class="edit-form">

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% import "tm/_attachments.html" as att %}
 {% import "tm/_actions_menu.html" as actions_menu %}
 {% block title %}Test cases · {{ project.name }}{% endblock %}
@@ -107,8 +108,7 @@
 <section class="selection-action-bar no-print" data-spec-selection-bar hidden
          aria-label="Test case bulk selection">
   <form method="post" action="{{ url_for('tm.spec_bulk', project_id=project.id) }}"
-        id="spec-bulk-form" class="filter-bar" data-spec-bulk-form
-        data-confirm="Apply the selected bulk operation to 0 selected test cases?">
+        id="spec-bulk-form" class="filter-bar" data-spec-bulk-form>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <strong data-spec-selection-count>0 selected</strong>
     <div class="field"><label for="spec-bulk-operation">Operation</label>
@@ -144,9 +144,12 @@
       <select id="spec-bulk-suite" name="suite_id"><option value="">— root —</option>
         {% for row in tree %}<option value="{{ row.suite.id }}">{{ row.suite.name }}</option>{% endfor %}
       </select></div>
-    <div class="field"><label for="spec-bulk-reason">Reason for status changes/deletion</label>
-      <input type="text" id="spec-bulk-reason" name="reason" maxlength="512" placeholder="Mandatory, 10+ characters"></div>
-    <div class="form-actions"><button type="submit" class="button primary">Apply to selected cases</button></div>
+    <div class="form-actions">
+      {{ reason_ui.reason_confirm('Apply to selected cases', 'Apply bulk operation',
+          'Bulk status changes and deletion require an audited reason; other operations may leave it empty.',
+          confirm_label='Apply bulk operation', button_class='button primary',
+          required=False, reason_hint='Required for status changes and deletion. Enter at least 10 characters when required.') }}
+    </div>
   </form>
 </section>
 {% endif %}
@@ -217,7 +220,14 @@
           {% if editable %}
           <button type="button" class="button secondary sm" data-dialog-open="move-suite-dialog">Move suite</button>
           <button type="button" class="button secondary sm" data-dialog-open="edit-suite-dialog">Edit suite</button>
-          <button type="button" class="button danger sm" data-dialog-open="delete-suite-dialog">Delete suite</button>
+          <form method="post" class="inline" action="{{ url_for('tm.suite_delete', project_id=project.id, suite_id=selected_suite.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% call reason_ui.reason_confirm('Delete suite', 'Delete suite',
+                'Deleting this suite is audited. Non-empty suites require the explicit contents confirmation.',
+                confirm_label='Delete suite', button_class='button danger sm') %}
+            <div class="field checkbox-field"><label><input type="checkbox" name="with_contents" value="1"> delete with contents</label></div>
+            {% endcall %}
+          </form>
           {% endif %}
         </div>
       </div>
@@ -426,23 +436,6 @@
   </div>
 </div>
 
-<div class="dialog-backdrop" id="delete-suite-dialog" role="dialog" aria-modal="true"
-     aria-labelledby="delete-suite-title" hidden>
-  <div class="dialog-panel">
-    <div class="page-head">
-      <h2 id="delete-suite-title">Delete suite</h2>
-      <button type="button" class="button ghost sm" data-dialog-close aria-label="Close delete suite dialog">×</button>
-    </div>
-    <p>Delete <strong>{{ selected_suite.name }}</strong>? Non-empty suites require the explicit contents confirmation.</p>
-    <form method="post" action="{{ url_for('tm.suite_delete', project_id=project.id, suite_id=selected_suite.id) }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label class="muted"><input type="checkbox" name="with_contents" value="1"> delete with contents</label>
-      <div class="field"><label for="delete-suite-reason">Reason for deletion</label>
-        <input type="text" id="delete-suite-reason" name="reason" required minlength="10" maxlength="512"></div>
-      <div class="form-actions"><button type="submit" class="button danger">Delete suite</button></div>
-    </form>
-  </div>
-</div>
 {% endif %}
 {% endif %}
 {% endblock %}

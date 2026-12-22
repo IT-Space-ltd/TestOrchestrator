@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Keywords · {{ project.name }}{% endblock %}
 {% block content_class %}content-wide{% endblock %}
 {% block content %}
@@ -39,13 +40,14 @@
               </select></label>
             <button type="submit" class="button secondary sm">Merge</button>
           </form>
-          <form method="post" class="inline" data-confirm="Delete this keyword?">
+          <form method="post" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="delete">
             <input type="hidden" name="keyword_id" value="{{ row.kw.id }}">
-            {% if row.uses %}<label class="muted"><input type="checkbox" name="confirm_uses" value="1"> remove from {{ row.uses }} cases</label>{% endif %}
-            <label class="muted">Reason <input type="text" name="reason" required minlength="10" maxlength="512" size="18" placeholder="10+ characters"></label>
-            <button type="submit" class="button danger sm">Delete</button>
+            {% call reason_ui.reason_confirm('Delete', 'Delete keyword ' ~ row.kw.name,
+                'Deleting this keyword is audited.', confirm_label='Delete keyword', button_class='button danger sm') %}
+            {% if row.uses %}<div class="field checkbox-field"><label class="check"><input type="checkbox" name="confirm_uses" value="1" required> <span>Remove it from {{ row.uses }} cases</span></label></div>{% endif %}
+            {% endcall %}
           </form>
         </details>
       </td>

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Network & certificates · {{ product_display_name }}{% endblock %}
 {% block content_class %}content wide{% endblock %}
 {% block content %}
@@ -74,9 +75,10 @@
       scheme). Required when external access is enabled; affects the
       generated certificate and links, applies on next save/apply.</small>
     </div>
-    <div class="field"><label for="network-address-reason">Configuration-change reason</label>
-      <input id="network-address-reason" type="text" name="reason" required minlength="10" maxlength="500" size="42" placeholder="At least 10 characters"></div>
-    <button type="submit" class="button primary">Save address</button>
+
+    {{ reason_ui.reason_confirm("Save address", "Save address",
+            'Saving records the advertised address used in future links and certificate generation; listener changes are activated separately.',
+            button_class="button primary") }}
   </form>
 </section>
 
@@ -102,9 +104,10 @@
       <div class="checkbox">{{ sub() }} {{ sub.label }}</div>
       {% endfor %}
     </fieldset>
-    <div class="field"><label for="network-ports-reason">Configuration-change reason</label>
-      <input id="network-ports-reason" type="text" name="reason" required minlength="10" maxlength="500" size="42" placeholder="At least 10 characters"></div>
-    <button type="submit" class="button primary">Save ports</button>
+
+    {{ reason_ui.reason_confirm("Save ports", "Save ports",
+            'Saving records listener port and protocol choices; the network change is not active until the configuration is applied.',
+            button_class="button primary") }}
   </form>
 </section>
 
@@ -143,9 +146,10 @@
           <p class="muted">Hold Ctrl/Cmd to select multiple. A unique per-install
              CA signs a leaf for these SANs; clients must trust the CA.</p>
         </div>
-        <div class="field"><label for="network-generate-reason">Configuration-change reason</label>
-          <input id="network-generate-reason" type="text" name="reason" required minlength="10" maxlength="500" size="38" placeholder="At least 10 characters"></div>
-        <button type="submit" class="button">Generate local certificate</button>
+
+        {{ reason_ui.reason_confirm("Generate local certificate", "Generate local certificate",
+                'Generating replaces the local certificate/key pair used by this installation.',
+                button_class="button") }}
       </form>
     </div>
 
@@ -161,9 +165,10 @@
            cover the advertised host; the chain must be complete. Keys are stored
            with restrictive permissions and never appear in logs or exports.
            PKCS#12/PFX is not supported.</p>
-        <div class="field"><label for="network-import-reason">Configuration-change reason</label>
-          <input id="network-import-reason" type="text" name="reason" required minlength="10" maxlength="500" size="38" placeholder="At least 10 characters"></div>
-        <button type="submit" class="button">Validate &amp; import</button>
+
+        {{ reason_ui.reason_confirm("Validate & import", "Validate and import certificate",
+                'Importing replaces the configured certificate after validation.',
+                button_class="button") }}
       </form>
     </div>
   </div>
@@ -177,16 +182,19 @@
   <div class="form-actions">
     <form method="post" action="{{ url_for('system.apply') }}" class="inline">
       {{ apply_form.csrf_token }}
-      <input type="text" name="reason" required minlength="10" maxlength="500" size="22" placeholder="Reason (10+ chars)" aria-label="Mandatory network apply reason">
-      <button type="submit" class="button primary">Apply network configuration</button>
+      {{ reason_ui.reason_confirm("Apply network configuration", "Apply network configuration",
+              'Applying activates the saved listener and certificate configuration; a failed apply keeps the current configuration.',
+              button_class="button primary") }}
     </form>
     <form method="post" action="{{ url_for('system.rollback') }}" class="inline">
       {{ apply_form.csrf_token }}
-      <input type="text" name="reason" required minlength="10" maxlength="500" size="22" placeholder="Reason (10+ chars)" aria-label="Mandatory network rollback reason">
-      <button type="submit" class="button secondary"
-              {% if not settings.previous_good_config %}disabled{% endif %}>
-        Roll back to last known good
-      </button>
+      {% if settings.previous_good_config %}
+      {{ reason_ui.reason_confirm('Roll back to last known good', 'Roll back network configuration',
+          'Rolling back replaces the current network configuration with the last known-good configuration.',
+          confirm_label='Roll back', button_class='button secondary') }}
+      {% else %}
+      <button type="submit" class="button secondary" disabled>Roll back to last known good</button>
+      {% endif %}
     </form>
   </div>
 </section>

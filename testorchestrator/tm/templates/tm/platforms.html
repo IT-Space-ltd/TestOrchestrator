@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Platforms · {{ project.name }}{% endblock %}
 {% block content_class %}content-wide{% endblock %}
 {% block content %}
@@ -31,16 +32,20 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="toggle">
             <input type="hidden" name="platform_id" value="{{ row.plat.id }}">
-            <input type="text" name="reason" required minlength="10" maxlength="512" size="14" placeholder="Reason (10+)" aria-label="Mandatory platform state reason">
-            <button type="submit" class="button secondary sm">{% if row.plat.active %}Deactivate{% else %}Reactivate{% endif %}</button>
+            {{ reason_ui.reason_confirm('Deactivate' if row.plat.active else 'Reactivate',
+                ('Deactivate' if row.plat.active else 'Reactivate') ~ ' platform ' ~ row.plat.name,
+                'Changing platform availability is audited.',
+                confirm_label='Deactivate platform' if row.plat.active else 'Reactivate platform',
+                button_class='button secondary sm') }}
           </form>
           {% if row.uses == 0 %}
-          <form method="post" class="inline" data-confirm="Delete this platform?">
+          <form method="post" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="action" value="delete">
             <input type="hidden" name="platform_id" value="{{ row.plat.id }}">
-            <label class="muted">Reason <input type="text" name="reason" required minlength="10" maxlength="512" size="16" placeholder="10+ characters"></label>
-            <button type="submit" class="button danger sm">Delete</button>
+            {{ reason_ui.reason_confirm('Delete', 'Delete platform ' ~ row.plat.name,
+                'Deleting this platform is audited.',
+                confirm_label='Delete platform', button_class='button danger sm') }}
           </form>
           {% endif %}
         </details>

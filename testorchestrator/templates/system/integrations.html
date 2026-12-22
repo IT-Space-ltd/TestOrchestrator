@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Infrastructure — {{ product_display_name }}{% endblock %}
 {% block content_class %}wide{% endblock %}
 {% block content %}
@@ -52,9 +53,10 @@ git_export_credential_ref:            # none needed for a local path
 git_export_ref: main</pre></details>
   </section>
 
-  <div class="field"><label for="integrations-reason">Configuration-change reason</label><br>
-    <input id="integrations-reason" type="text" name="reason" required minlength="10" maxlength="500" size="52" placeholder="At least 10 characters"></div>
-  <p><button class="button" type="submit">Save integration settings</button></p>
+
+  <p>{{ reason_ui.reason_confirm("Save integration settings", "Save integration settings",
+          'Saving changes future evidence-export integration behavior; existing exports and local evidence storage are unchanged.',
+          button_class="button") }}</p>
 </form>
 
 <section class="card">
@@ -144,15 +146,16 @@ git_export_ref: main</pre></details>
         <form method="post" style="display:inline"
               action="{{ url_for('system.toggle_webhook', endpoint_id=w.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
-          <button class="button secondary" type="submit">
-            {{ 'Disable' if w.enabled else 'Enable' }}</button>
+          {{ reason_ui.reason_confirm(('Disable' if w.enabled else 'Enable'), ('Disable' if w.enabled else 'Enable') ~ ' webhook ' ~ w.name,
+                  'Changing webhook enablement affects future event deliveries.',
+                  button_class="button secondary") }}
         </form>
         <form method="post" style="display:inline"
               action="{{ url_for('system.delete_webhook', endpoint_id=w.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
-          <button class="button secondary" type="submit">Delete</button>
+          {{ reason_ui.reason_confirm("Delete", "Delete webhook " ~ w.name,
+                  'Deleting removes this webhook endpoint configuration.',
+                  button_class="button secondary") }}
         </form>
       </td>
     </tr>

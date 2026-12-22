@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Members · {{ project.name }}{% endblock %}
 {% block content_class %}content-wide{% endblock %}
 {% block content %}
@@ -26,9 +27,9 @@
             <option value="{{ value }}"{% if row.member.project_role == value %} selected{% endif %}>{{ label }}</option>
             {% endfor %}
           </select>
-          <input type="text" name="reason" required minlength="10"
-                 placeholder="Reason for change" aria-label="Reason for role change">
-          <button type="submit" class="button secondary sm">Save</button>
+          {{ reason_ui.reason_confirm('Save', 'Change project role',
+              'Changing a project membership role is audited.',
+              confirm_label='Save role', button_class='button secondary sm') }}
         </form>
       </td>
       <td>
@@ -52,17 +53,20 @@
               {% endfor %}
             </tbody></table>
             {% else %}<p class="muted">No plans in this project yet.</p>{% endif %}
-            <div class="field"><label>Reason for change <input type="text" name="reason" required minlength="10"></label></div>
-            <div class="form-actions"><button type="submit" class="button secondary sm">Save plan access</button></div>
+            <div class="form-actions">
+              {{ reason_ui.reason_confirm('Save plan access', 'Change plan access',
+                  'Changing member plan access or role overrides is audited.',
+                  confirm_label='Save plan access', button_class='button secondary sm') }}
+            </div>
           </form>
         </details>
         <form method="post" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="remove">
           <input type="hidden" name="member_id" value="{{ row.member.id }}">
-          <input type="text" name="reason" required minlength="10"
-                 placeholder="Reason for removal" aria-label="Reason for removal">
-          <button type="submit" class="button secondary sm">Remove</button>
+          {{ reason_ui.reason_confirm('Remove', 'Remove project member',
+              'Removing this member from the project is audited.',
+              confirm_label='Remove member', button_class='button secondary sm') }}
         </form>
       </td>
     </tr>
@@ -87,11 +91,11 @@
         {% endfor %}
       </select>
     </div>
-    <div class="field">
-      <label for="add-member-reason">Reason for adding member</label>
-      <input type="text" id="add-member-reason" name="reason" required minlength="10">
+    <div class="form-actions">
+      {{ reason_ui.reason_confirm('Add', 'Add project member',
+          'Adding a member and assigning their project role is audited.',
+          confirm_label='Add member', button_class='button primary') }}
     </div>
-    <div class="form-actions"><button type="submit" class="button primary">Add</button></div>
   </form>
 </section>
 {% endblock %}

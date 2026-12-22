@@ -256,7 +256,9 @@ def test_spec_bulk_operations_update_selection_and_are_audited(client, app, proj
     assert page.status_code == 200
     text = page.get_data(as_text=True)
     assert 'id="spec-bulk-form"' in text
-    assert "Apply the selected bulk operation to 0 selected test cases?" in text
+    assert "data-reason-confirm" in text
+    assert "Apply bulk operation" in text
+    assert "Bulk status changes and deletion require an audited reason" in text
     assert text.count('name="case_ids"') == 2
     assert "Change importance" in text
     assert "Add keyword" in text

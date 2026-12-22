@@ -5,6 +5,7 @@
 {% import "tm/_watch_button.html" as watch_ui with context %}
 {% import "tm/_signature_list.html" as signature_ui %}
 {% import "tm/_extension_panels.html" as extension_ui %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}{{ case.identifier }} · {{ project.name }}{% endblock %}
 {% block content %}
 {% with messages = get_flashed_messages(with_categories=true) %}
@@ -17,11 +18,11 @@
   {% if editable %}
   <span>
     <a class="button primary" href="{{ url_for('tm.case_edit', project_id=project.id, case_id=case.id) }}">Edit</a>
-    <form method="post" action="{{ url_for('tm.case_delete', project_id=project.id, case_id=case.id) }}" class="inline"
-          data-confirm="Delete this test case?">
+    <form method="post" action="{{ url_for('tm.case_delete', project_id=project.id, case_id=case.id) }}" class="inline">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="text" name="reason" maxlength="512" size="22" placeholder="Reason (10+ chars)" aria-label="Mandatory deletion reason">
-      <button type="submit" class="button danger">Delete</button>
+      {{ reason_ui.reason_confirm('Delete', 'Delete test case ' ~ case.identifier,
+          'Deleting removes the case from active specification work while its execution history is preserved. The reason is audited.',
+          confirm_label='Delete test case', button_class='button danger') }}
     </form>
   </span>
   {% endif %}
@@ -83,8 +84,13 @@
           <form method="post" action="{{ url_for('tm.case_script_link_check', project_id=project.id, case_id=case.id, version_number=version.version, link_id=row.link.id) }}" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="button secondary sm">Check</button>
           </form>
-          <form method="post" action="{{ url_for('tm.case_script_link_delete', project_id=project.id, case_id=case.id, version_number=version.version, link_id=row.link.id) }}" class="inline" data-confirm="Remove this script link from version {{ version.version }}?">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason"><input type="text" name="change_note" maxlength="512" placeholder="change note if locked" aria-label="Change note for script link removal"><button type="submit" class="button danger sm">Remove</button>
+          <form method="post" action="{{ url_for('tm.case_script_link_delete', project_id=project.id, case_id=case.id, version_number=version.version, link_id=row.link.id) }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% call reason_ui.reason_confirm('Remove', 'Remove script link',
+                'Removing this script link from version ' ~ version.version ~ ' is audited. If the version is locked, the change-note field explains the replacement version.',
+                confirm_label='Remove script link', button_class='button danger sm') %}
+            <div class="field reason-confirm-field"><label><span>Change note <span class="muted">(required when locked)</span></span><input type="text" name="change_note" maxlength="512"></label></div>
+            {% endcall %}
           </form>
         </td>{% endif %}
       </tr>
@@ -157,10 +163,17 @@
   <form method="post" action="{{ url_for('tm.transition', project_id=project.id, case_id=case.id) }}" class="inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="action" value="{{ action }}">
-    <input type="text" name="reason" maxlength="512" placeholder="Reason (10+ chars, mandatory)" aria-label="Mandatory transition reason">
-    <input type="text" name="comment" maxlength="4000" placeholder="optional review comment" aria-label="Optional transition comment">
-    {% if action == 'approve' %}{% set signature_action = 'case_approval' %}{% include 'tm/_signature_fields.html' %}{% endif %}
-    <button type="submit" class="button secondary sm">{{ label }}</button>
+    {% if action == 'approve' %}
+    {% call reason_ui.reason_confirm(label, label ~ ' test case ' ~ case.identifier,
+        'This workflow transition is audited. The optional comment is retained with the review history.',
+        confirm_label=label, button_class='button secondary sm', comment=True, comment_label='Review comment') %}
+    {% set signature_action = 'case_approval' %}{% include 'tm/_signature_fields.html' %}
+    {% endcall %}
+    {% else %}
+    {{ reason_ui.reason_confirm(label, label ~ ' test case ' ~ case.identifier,
+        'This workflow transition is audited. The optional comment is retained with the review history.',
+        confirm_label=label, button_class='button secondary sm', comment=True, comment_label='Review comment') }}
+    {% endif %}
   </form>
   {% endfor %}
 </section>
@@ -212,11 +225,11 @@
           {{ row.other.version_row().title if row.other.version_row() else '' }}</td>
         <td>{{ row.other.status.label }}{% if row.other.status.value == 'obsolete' %} <span class="badge warning">obsolete</span>{% endif %}</td>
         <td>{% if can_manage_relations %}
-          <form method="post" action="{{ url_for('tm.case_relation_delete', project_id=project.id, case_id=case.id, relation_id=row.relation.id) }}" class="inline"
-                data-confirm="Remove this relation?">
+          <form method="post" action="{{ url_for('tm.case_relation_delete', project_id=project.id, case_id=case.id, relation_id=row.relation.id) }}" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
-            <button type="submit" class="button danger sm">Remove</button>
+            {{ reason_ui.reason_confirm('Remove', 'Remove case relation',
+                'Removing this relation is audited.',
+                confirm_label='Remove relation', button_class='button danger sm') }}
           </form>
         {% endif %}</td>
       </tr>
@@ -291,12 +304,11 @@
         {% for sig in signature_map.get(v.version, []) %}<br><span class="badge success">{{ sig.meaning }} signed</span> <small class="muted">{{ sig.signer_printed_name }} · {{ sig.signed_at|localtime }}</small>{% endfor %}</td>
         <td>{{ v.author }}</td><td>{{ v.created_at | localtime }}</td><td class="muted">{{ v.change_note }}</td>
         <td>{% if editable and not state.delete_blocker %}
-          <form method="post" action="{{ url_for('tm.case_version_delete', project_id=project.id, case_id=case.id, version_number=v.version) }}" class="inline"
-                data-confirm="Delete version {{ v.version }}? Its number is never reused.">
+          <form method="post" action="{{ url_for('tm.case_version_delete', project_id=project.id, case_id=case.id, version_number=v.version) }}" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="text" name="reason" required minlength="10" maxlength="512"
-                   placeholder="Reason for deletion" aria-label="Reason for version deletion">
-            <button type="submit" class="button danger sm">Delete version</button>
+            {{ reason_ui.reason_confirm('Delete version', 'Delete version ' ~ v.version,
+                'Deleting this draft version is audited and its number is never reused.',
+                confirm_label='Delete version', button_class='button danger sm') }}
           </form>
         {% elif state.delete_blocker %}<span class="muted">{{ state.delete_blocker }}</span>{% endif %}</td></tr>
       {% endfor %}

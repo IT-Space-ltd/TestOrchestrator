@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block content %}
 <p><a class="muted" href="{{ url_for('portal.project_detail', project_id=project.id, tab='test', subtab='collections') }}">&larr; {{ project.name }} — Test Collections</a></p>
 <h2>{{ coll.name }} <span class="badge accent">product collection</span></h2>
@@ -24,7 +25,9 @@
           {% if not loop.last %}<form method="post" class="inline"
             action="{{ url_for('portal.collection_move_entry', coll_id=coll.id, entry_id=r.entry.id) }}">{{ plain_form.csrf_token }}<input type="hidden" name="direction" value="down"><button class="button ghost sm" type="submit" aria-label="Move down">&darr;</button></form>{% endif %}
           <form method="post" class="inline"
-            action="{{ url_for('portal.collection_remove_entry', coll_id=coll.id, entry_id=r.entry.id) }}">{{ plain_form.csrf_token }}<input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason"><button class="button ghost sm danger" type="submit">Remove</button></form>
+            action="{{ url_for('portal.collection_remove_entry', coll_id=coll.id, entry_id=r.entry.id) }}">{{ plain_form.csrf_token }}{{ reason_ui.reason_confirm("Remove", "Remove collection entry",
+                    'Removing this entry changes the saved collection membership.',
+                    button_class="button ghost sm danger") }}</form>
         </td>
         {% endif %}
       </tr>
@@ -84,11 +87,11 @@
 
 {% if can_edit %}
 <details class="danger-zone"><summary>Danger zone</summary>
-  <form method="post" action="{{ url_for('portal.collection_delete', coll_id=coll.id) }}"
-        data-confirm="Delete this collection? Membership is lost; past executions are kept.">
+  <form method="post" action="{{ url_for('portal.collection_delete', coll_id=coll.id) }}">
     {{ plain_form.csrf_token }}
-    <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
-    <button type="submit" class="button danger">Delete collection</button>
+    {{ reason_ui.reason_confirm("Delete collection", "Delete collection " ~ coll.name,
+            'Deleting this collection loses its membership; past executions are kept.',
+            button_class="button danger") }}
   </form>
 </details>
 {% endif %}

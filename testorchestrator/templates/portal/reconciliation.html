@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Reconciliation · {{ product_display_name }}{% endblock %}
 {% block content_class %}wide{% endblock %}
 {% block content %}
@@ -73,12 +74,11 @@ audited operator action.
     </tbody>
   </table>
   <form method="post" class="btn-row"
-        action="{{ url_for('portal.prune_orphan_evidence') }}"
-        data-confirm="Remove {{ orphan_dirs|length }} orphaned evidence dir(s)? Only unreferenced application-owned dirs are deleted.">
+        action="{{ url_for('portal.prune_orphan_evidence') }}">
     {{ plain_form.hidden_tag() }}
-    <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
-    <button type="submit" class="button danger">Prune orphans
-      ({{ orphan_dirs|length }})</button>
+    {{ reason_ui.reason_confirm("Prune orphans (" ~ (orphan_dirs|length) ~ ")", "Prune orphaned evidence",
+            'Only unreferenced application-owned evidence directories are deleted.',
+            button_class="button danger") }}
   </form>
   {% else %}
   <p class="muted">No orphaned evidence dirs.</p>

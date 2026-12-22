@@ -1,3 +1,4 @@
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% macro attachment_panel(project, object_type, object_id, rows, can_upload, title="Attachments", redirect_to="") %}
 <section class="card attachment-panel" id="attachments-{{ object_type }}-{{ object_id }}">
   <h2>{{ title }}</h2>
@@ -32,9 +33,9 @@
           <form method="post" action="{{ url_for('tm.attachment_delete', project_id=project.id, attachment_id=a.id) }}" class="inline">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="next" value="{{ redirect_to or request.path }}">
-            <input type="text" name="reason" required minlength="10" maxlength="512"
-                   placeholder="Reason" aria-label="Reason for attachment deletion">
-            <button type="submit" class="button danger sm">Delete</button>
+            {{ reason_ui.reason_confirm('Delete', 'Delete attachment ' ~ a.filename,
+                'Deleting this attachment is audited.',
+                confirm_label='Delete attachment', button_class='button danger sm') }}
           </form>
           {% endif %}
         </td>

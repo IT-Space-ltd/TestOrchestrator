@@ -1348,7 +1348,12 @@ trail is itself audited.
 Deletions, result corrections, workflow status changes, role and membership
 changes, module switches, configuration changes, retention actions, baseline
 deletion and administrator overrides require a reason of at least ten
-characters. **Administration → Settings → Audit settings** shows the fixed
+characters. Browser actions collect the reason in a shared confirmation step
+that explains the consequence and supports keyboard cancellation; without
+JavaScript a no-script inline form of the same fields remains available, and
+server-side validation remains authoritative. Alarm
+acknowledgement comments use the same deliberate confirmation pattern.
+**Administration → Settings → Audit settings** shows the fixed
 catalogue and lets an administrator require reasons for additional events;
 fixed baseline entries cannot be removed. Users who already appear in the
 audit trail are deactivated rather than hard-deleted. A lawful-erasure

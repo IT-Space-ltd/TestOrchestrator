@@ -2840,6 +2840,18 @@ the regenerated identifiers. Project-scoped mapping profiles can adapt
 restricted foreign XML shapes without executing arbitrary XPath. CSV and
 JSON exchange remain available unchanged.
 
+### Audited reasons and confirmation steps
+
+Actions whose audit record requires a reason — including deletions, workflow
+or lifecycle status changes, corrections, membership changes and configuration
+changes — open a deliberate confirmation step instead of placing a small input
+beside the action button. Read the consequence text, enter the audited reason
+(normally at least ten characters) and complete any action-specific fields,
+including the electronic-signature ceremony when the project requires one.
+**Cancel** or Escape closes the dialog without submitting. Without JavaScript
+a no-script inline form of the same fields remains available; in either case
+the server validates the reason again and remains authoritative.
+
 ### 19.17 Electronic signatures
 
 A project can require an electronic signature separately for test-case

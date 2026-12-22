@@ -1,3 +1,4 @@
+{% import "shared/_reason_confirm.html" as reason_ui %}
 <p>Access = <b>role permits the action</b> AND <b>user is assigned
    to this project</b>. Membership never grants capabilities beyond
    the user's existing role — the checkbox scopes visibility only.
@@ -31,7 +32,8 @@
       {% endfor %}
     </tbody>
   </table>
-  <div class="field"><label for="project-access-reason">Reason for membership change</label>
-    <input type="text" id="project-access-reason" name="reason" required minlength="10" maxlength="500"></div>
-  <button type="submit" class="button">Save access</button>
+
+  {{ reason_ui.reason_confirm("Save access", "Save access",
+          'Changing project membership immediately scopes which users can open and work in this project; role capabilities are unchanged.',
+          button_class="button") }}
 </form>

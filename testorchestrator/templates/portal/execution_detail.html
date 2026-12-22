@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Execution {{ ex.id[:8] }} · {{ product_display_name }}{% endblock %}
 {% block content_class %}content-wide{% endblock %}
 {% block content %}
@@ -151,11 +152,10 @@
   <form method="post" action="{{ url_for('portal.resolve_unknown', execution_id=ex.id) }}">
     {{ plain_form.csrf_token }}
     <input type="hidden" name="confirm_stopped" value="yes">
-    <div class="field"><label for="reason">Confirmation note (required)</label>
-      <input type="text" id="reason" name="reason" required maxlength="400"
-             placeholder="how the original process was confirmed stopped"></div>
-    <button type="submit" class="button secondary">Resolve UNKNOWN
-      (administrative — does NOT stop a process)</button>
+    {{ reason_ui.reason_confirm('Resolve UNKNOWN', 'Resolve UNKNOWN execution',
+        'Record how you verified that the original process and its children stopped. This is an administrative resolution and does not prove the run completed normally.',
+        confirm_label='Resolve UNKNOWN', button_class='button secondary',
+        reason_label='Confirmation note', reason_hint='Required.', minlength=1, maxlength=400) }}
     <small class="muted">UNKNOWN holds the worker's slot. Confirm on the
       execution host that the original process and its children have
       stopped before resolving — this records an administrative
@@ -356,11 +356,11 @@
     <form method="post" action="{{ url_for('portal.publish_execution_report', execution_id=ex.id) }}" class="inline">
       {{ plain_form.csrf_token }}
       <button class="button secondary" type="submit">Publish / retry</button></form>
-    <form method="post" action="{{ url_for('portal.delete_execution', execution_id=ex.id) }}" class="inline"
-          data-confirm="Delete this execution AND its report from the repository branch? Git history is preserved — this is branch-removal only.">
+    <form method="post" action="{{ url_for('portal.delete_execution', execution_id=ex.id) }}" class="inline">
       {{ plain_form.csrf_token }}
-      <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
-      <button class="button danger" type="submit">Delete</button></form>
+      {{ reason_ui.reason_confirm("Delete", "Delete execution report",
+              'Deleting removes this execution report branch from the repository. Git history is preserved.',
+              button_class="button danger") }}</form>
   </div>
   {% endif %}
   {% if ex.deletion_status != "none" %}

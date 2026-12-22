@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}{{ release.name }} · {{ product_display_name }}{% endblock %}
 {% block content %}
 <p><a class="button ghost sm" href="{{ url_for('portal.project_detail', project_id=release.project_id, tab='releases') }}">← Back to release</a></p>
@@ -61,8 +62,9 @@
       {% else %}<span class="muted">not yet executed</span>{% endif %}</td>
     <td><form method="post" class="inline" action="{{ url_for('portal.release_scope_remove', release_id=release.id, item_id=s.item.id) }}">
       {{ plain_form.csrf_token }}
-      <input type="text" name="reason" required minlength="10" maxlength="500" size="14" placeholder="Reason (10+)" aria-label="Mandatory reason">
-      <button type="submit" class="button danger sm">Remove</button></form></td></tr>
+      {{ reason_ui.reason_confirm("Remove", "Remove release scope item",
+              'Removing this item changes the current release intent; execution history is kept.',
+              button_class="button danger sm") }}</form></td></tr>
   {% endfor %}</tbody></table>
 <p class="muted">{{ runs|length }} executions in history — the scope list shows current intent, not results.</p>
 {% else %}

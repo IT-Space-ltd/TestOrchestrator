@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Modules · {{ product_display_name }}{% endblock %}
 {% block content_class %}wide{% endblock %}
 {% block content %}
@@ -41,14 +42,19 @@
               data-enable="{{ 0 if row.enabled else 1 }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="enable" value="{{ 0 if row.enabled else 1 }}">
-          <input type="text" name="reason" required minlength="10" maxlength="500"
-                 aria-label="Reason for switching {{ row.name }}"
-                 placeholder="Reason (min. 10 chars)">
           {% if row.enabled %}
           <button type="submit" class="button secondary sm">Switch off…</button>
           {% else %}
           <button type="submit" class="button primary sm">Switch on…</button>
           {% endif %}
+          <noscript>
+            <div class="reason-confirm-panel module-reason-nojs">
+              <p class="reason-confirm-description">JavaScript is unavailable.
+                Enter the audited reason before switching {{ row.name }}.</p>
+              {{ reason_ui.reason_fields(reason_label='Reason for switching ' ~ row.name,
+                  maxlength=500) }}
+            </div>
+          </noscript>
         </form>
       </td>
     </tr>
@@ -66,24 +72,29 @@
      aria-modal="true" aria-labelledby="module-confirm-title" hidden>
   <div class="dialog-panel">
     <h2 id="module-confirm-title">Confirm module change</h2>
-    <p id="module-confirm-text"></p>
-    <div id="module-to-warning" hidden>
-      <p><strong>Arktos Firn currently has
-        <span id="module-to-active">{{ to_counts.active }}</span> active executions and
-        <span id="module-to-schedules">{{ to_counts.schedules }}</span> enabled schedules.</strong></p>
-      <fieldset class="field">
-        <legend>Active executions</legend>
-        <label><input type="radio" name="module_active_runs" value="finish" checked>
-          Let running executions finish; queued and dispatched executions are
-          cancelled and schedules paused (default)</label>
-        <label><input type="radio" name="module_active_runs" value="cancel">
-          Cancel active executions now</label>
-      </fieldset>
-    </div>
-    <div class="form-actions">
-      <button type="button" class="button primary" id="module-confirm-ok">Confirm</button>
-      <button type="button" class="button secondary" id="module-confirm-cancel">Cancel</button>
-    </div>
+    <form id="module-confirm-form">
+      <p id="module-confirm-text"></p>
+      <div class="reason-confirm-fields module-reason-fields">
+        {{ reason_ui.reason_fields(reason_label='Reason for module change', maxlength=500) }}
+      </div>
+      <div id="module-to-warning" hidden>
+        <p><strong>Arktos Firn currently has
+          <span id="module-to-active">{{ to_counts.active }}</span> active executions and
+          <span id="module-to-schedules">{{ to_counts.schedules }}</span> enabled schedules.</strong></p>
+        <fieldset class="field">
+          <legend>Active executions</legend>
+          <label><input type="radio" name="module_active_runs" value="finish" checked>
+            Let running executions finish; queued and dispatched executions are
+            cancelled and schedules paused (default)</label>
+          <label><input type="radio" name="module_active_runs" value="cancel">
+            Cancel active executions now</label>
+        </fieldset>
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="button primary" id="module-confirm-ok">Confirm</button>
+        <button type="button" class="button secondary" id="module-confirm-cancel">Cancel</button>
+      </div>
+    </form>
   </div>
 </div>
 <script src="{{ url_for('static', filename='js/modules.js') }}" defer></script>

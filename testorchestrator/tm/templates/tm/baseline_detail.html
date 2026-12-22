@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% import "tm/_signature_list.html" as signature_ui %}
 {% block title %}{{ baseline.name }} · Baseline · {{ project.name }}{% endblock %}
 {% block content %}
@@ -59,10 +60,11 @@
 <section class="card">
   <h2>Delete baseline</h2>
   <p class="muted">Deletion is restricted to administrators and requires a reason. The baseline metadata and payload are removed; the audit event and reason remain.</p>
-  <form method="post" action="{{ url_for('tm.baseline_delete', project_id=project.id, baseline_id=baseline.id) }}" class="form-grid" data-confirm="Delete this immutable baseline? The reason is audited.">
+  <form method="post" action="{{ url_for('tm.baseline_delete', project_id=project.id, baseline_id=baseline.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="field"><label for="delete-reason">Mandatory deletion reason</label><input id="delete-reason" type="text" name="reason" required maxlength="240"></div>
-    <div class="form-actions"><button type="submit" class="button danger">Delete baseline</button></div>
+    {{ reason_ui.reason_confirm('Delete baseline', 'Delete immutable baseline',
+        'Deleting this immutable baseline is audited.',
+        confirm_label='Delete baseline', button_class='button danger') }}
   </form>
 </section>
 {% endif %}

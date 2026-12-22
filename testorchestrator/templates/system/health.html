@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}System health · {{ product_display_name }}{% if report_files %}
 <div class="card{% if report_files.capped %} warning{% endif %}">
   <h2>Generated report files</h2>
@@ -81,11 +82,13 @@
           {% endif %}
           <form method="post" action="{{ url_for('system.system_alarm_acknowledge', alarm_id=alarm.id) }}" class="inline-form">
             {{ alarm_form.csrf_token }}
-            <label class="visually-hidden" for="ack-{{ alarm.id }}">Acknowledgement comment</label>
-            <input type="text" id="ack-{{ alarm.id }}" name="comment" required maxlength="1000"
-                   placeholder="Required acknowledgement comment" size="28">
-            <button type="submit" class="button secondary">
-              {{ 'Update acknowledgement' if alarm.state == 'acknowledged' else 'Acknowledge' }}</button>
+            {% set acknowledgement_label = 'Update acknowledgement' if alarm.state == 'acknowledged' else 'Acknowledge' %}
+            {{ reason_ui.reason_confirm(acknowledgement_label, 'Acknowledge system alarm',
+                'Acknowledgement is audited. A persistent condition raises the alarm again after the configured acknowledgement period.',
+                confirm_label=acknowledgement_label, button_class='button secondary',
+                reason_name='comment', reason_label='Acknowledgement comment',
+                reason_hint='Required. Enter the operator acknowledgement or repair note.',
+                minlength=1, maxlength=1000) }}
           </form>
         </td>
       </tr>
@@ -116,9 +119,10 @@
         <input type="number" id="unreviewed_audit_age_days" name="unreviewed_audit_age_days"
                min="0.1" max="3650" step="0.1" required
                value="{{ alarm_config.unreviewed_audit_age_days }}"></div>
-      <div class="field"><label for="alarm-config-reason">Configuration-change reason</label>
-        <input type="text" id="alarm-config-reason" name="reason" required minlength="10" maxlength="500"></div>
-      <button type="submit" class="button">Save alarm settings</button>
+
+      {{ reason_ui.reason_confirm("Save alarm settings", "Save alarm settings",
+              'Saving changes when alarms re-raise or escalate; active alarm evidence is not deleted.',
+              button_class="button") }}
     </form>
   </details>
   <form method="post" action="{{ url_for('system.system_alarm_evaluate_now') }}" class="inline-form">
@@ -283,9 +287,10 @@
       <input type="number" id="drift_threshold_seconds" name="drift_threshold_seconds"
              min="0.1" max="86400" step="0.1" required
              value="{{ time_monitoring.threshold_seconds }}"></div>
-    <div class="field"><label for="time-config-reason">Configuration-change reason</label>
-      <input type="text" id="time-config-reason" name="reason" required minlength="10" maxlength="500"></div>
-    <button type="submit" class="button">Save clock monitoring</button>
+
+    {{ reason_ui.reason_confirm("Save clock monitoring", "Save clock monitoring",
+            'Saving changes the NTP source or drift threshold for future clock checks; leaving the source empty disables monitoring honestly.',
+            button_class="button") }}
   </form>
   <form method="post" action="{{ url_for('system.time_monitoring_check_now') }}" class="inline-form">
     {{ time_form.csrf_token }}

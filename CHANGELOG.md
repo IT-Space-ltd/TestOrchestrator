@@ -654,6 +654,16 @@
   their group in a breadcrumb. The inventory includes audit, alarm,
   operational-log retention, audit-review and reconciliation configuration
   alongside the existing suite and module destinations.
+- **Audited-reason confirmation step.** Actions that require a mandatory
+  audited reason or action-specific comment — deletions, corrections, workflow
+  transitions, membership, acknowledgement and configuration changes across
+  the suite — no longer show bare inputs crammed next to their buttons.
+  Instead each action opens a shared confirmation step explaining the
+  consequences and collecting the reason or comment plus any signature and
+  action-specific confirmation fields in one accessible dialog with keyboard
+  focus handling and Escape-to-cancel. The dialog is a progressive
+  enhancement: without JavaScript a no-script inline form of the same fields remains
+  available, and server-side validation remains authoritative either way.
 
 ### Changed
 - Users gain Arktos Drumlin access and role fields; existing

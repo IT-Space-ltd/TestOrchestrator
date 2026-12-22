@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Code repositories · Arktos Drumlin{% endblock %}
 {% block content_class %}wide{% endblock %}
 {% macro repository_form(action, prefix, submit_label, repository_types, secret_names, firn_bindings, connection=none) %}
@@ -94,9 +95,11 @@
     </div>
   </section>
 
-  <div class="field"><label for="{{ prefix }}-reason">Configuration-change reason</label>
-    <input id="{{ prefix }}-reason" type="text" name="reason" required minlength="10" maxlength="500" size="42" placeholder="At least 10 characters"></div>
-  <div class="form-actions"><button type="submit" class="button primary">{{ submit_label }}</button></div>
+  <div class="form-actions">
+    {{ reason_ui.reason_confirm(submit_label, 'Confirm repository connection change',
+        'Saving this connection configuration is audited.',
+        confirm_label=submit_label, button_class='button primary') }}
+  </div>
 </form>
 {% endmacro %}
 {% block content %}
@@ -122,7 +125,7 @@
         <td><span class="badge{% if connection.active %} success{% endif %}">{{ 'active' if connection.active else 'inactive' }}</span></td>
         <td>
           <form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="test"><input type="hidden" name="connection_id" value="{{ connection.id }}"><button type="submit" class="button secondary sm">Test</button></form>
-          <form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="connection_id" value="{{ connection.id }}"><input type="text" name="reason" required minlength="10" maxlength="500" size="18" placeholder="Reason (10+ chars)" aria-label="Mandatory connection state reason"><button type="submit" class="button secondary sm">{{ 'Deactivate' if connection.active else 'Activate' }}</button></form>
+          <form method="post" class="inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="toggle"><input type="hidden" name="connection_id" value="{{ connection.id }}">{{ reason_ui.reason_confirm('Deactivate' if connection.active else 'Activate', ('Deactivate' if connection.active else 'Activate') ~ ' connection ' ~ connection.name, 'Changing the connection state is audited.', confirm_label='Deactivate connection' if connection.active else 'Activate connection', button_class='button secondary sm') }}</form>
         </td>
       </tr>
       <tr><td colspan="9"><details><summary class="button secondary sm">Edit {{ connection.name }}</summary>

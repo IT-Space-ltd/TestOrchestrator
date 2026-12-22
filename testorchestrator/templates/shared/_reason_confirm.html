@@ -1,0 +1,40 @@
+{% macro reason_fields(required=True, reason_label='Reason', reason_hint='', reason_name='reason', comment=False, comment_label='Comment', comment_name='comment', minlength=10, maxlength=512) -%}
+<div class="field reason-confirm-field">
+  <label>
+    <span>{{ reason_label }}{% if required %} <span class="req" aria-hidden="true">*</span>{% endif %}</span>
+    <input type="text" name="{{ reason_name }}"{% if required %} required{% endif %} minlength="{{ minlength }}" maxlength="{{ maxlength }}" autocomplete="off">
+  </label>
+  <small class="muted">{{ reason_hint or ('Required. Enter at least 10 characters.' if required else 'Enter at least 10 characters when this action requires a reason.') }}</small>
+</div>
+{% if comment %}
+<div class="field reason-confirm-field">
+  <label>
+    <span>{{ comment_label }} <span class="muted">(optional)</span></span>
+    <textarea name="{{ comment_name }}" rows="3" maxlength="4000"></textarea>
+  </label>
+</div>
+{% endif %}
+{%- endmacro %}
+
+{% macro reason_confirm(label, title, description='', confirm_label='', button_class='button secondary sm', comment=False, comment_label='Comment', comment_name='comment', reason_name='reason', confirm_name='', confirm_value='', required=True, reason_label='Reason', reason_hint='', summary_title='', minlength=10, maxlength=512, confirm_class='') -%}
+<details class="reason-confirm-inline" data-reason-confirm
+         data-reason-title="{{ title }}"
+         {% if description %}data-reason-description="{{ description }}"{% endif %}
+         data-reason-confirm-label="{{ confirm_label or label }}"
+         data-reason-confirm-class="{{ confirm_class or ('button danger' if 'danger' in button_class else 'button primary') }}">
+  <summary class="{{ button_class }}"{% if summary_title %} title="{{ summary_title }}"{% endif %}>{{ label }}</summary>
+  <div class="reason-confirm-panel">
+    <p class="reason-confirm-description">{{ description or title }}</p>
+    <div class="reason-confirm-fields" data-reason-fields>
+      {{ reason_fields(required=required, reason_label=reason_label, reason_hint=reason_hint,
+          reason_name=reason_name, comment=comment, comment_label=comment_label,
+          comment_name=comment_name, minlength=minlength, maxlength=maxlength) }}
+      {% if caller is defined %}{{ caller() }}{% endif %}
+    </div>
+    <div class="form-actions reason-confirm-actions">
+      <button type="submit" class="{{ confirm_class or ('button danger' if 'danger' in button_class else 'button primary') }}"{% if confirm_name %} name="{{ confirm_name }}" value="{{ confirm_value }}"{% endif %}>{{ confirm_label or label }}</button>
+      <span class="muted">Close this panel to cancel.</span>
+    </div>
+  </div>
+</details>
+{%- endmacro %}

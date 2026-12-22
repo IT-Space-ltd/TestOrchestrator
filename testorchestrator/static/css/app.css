@@ -1027,6 +1027,109 @@ a.link-card h2::after, a.link-card h3::after { content: " →"; }
   box-shadow: var(--shadow-md); }
 .modal-title { margin: 0 0 var(--space-2); font-size: 1.2rem; }
 
+
+/* --- shared audited-reason confirmation step --- */
+.reason-confirm-inline {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+.reason-confirm-inline > summary {
+  list-style: none;
+  user-select: none;
+}
+.reason-confirm-inline > summary::-webkit-details-marker { display: none; }
+.reason-confirm-conditional { display: block; margin-top: var(--space-2); }
+.reason-confirm-panel {
+  width: min(32rem, calc(100vw - 2rem));
+  margin-top: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow-md);
+  position: relative;
+  z-index: 30;
+}
+.reason-confirm-description {
+  margin-top: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+.reason-confirm-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.reason-confirm-field label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-weight: 600;
+}
+.reason-confirm-field input,
+.reason-confirm-field textarea {
+  width: 100%;
+}
+.reason-confirm-actions {
+  align-items: center;
+  margin-top: var(--space-4);
+}
+.module-reason-nojs {
+  width: 100%;
+  box-shadow: none;
+}
+.module-reason-fields { margin-bottom: var(--space-4); }
+.reason-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: var(--dialog-backdrop);
+}
+.reason-modal-backdrop[hidden] { display: none; }
+.reason-modal-dialog {
+  width: min(36rem, 100%);
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+}
+.reason-modal-dialog h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 1.2rem;
+}
+.reason-modal-description {
+  margin-top: 0;
+  color: var(--muted);
+}
+.reason-modal-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.reason-modal-fields .field label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-weight: 600;
+}
+.reason-modal-fields input[type="text"],
+.reason-modal-fields input[type="password"],
+.reason-modal-fields textarea {
+  width: 100%;
+}
+.reason-modal-actions {
+  margin-top: var(--space-4);
+}
+
 /* --- empty/notice states --- */
 .empty-state { padding: var(--space-6); text-align: center;
   color: var(--muted); }
