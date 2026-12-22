@@ -185,6 +185,7 @@ def test_install_persists_https_port_in_env(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "_stop_services_before_copy",
                         lambda *a, **k: 0)
     monkeypatch.setattr(cli, "_payload_processes", lambda *a, **k: [])
+    monkeypatch.setattr(cli, "_app_dir", lambda: payload / "app")
     for name in ("_stage_units", "_stage_web_unit", "_write_units"):
         if hasattr(cli, name):
             monkeypatch.setattr(cli, name, lambda *a, **k: None)
@@ -192,6 +193,14 @@ def test_install_persists_https_port_in_env(tmp_path, monkeypatch):
     payload = tmp_path / "payloadsrc"
     (payload / "app").mkdir(parents=True)
     (payload / "app" / "toctl").write_text("#!/bin/sh\n")
+    for dirname in cli.install_payload.PAYLOAD_DIRECTORIES:
+        (payload / dirname).mkdir(parents=True, exist_ok=True)
+    for filename in cli.install_payload.PAYLOAD_FILES:
+        (payload / filename).write_text("test payload\n")
+    for filename in cli.install_payload.REQUIRED_PAYLOAD_FILES:
+        target = payload / filename
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("test payload\n")
     args = types.SimpleNamespace(
         payload=str(tmp_path / "payload"), data=str(tmp_path / "data"),
         config=str(tmp_path / "config"), https_port=8443,

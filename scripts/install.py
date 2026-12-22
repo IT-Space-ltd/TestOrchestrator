@@ -23,42 +23,41 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 
-def _load_install_identity():
-    """Load the stdlib-only identity module without importing the Flask app."""
+def _load_installer_module(module_name: str, filename: str):
+    """Load a stdlib-only install contract module without importing the app."""
     import importlib.util as ilu
     spec = ilu.spec_from_file_location(
-        "to_install_identity",
-        REPO / "testorchestrator" / "install_identity.py")
+        module_name, REPO / "testorchestrator" / filename)
     mod = ilu.module_from_spec(spec)
     sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
     return mod
 
 
+def _load_install_identity():
+    """Load the stdlib-only identity module without importing the Flask app."""
+    return _load_installer_module("to_install_identity", "install_identity.py")
+
+
 INSTALL_IDENTITY = _load_install_identity()
+INSTALL_PAYLOAD = _load_installer_module(
+    "to_install_payload", "install_payload.py")
 WEB_SERVICE = INSTALL_IDENTITY.LINUX_WEB_SERVICE
 WORKER_SERVICE = INSTALL_IDENTITY.LINUX_WORKER_SERVICE
 SERVICE_USER = INSTALL_IDENTITY.LINUX_SERVICE_USER
 
-# Everything the supported runtime needs — a missing or silently-skipped
-# item is an installer defect (a missing vendored package once left
-# report generation broken on installed systems). Every name must exist
-# at the package root; an absent source aborts the install instead of
-# producing a half-complete payload. Vendored reporting-labs arrives via
-# 3rdparty/reporting_labs inside the "3rdparty" item.
-PAYLOAD_ITEMS = [
-    "testorchestrator", "wsgi.py", "requirements.txt",
-    "release", "3rdparty", "migrations", "deploy", "scripts",
-    "tools",
-]
+# The supported installed payload is the complete manifest-covered release
+# payload, not only the executable subset. Validation documentation, manuals,
+# automated GX evidence tests, packaging download assets and the checksum
+# manifest itself must remain present after installation so GX-VAL evidence
+# is available and installation verification can pass on a normal install.
+# Every name must exist at the package root; an absent source aborts the
+# install instead of producing a half-complete payload. Vendored
+# reporting-labs arrives via 3rdparty/reporting_labs inside "3rdparty".
+PAYLOAD_ITEMS = list(INSTALL_PAYLOAD.PAYLOAD_ITEMS)
 # Files that MUST be present in the payload after copying — checked
 # before the install is allowed to proceed.
-REQUIRED_PAYLOAD_FILES = (
-    "testorchestrator/__init__.py",
-    "wsgi.py",
-    "3rdparty/reporting_labs/__init__.py",
-    "3rdparty/reporting_labs/LICENSE",
-)
+REQUIRED_PAYLOAD_FILES = tuple(INSTALL_PAYLOAD.REQUIRED_PAYLOAD_FILES)
 
 
 

@@ -81,7 +81,10 @@ The Windows installer payload (staged under
 `site-packages` (portal + Cheroot/Waitress), a second embedded
 `buildbot-py` runtime (buildbot master/worker + paramiko wheels),
 the application source, `scripts/` (provision + SSH dispatcher +
-`init_env.py`), `deploy/buildbot/master.cfg`, the bundled worker
+`init_env.py`), `deploy/buildbot/master.cfg`, the validation-pack
+documentation tree, manuals, assets, focused automated validation
+regression evidence plus its machine-readable traceability index, the
+generated per-file installation checksum manifest, the bundled worker
 installer, and the corresponding-source archive.
 `packaging/windows/app-installer.nsi` wires `%ProgramData%` state,
 five Scheduled Tasks (web + dispatch worker + buildbot master +

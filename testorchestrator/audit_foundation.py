@@ -432,6 +432,13 @@ _AUDIT_INTERNAL_TABLES = frozenset({
     "audit_integrity_runs", "audit_archive_delete_permits",
     "audit_archive_delete_permit_rows", "operational_logs",
     "operational_log_archives",
+    # Validation rows are immutable evidence objects whose explicit audit
+    # events carry stable references/hashes. They must not be re-serialized as
+    # ordinary ORM business-object changes (baseline/report payloads can be
+    # large and duplicating them would not add evidence).
+    "validation_installation_checks", "validation_configuration_baselines",
+    "validation_configuration_comparisons", "validation_periodic_reports",
+    "validation_restore_reports",
 })
 _PROJECT_TABLES = frozenset({"projects", "tm_projects"})
 

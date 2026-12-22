@@ -11,14 +11,17 @@ Exclusions from the runtime distribution (kept in the source repo):
   bundled (manifest/licences retained as the pinned reference).
 - Acquisition archives (3rdparty/*/debs): extracted rootfs is already
   packaged; installers do not re-consume the .debs.
-- tests/, caches (__pycache__, .pytest_cache), instance data, venvs,
-  dist/, and any other build-only content.
+- caches (__pycache__, .pytest_cache), instance data, venvs, dist/, and any
+  other build-only content. The focused GX validation regression tests and
+  their traceability index are explicitly included because GX-VAL-08 makes
+  them release evidence.
 
 KRE stays external by requirement. Bundled Python/Buildbot/Allure are
 the agreed offline payload. Bundled git remains only in the standard
 build (opt-in cli backend); the frozen candidate is Dulwich-only.
 """
 import hashlib
+import io
 import json
 import platform
 import subprocess
@@ -30,6 +33,21 @@ RELEASE_RELEASE_JSON = 'release/release.json'
 
 REPO = Path(__file__).resolve().parent.parent
 OUT = REPO / "dist"
+
+
+def _load_install_payload_module():
+    """Load the shared installer contract without importing the Flask package."""
+    import importlib.util as ilu
+    spec = ilu.spec_from_file_location(
+        "to_install_payload",
+        REPO / "testorchestrator" / "install_payload.py")
+    mod = ilu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+INSTALL_PAYLOAD = _load_install_payload_module()
+INSTALL_PAYLOAD_ITEMS = tuple(INSTALL_PAYLOAD.PAYLOAD_ITEMS)
 
 # (repo path, category) — the complete inclusion policy.
 INCLUDE = [
@@ -61,6 +79,8 @@ INCLUDE = [
     # Allure 3 is Node-based; KRE carries its own runtime.
     ("3rdparty/licenses", "docs"),
     ("3rdparty/corresponding-sources", "docs"),
+    # GX-VAL-08: focused automated validation evidence ships with the release.
+    *[(path, "gx-tests") for path in INSTALL_PAYLOAD.GX_TEST_FILES],
 ]
 
 # Hard gate: the bundle is invalid without every one of these.
@@ -74,8 +94,17 @@ REQUIRED = [
     "3rdparty/reporting_labs/__init__.py",
     "3rdparty/reporting_labs/LICENSE",
     "3rdparty/corresponding-sources/fpdf2-2.9.0.tar.gz",
+    "tests/gx_traceability.json",
+    "tests/test_tm_validation_support.py",
     "3rdparty/python-runtime/python/bin/python3",  # swapped for app/toctl under --frozen
 ]
+# Every shared installer payload root is also a hard build gate: producing an
+# archive without one would make the supported installer refuse the package
+# (or, worse, strand validation evidence outside installation verification).
+REQUIRED = list(dict.fromkeys(
+    REQUIRED + list(INSTALL_PAYLOAD_ITEMS) + [
+        item for item in INSTALL_PAYLOAD.REQUIRED_PAYLOAD_FILES
+        if item != "release/installation-manifest.json"]))
 
 EXCLUDE_DIRS = {"__pycache__", ".pytest_cache", "instance", "dist",
                 ".venv", "debs", "app-payload", "worker-payload"}
@@ -188,6 +217,39 @@ def collect(frozen: bool = False
     return files, missing
 
 
+def missing_payload_roots(files) -> list[str]:
+    """Shared installer payload roots absent from the collected archive files."""
+    rels = {rel for _src, rel, _cat in files}
+    missing = []
+    for item in INSTALL_PAYLOAD_ITEMS:
+        prefix = item + "/"
+        if not any(rel == item or rel.startswith(prefix) for rel in rels):
+            missing.append(item)
+    return missing
+
+
+def uncopied_manifest_paths(files) -> list[str]:
+    """Archive files no installer copies to the same payload-relative path.
+
+    The installation manifest is authoritative evidence for the installed
+    payload. A mismatch once made verification impossible by construction:
+    the archive contained documentation/tests while both installers copied
+    only the executable subset. The frozen ``app/`` tree is copied by the
+    frozen installer; every other archived file must sit under one shared
+    installer payload root. This is a build-time hard gate, not a best-effort
+    warning, because a partial payload cannot satisfy GX-VAL-01/04/08.
+    """
+    roots = set(INSTALL_PAYLOAD_ITEMS)
+    uncovered = []
+    for _src, rel, _cat in files:
+        if rel == "app" or rel.startswith("app/"):
+            continue
+        first = rel.split("/", 1)[0]
+        if rel not in roots and first not in roots:
+            uncovered.append(rel)
+    return sorted(set(uncovered))
+
+
 DEPENDENCIES = {
     "kre": {
         "required_for": "test execution",
@@ -246,12 +308,62 @@ def main():
     if missing:
         raise SystemExit(f"bundle build FAILED — required files missing: "
                          f"{missing}")
+    missing_roots = missing_payload_roots(files)
+    if missing_roots:
+        raise SystemExit(
+            "bundle build FAILED — installer payload roots absent from the "
+            f"archive: {missing_roots}")
+    uncopied = uncopied_manifest_paths(files)
+    if uncopied:
+        raise SystemExit(
+            "bundle build FAILED — archive files outside the installed-payload "
+            f"contract: {uncopied[:20]}"
+            + (" …" if len(uncopied) > 20 else ""))
     t0 = time.time()
+
+    def payload_digest(src: Path, rel: str) -> tuple[str, int]:
+        # release.json is stamped at package time; the checksum manifest must
+        # cover the exact stamped bytes that are installed, not the checked-in
+        # development placeholder. Large runtime payloads are streamed rather
+        # than loaded into memory a second time merely for manifest generation.
+        source = Path(_stamp.name) if rel == RELEASE_RELEASE_JSON else src
+        digest = hashlib.sha256()
+        size = 0
+        with source.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+                size += len(chunk)
+        return digest.hexdigest(), size
+
+    manifest_entries = []
+    for src, rel, cat in files:
+        digest, size = payload_digest(src, rel)
+        entry = {
+            "path": rel, "sha256": digest,
+            "size": size, "category": cat,
+            "type": "symlink" if src.is_symlink() else "file"}
+        if src.is_symlink():
+            entry["link"] = str(src.readlink())
+        manifest_entries.append(entry)
+    installation_manifest = json.dumps({
+        "format_version": 1,
+        "kind": "arktos-cryosphere-installation-manifest",
+        "name": name, "version": meta["version"], "build": commit,
+        "platform": plat, "path_semantics": "relative to installed payload root",
+        "verification_scope": "every file listed here is expected at the same relative path below the installed payload root",
+        "files": manifest_entries,
+    }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
     with tarfile.open(bundle, "w:gz") as tar:
         for src, rel, _cat in files:
             if rel == RELEASE_RELEASE_JSON:
                 src = _stamp.name          # stamped build identity
             tar.add(src, arcname=f"{name}/{rel}", recursive=False)
+        info = tarfile.TarInfo(f"{name}/release/installation-manifest.json")
+        info.size = len(installation_manifest)
+        info.mode = 0o644
+        info.mtime = int(time.time())
+        tar.addfile(info, io.BytesIO(installation_manifest))
     build_s = round(time.time() - t0, 1)
 
     sha = hashlib.sha256(bundle.read_bytes()).hexdigest()
@@ -262,6 +374,9 @@ def main():
         c = categories.setdefault(cat, {"files": 0, "bytes": 0})
         c["files"] += 1
         c["bytes"] += src.lstat().st_size
+    manifest_category = categories.setdefault("install", {"files": 0, "bytes": 0})
+    manifest_category["files"] += 1
+    manifest_category["bytes"] += len(installation_manifest)
     extracted = sum(c["bytes"] for c in categories.values())
 
     commit = subprocess.run(
@@ -282,10 +397,14 @@ def main():
         bundled["python-runtime"] = ("python-build-standalone 3.12 "
                                      "linux x86_64")
         bundled["python-wheels"] = "vendored, pip --no-index install"
+    inventory_files = [
+        {"path": rel, "category": cat, "size": src.lstat().st_size}
+        for src, rel, cat in files]
+    inventory_files.append({
+        "path": "release/installation-manifest.json",
+        "category": "install", "size": len(installation_manifest)})
     (OUT / f"{name}.inventory.json").write_text(json.dumps({
-        "name": name, "files": [
-            {"path": rel, "category": cat, "size": src.lstat().st_size}
-            for src, rel, cat in files],
+        "name": name, "files": inventory_files,
     }, indent=0))
     (OUT / f"{name}.manifest.json").write_text(json.dumps({
         "name": name, "version": meta["version"], "platform": plat,
@@ -302,7 +421,9 @@ def main():
         "exclusions": {
             "acquisition-debs": "3rdparty/*/debs — extracted rootfs "
                                 "already packaged",
-            "tests": "source-repo content, not runtime",
+            "tests": "only the focused GX validation evidence modules and "
+                     "traceability index are included; all other source-repo "
+                     "tests remain outside the release",
             "kre": "external by requirement — operator installed",
             "windows-sles": "linux x86_64 only",
         }}, indent=2))

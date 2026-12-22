@@ -590,6 +590,48 @@
   extension assets are served from the package at the product origin without
   inline script, unsigned packages are labelled, and a minimal installable
   example ships under `examples/`.
+- **Validation support package.** A documentation validation pack ships
+  with the release covering intended use, a pre-filled risk assessment
+  for the audit, signature and log functions, operational verification
+  procedures with expected results, a requirements traceability matrix,
+  release-notes impact classification, known issues, third-party
+  components, a supplier statement and a one-page ALCOA+ data-integrity
+  mapping. The pack is downloadable as a zip archive from the system
+  validation area together with the generated audit event catalogue and
+  the automated test traceability listing.
+- **System information and installation verification.** A system
+  information page records the application version and build, database
+  type and version, runtime version, enabled modules and a hash of the
+  configuration baseline. Release bundles now carry an
+  installation manifest with per-file SHA-256 checksums. The supported
+  Linux installers and the Windows controller installer copy the
+  complete manifest-covered payload — including validation documents,
+  manuals, packaging download assets and automated validation regression
+  evidence — so installed-system verification and the downloadable
+  validation pack operate on the same file set.
+  Administrators can verify the installed files against the manifest at
+  any time; every verification run with its pass/fail outcome is written
+  to the audit trail and kept as immutable evidence.
+- **Configuration baselines and periodic review reports.**
+  Administrators can export a configuration baseline snapshot and
+  compare it against the current configuration — for example after an
+  upgrade — with every difference listed and the comparison audited.
+  A printable periodic review report summarises users, roles and their
+  changes, configuration changes, backup and restore activity,
+  signature counts, audit-review coverage, audit and operational-log
+  integrity history, alarms with acknowledgement/resolution detail and
+  open exceptions for a chosen period. Its evidence lists are not
+  silently truncated, and the report can be completed with an electronic
+  signature using the same fresh password, directory or browser
+  identity-provider ceremony as controlled test-management actions.
+  Restore operations now
+  produce a restore evidence report capturing the backup identity,
+  restored sections and the post-restore verification outcome, which is
+  attached automatically when the background integrity verification
+  runs. Validation evidence is protected against direct database
+  alteration: restore facts are fixed when created while only the
+  automatic verification state may complete asynchronously. Equivalent
+  endpoints are exposed through the REST API with OpenAPI documentation.
 
 ### Changed
 - Users gain Arktos Drumlin access and role fields; existing

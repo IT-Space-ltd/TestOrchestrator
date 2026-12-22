@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Configuration comparison · Validation · {{ product_display_name }}{% endblock %}
+{% block content_class %}wide{% endblock %}
+{% block content %}
+<h1>System &rarr; Validation &rarr; Configuration comparison</h1>
+<section class="card">
+  <h2>Comparison result <span class="badge {{ 'accent' if comparison.difference_count == 0 else 'warn' }}">{{ comparison.difference_count }} difference(s)</span></h2>
+  <dl class="about-facts">
+    <dt>Baseline</dt><dd>{{ comparison.baseline_name }}</dd>
+    <dt>Baseline hash</dt><dd><code>{{ comparison.baseline_hash }}</code></dd>
+    <dt>Current hash</dt><dd><code>{{ comparison.current_hash }}</code></dd>
+    <dt>Compared</dt><dd>{{ comparison.compared_at }}</dd>
+    <dt>Compared by</dt><dd>{{ comparison.actor_key }}</dd>
+    <dt>Report hash</dt><dd><code>{{ comparison.report_hash }}</code></dd>
+  </dl>
+</section>
+<section class="card">
+  <h2>Every difference</h2>
+  {% if comparison.differences %}
+  <table class="audit-table">
+    <thead><tr><th>Change</th><th>Table</th><th>Row</th><th>Field</th><th>Baseline</th><th>Current</th></tr></thead>
+    <tbody>
+      {% for diff in comparison.differences %}
+      <tr>
+        <td><span class="badge {{ 'warn' if diff.change != 'changed' else '' }}">{{ diff.change }}</span></td>
+        <td><code>{{ diff.table }}</code></td>
+        <td><code>{{ diff.row }}</code></td>
+        <td><code>{{ diff.field }}</code></td>
+        <td><code>{{ diff.baseline|tojson }}</code></td>
+        <td><code>{{ diff.current|tojson }}</code></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">The current configuration exactly matches the baseline.</p>
+  {% endif %}
+  <p><a class="button secondary" href="{{ url_for('system.validation_overview') }}">Back to validation</a></p>
+</section>
+{% endblock %}

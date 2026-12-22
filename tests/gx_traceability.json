@@ -1,0 +1,293 @@
+{
+  "format_version": 1,
+  "purpose": "Validation-pack traceability from GX requirement ids to automated pytest coverage shipped with the release.",
+  "requirements": {
+    "GX-G01": [],
+    "GX-G02": [
+      "tests/test_tm_audit_integrity.py::test_sqlite_database_barrier_rejects_update_and_delete"
+    ],
+    "GX-G03": [
+      "tests/test_tm_operational_log_gx.py::test_migration_bootstraps_security_categories_without_legacy_rows",
+      "tests/test_tm_operational_log_gx.py::test_migration_chain_start_hash_survives_database_round_trip"
+    ],
+    "GX-G04": [
+      "tests/test_tm_alarms.py::test_rest_alarm_parity_openapi_and_permissions",
+      "tests/test_tm_audit_foundation.py::test_audit_rest_parity_catalogue_filters_and_reason_policy",
+      "tests/test_tm_audit_integrity.py::test_rest_parity_config_seal_verify_openapi",
+      "tests/test_tm_audit_review.py::test_rest_review_parity_openapi_and_history",
+      "tests/test_tm_operational_log_acceptance.py::test_rest_method_parity_and_openapi_completeness_acceptance",
+      "tests/test_tm_operational_log_gx.py::test_operational_log_rest_parity_permissions_and_openapi",
+      "tests/test_tm_time_handling.py::test_time_monitor_rest_parity_and_openapi",
+      "tests/test_tm_validation_support.py::test_validation_rest_parity_and_openapi"
+    ],
+    "GX-G05": [],
+    "GX-ALM-01": [
+      "tests/test_tm_alarms.py::test_evidence_detectors_cover_alarm_conditions",
+      "tests/test_tm_alarms.py::test_audit_write_failure_hook_raises_episodic_alarm"
+    ],
+    "GX-ALM-02": [
+      "tests/test_tm_alarms.py::test_raise_writes_critical_log_and_durable_alarm_webhook",
+      "tests/test_tm_alarms.py::test_health_page_banner_and_audited_ui_acknowledgement"
+    ],
+    "GX-ALM-03": [
+      "tests/test_tm_alarms.py::test_acknowledgement_is_audited_and_persistent_condition_reraises",
+      "tests/test_tm_alarms.py::test_health_page_banner_and_audited_ui_acknowledgement"
+    ],
+    "GX-ATM-01": [
+      "tests/test_tm_audit_foundation.py::test_membership_change_requires_reason_and_writes_one_atomic_record",
+      "tests/test_tm_audit_foundation.py::test_parent_cancellation_audit_commit_is_atomic_across_unit_tree",
+      "tests/test_tm_audit_foundation.py::test_retry_api_audit_rows_share_one_mutation_commit"
+    ],
+    "GX-ATM-02": [
+      "tests/test_tm_audit_foundation.py::test_audit_write_failure_rolls_back_business_change_and_raises_alarm",
+      "tests/test_tm_audit_foundation.py::test_parent_cancellation_rolls_back_whole_tree_when_audit_commit_fails"
+    ],
+    "GX-ATM-03": [
+      "tests/test_tm_operational_log_acceptance.py::test_sequence_carrying_external_output_store_and_forward_acceptance"
+    ],
+    "GX-ATM-04": [
+      "tests/test_tm_audit_foundation.py::test_sequence_allocation_is_gap_free_under_concurrent_writers",
+      "tests/test_tm_audit_integrity.py::test_concurrent_first_writers_have_one_start_and_no_fork"
+    ],
+    "GX-ATM-05": [
+      "tests/test_tm_audit_foundation.py::test_background_audit_export_job_shares_request_audit_commit",
+      "tests/test_tm_audit_foundation.py::test_report_schedule_failure_audit_observes_terminal_run_fields"
+    ],
+    "GX-AUD-01": [
+      "tests/test_tm_audit_foundation.py::test_rich_record_identity_changes_redaction_and_legacy_mapping",
+      "tests/test_tm_audit_foundation.py::test_audit_rest_parity_catalogue_filters_and_reason_policy"
+    ],
+    "GX-AUD-02": [
+      "tests/test_tm_audit_foundation.py::test_audit_detail_is_never_truncated_in_authoritative_record",
+      "tests/test_tm_audit_foundation.py::test_rich_record_identity_changes_redaction_and_legacy_mapping"
+    ],
+    "GX-AUD-03": [
+      "tests/test_tm_audit_foundation.py::test_mandatory_reason_refusal_and_policy_extension",
+      "tests/test_tm_audit_foundation.py::test_suite_delete_requires_reason_and_keeps_suite_on_refusal"
+    ],
+    "GX-AUD-04": [
+      "tests/test_tm_audit_foundation.py::test_rich_record_identity_changes_redaction_and_legacy_mapping",
+      "tests/test_tm_validation_support.py::test_configuration_snapshot_is_canonical_and_secret_free"
+    ],
+    "GX-AUD-05": [
+      "tests/test_tm_audit_foundation.py::test_generic_api_actor_without_owner_is_not_misattributed",
+      "tests/test_tm_audit_foundation.py::test_audit_rest_parity_catalogue_filters_and_reason_policy"
+    ],
+    "GX-AUD-06": [
+      "tests/test_tm_audit_foundation.py::test_identity_pseudonymisation_is_audited_and_preserves_rows",
+      "tests/test_tm_audit_integrity.py::test_identity_pseudonymisation_does_not_break_verification",
+      "tests/test_tm_audit_foundation.py::test_identity_pseudonymisation_rest_parity"
+    ],
+    "GX-AUD-07": [
+      "tests/test_tm_audit_foundation.py::test_audit_rest_parity_catalogue_filters_and_reason_policy",
+      "tests/test_tm_operational_log_acceptance.py::test_shared_event_catalogue_and_unknown_code_refusal_acceptance",
+      "tests/test_tm_validation_support.py::test_validation_browser_overview_and_pack_download"
+    ],
+    "GX-AUD-08": [
+      "tests/test_tm_audit_foundation.py::test_audit_page_read_uses_catalogue_read_event"
+    ],
+    "GX-AUD-09": [
+      "tests/test_tm_audit_foundation.py::test_suite_create_and_edit_compatibility_calls_capture_object_and_changes",
+      "tests/test_tm_audit_foundation.py::test_project_access_changes_are_atomic_structured_membership_audits"
+    ],
+    "GX-INT-01": [
+      "tests/test_tm_audit_integrity.py::test_chain_start_links_and_verification_pass"
+    ],
+    "GX-INT-02": [
+      "tests/test_tm_audit_integrity.py::test_identity_pseudonymisation_does_not_break_verification"
+    ],
+    "GX-INT-03": [
+      "tests/test_tm_audit_integrity.py::test_external_file_seal_and_anchor_verification",
+      "tests/test_tm_operational_log_gx.py::test_operational_seals_external_anchor_and_archive_aware_verification"
+    ],
+    "GX-INT-04": [
+      "tests/test_tm_audit_integrity.py::test_unconfigured_anchor_is_honest_but_internal_verification_passes",
+      "tests/test_tm_audit_integrity.py::test_health_page_reports_unconfigured_external_anchor"
+    ],
+    "GX-INT-05": [
+      "tests/test_tm_audit_integrity.py::test_sqlite_database_barrier_rejects_update_and_delete",
+      "tests/test_tm_validation_support.py::test_validation_evidence_tables_reject_mutation_on_sqlite"
+    ],
+    "GX-INT-06": [
+      "tests/test_tm_audit_integrity.py::test_rest_parity_config_seal_verify_openapi",
+      "tests/test_tm_validation_support.py::test_restore_report_links_post_restore_verification"
+    ],
+    "GX-INT-07": [
+      "tests/test_tm_audit_integrity.py::test_verification_reports_exact_first_changed_sequence",
+      "tests/test_tm_operational_log_gx.py::test_enriched_entries_truncation_and_chain_tamper_detection"
+    ],
+    "GX-INT-08": [
+      "tests/test_tm_validation_support.py::test_restore_report_links_post_restore_verification"
+    ],
+    "GX-INT-09": [
+      "tests/test_tm_audit_integrity.py::test_clock_never_goes_backwards_and_anomaly_is_chained"
+    ],
+    "GX-INT-10": [
+      "tests/test_tm_audit_integrity.py::test_audit_export_states_integrity_and_records_file_hash"
+    ],
+    "GX-LOG-01": [
+      "tests/test_tm_operational_log_gx.py::test_enriched_entries_truncation_and_chain_tamper_detection",
+      "tests/test_tm_operational_log_gx.py::test_request_context_supplies_correlation_id_automatically"
+    ],
+    "GX-LOG-02": [
+      "tests/test_tm_operational_log_gx.py::test_deleted_fixed_security_category_is_not_invisible",
+      "tests/test_tm_operational_log_gx.py::test_ordinary_category_critical_chain_begins_with_start"
+    ],
+    "GX-LOG-03": [
+      "tests/test_tm_operational_log_gx.py::test_retention_floor_upgrade_review_and_legal_hold",
+      "tests/test_tm_operational_log_acceptance.py::test_fresh_and_upgrade_retention_seed_contract"
+    ],
+    "GX-LOG-04": [
+      "tests/test_tm_operational_log_gx.py::test_retention_floor_upgrade_review_and_legal_hold",
+      "tests/test_tm_operational_log_acceptance.py::test_fresh_and_upgrade_retention_seed_contract"
+    ],
+    "GX-LOG-05": [
+      "tests/test_tm_operational_log_gx.py::test_verified_archive_removal_legacy_rows_chain_boundary_and_tamper_proof",
+      "tests/test_tm_operational_log_gx.py::test_archive_verification_failure_prevents_removal",
+      "tests/test_tm_operational_log_acceptance.py::test_open_archive_legal_hold_and_chain_continuation_acceptance"
+    ],
+    "GX-LOG-06": [
+      "tests/test_tm_operational_log_acceptance.py::test_open_archive_legal_hold_and_chain_continuation_acceptance"
+    ],
+    "GX-LOG-07": [
+      "tests/test_tm_operational_log_acceptance.py::test_sequence_carrying_external_output_store_and_forward_acceptance"
+    ],
+    "GX-LOG-08": [
+      "tests/test_tm_operational_log_acceptance.py::test_sequence_carrying_external_output_store_and_forward_acceptance"
+    ],
+    "GX-LOG-09": [
+      "tests/test_tm_operational_log_acceptance.py::test_shared_event_catalogue_and_unknown_code_refusal_acceptance",
+      "tests/test_tm_validation_support.py::test_validation_browser_overview_and_pack_download"
+    ],
+    "GX-MIG-01": [
+      "tests/test_tm_audit_foundation.py::test_legacy_rows_are_marked_in_audit_ui_and_export_rows",
+      "tests/test_tm_audit_integrity.py::test_chain_start_links_and_verification_pass"
+    ],
+    "GX-MIG-02": [
+      "tests/test_tm_operational_log_gx.py::test_migration_chain_start_hash_survives_database_round_trip",
+      "tests/test_tm_operational_log_gx.py::test_migration_bootstraps_security_categories_without_legacy_rows"
+    ],
+    "GX-MIG-03": [
+      "tests/test_tm_audit_foundation.py::test_legacy_rows_are_marked_in_audit_ui_and_export_rows"
+    ],
+    "GX-MIG-04": [],
+    "GX-REV-01": [
+      "tests/test_tm_audit_review.py::test_signed_review_completion_covers_entries_but_not_reviewers_own",
+      "tests/test_tm_audit_review.py::test_rest_review_parity_openapi_and_history"
+    ],
+    "GX-REV-02": [
+      "tests/test_tm_audit_review.py::test_exception_flagging_and_signed_resolution"
+    ],
+    "GX-REV-03": [
+      "tests/test_tm_audit_review.py::test_signed_review_completion_covers_entries_but_not_reviewers_own"
+    ],
+    "GX-REV-04": [
+      "tests/test_tm_audit_review.py::test_signed_review_completion_covers_entries_but_not_reviewers_own",
+      "tests/test_tm_audit_review.py::test_coverage_excludes_only_signed_entries_and_build_gate"
+    ],
+    "GX-REV-05": [
+      "tests/test_tm_audit_review.py::test_coverage_excludes_only_signed_entries_and_build_gate"
+    ],
+    "GX-REV-06": [
+      "tests/test_tm_audit_review.py::test_exception_flagging_and_signed_resolution"
+    ],
+    "GX-REV-07": [
+      "tests/test_tm_audit_review.py::test_audit_review_settings_are_reason_audited_and_saved"
+    ],
+    "GX-REV-08": [
+      "tests/test_tm_audit_review.py::test_coverage_excludes_only_signed_entries_and_build_gate"
+    ],
+    "GX-REV-09": [
+      "tests/test_tm_audit_review.py::test_record_history_includes_object_and_children"
+    ],
+    "GX-REV-10": [
+      "tests/test_tm_audit_review.py::test_rest_review_parity_openapi_and_history",
+      "tests/test_tm_audit_foundation.py::test_audit_rest_parity_catalogue_filters_and_reason_policy"
+    ],
+    "GX-REV-11": [
+      "tests/test_tm_audit_review.py::test_audit_json_csv_and_pdf_exports_have_metadata_and_hashes",
+      "tests/test_tm_audit_review.py::test_background_json_export_job_reports_rows_not_stream_chunks"
+    ],
+    "GX-SIG-01": [
+      "tests/test_tm_signatures.py::test_case_approval_requires_fresh_password_and_creates_bound_signature"
+    ],
+    "GX-SIG-02": [
+      "tests/test_tm_signatures.py::test_case_approval_requires_fresh_password_and_creates_bound_signature"
+    ],
+    "GX-SIG-03": [
+      "tests/test_tm_signatures.py::test_automatic_plan_completion_baseline_uses_configured_signature",
+      "tests/test_tm_audit_review.py::test_signed_review_completion_covers_entries_but_not_reviewers_own"
+    ],
+    "GX-SIG-04": [
+      "tests/test_tm_signatures.py::test_case_approval_requires_fresh_password_and_creates_bound_signature",
+      "tests/test_tm_signatures.py::test_automatic_build_close_baseline_uses_configured_signature",
+      "tests/test_tm_audit_review.py::test_exception_flagging_and_signed_resolution"
+    ],
+    "GX-SIG-05": [
+      "tests/test_tm_signatures.py::test_signed_case_survives_bulk_and_suite_cascade_delete",
+      "tests/test_tm_signatures.py::test_signed_plan_content_is_immutable_in_browser_and_rest",
+      "tests/test_tm_signatures.py::test_signed_build_content_is_immutable_and_cannot_be_hard_deleted"
+    ],
+    "GX-SIG-06": [
+      "tests/test_tm_signatures.py::test_xml_results_export_carries_signature_evidence",
+      "tests/test_tm_validation_support.py::test_periodic_report_content_and_signing_api"
+    ],
+    "GX-SIG-07": [
+      "tests/test_tm_signatures.py::test_failed_signing_attempts_count_toward_login_lockout"
+    ],
+    "GX-SIG-08": [
+      "tests/test_tm_signatures.py::test_case_approval_requires_fresh_password_and_creates_bound_signature"
+    ],
+    "GX-SIG-09": [
+      "tests/test_tm_signatures.py::test_api_signed_result_correction_supersedes_without_altering_original",
+      "tests/test_tm_signatures.py::test_automated_result_intake_is_signed_or_refused_and_never_rewrites_signed_rows"
+    ],
+    "GX-TIM-01": [
+      "tests/test_tm_time_handling.py::test_api_intake_preserves_source_time_but_server_assigns_recorded_at"
+    ],
+    "GX-TIM-02": [
+      "tests/test_tm_time_handling.py::test_fmt_instant_pairs_zone_name_with_same_instant_in_utc",
+      "tests/test_tm_time_handling.py::test_export_time_columns_carry_local_utc_and_zone",
+      "tests/test_tm_time_handling.py::test_generated_document_uses_dual_printout_timestamp"
+    ],
+    "GX-TIM-03": [
+      "tests/test_tm_time_handling.py::test_time_source_validation_and_threshold_bounds",
+      "tests/test_tm_time_handling.py::test_health_time_status_is_honestly_unconfigured",
+      "tests/test_tm_time_handling.py::test_clock_check_persists_drift_and_raises_only_transition_alarm"
+    ],
+    "GX-VAL-01": [
+      "tests/test_tm_validation_support.py::test_validation_browser_overview_and_pack_download"
+    ],
+    "GX-VAL-02": [
+      "tests/test_tm_validation_support.py::test_validation_browser_overview_and_pack_download"
+    ],
+    "GX-VAL-03": [
+      "tests/test_tm_validation_support.py::test_system_information_contains_required_identity"
+    ],
+    "GX-VAL-04": [
+      "tests/test_tm_validation_support.py::test_installation_verification_pass_fail_and_audit"
+    ],
+    "GX-VAL-05": [
+      "tests/test_tm_validation_support.py::test_configuration_baseline_compare_lists_every_difference"
+    ],
+    "GX-VAL-06": [
+      "tests/test_tm_validation_support.py::test_periodic_report_content_and_signing_api",
+      "tests/test_tm_validation_support.py::test_validation_detail_pages_render"
+    ],
+    "GX-VAL-07": [
+      "tests/test_tm_validation_support.py::test_restore_report_links_post_restore_verification",
+      "tests/test_tm_validation_support.py::test_restore_report_update_barrier_is_terminal_state_machine"
+    ],
+    "GX-VAL-08": [
+      "tests/test_tm_validation_support.py::test_validation_browser_overview_and_pack_download",
+      "tests/test_tm_validation_support.py::test_validation_rest_parity_and_openapi"
+    ]
+  },
+  "pending_evidence": {
+    "GX-MIG-04": {
+      "status": "pending-scale-evidence",
+      "evidence_needed": "Measured migration rehearsal on a database with at least 5,000,000 audit rows, including the administrator-visible maintenance-window expectation and resulting user-impact evidence.",
+      "note": "No small automated pytest is claimed for this scale requirement in this package. Treat the requirement as unclosed until the final acceptance scale evidence is attached."
+    }
+  }
+}

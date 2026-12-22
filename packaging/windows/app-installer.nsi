@@ -74,9 +74,18 @@ Section "Install Arktos Cryosphere" SecMain
     RMDir /r "$INSTDIR\3rdparty"
     RMDir /r "$INSTDIR\packaging"
     RMDir /r "$INSTDIR\release"
+    RMDir /r "$INSTDIR\docs"
+    RMDir /r "$INSTDIR\Manuals-Doc"
+    RMDir /r "$INSTDIR\assets"
+    RMDir /r "$INSTDIR\tests"
+    RMDir /r "$INSTDIR\tools"
     Delete "$INSTDIR\wsgi.py"
     Delete "$INSTDIR\run_worker.py"
     Delete "$INSTDIR\requirements.txt"
+    Delete "$INSTDIR\README.md"
+    Delete "$INSTDIR\CHANGELOG.md"
+    Delete "$INSTDIR\install.sh"
+    Delete "$INSTDIR\it.ico"
     Delete "$INSTDIR\uninstall.exe"
 
     SetOutPath "$INSTDIR"
@@ -135,19 +144,6 @@ Section "Install Arktos Cryosphere" SecMain
         Abort "init_env failed"
     ${EndIf}
 
-    ; wire vendored site-packages into both embeddable runtimes —
-    ; ._pth entries resolve relative to the python dir
-    FileOpen $1 "$INSTDIR\python\python312._pth" a
-    FileSeek $1 0 END
-    FileWrite $1 "..\site-packages$\r$\n"
-    FileWrite $1 "..$\r$\n"
-    FileClose $1
-    FileOpen $1 "$INSTDIR\buildbot-py\python\python312._pth" a
-    FileSeek $1 0 END
-    FileWrite $1 "..\site-packages$\r$\n"
-    FileWrite $1 "..\site-packages\win32$\r$\n"
-    FileWrite $1 "..\site-packages\win32\lib$\r$\n"
-    FileClose $1
     ; install-time packaging gate: the embeddable worker runtime must be
     ; able to import the pywin32 modules buildbot-worker requires. This
     ; catches missing ._pth entries/DLL layout regressions before the

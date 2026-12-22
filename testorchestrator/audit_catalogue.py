@@ -113,6 +113,12 @@ AUDIT_EVENT_CATALOGUE: dict[str, str] = {
     "audit.trail_read": "audit trail read",
     "audit.operational_log_read": "operational log read",
     "audit.signed_printout_read": "signed-record printout read",
+    # Validation-support evidence operations (GX-VAL)
+    "validation.installation_verified": "installed package files verified against the release manifest",
+    "validation.configuration_baseline_exported": "configuration baseline exported",
+    "validation.configuration_baseline_compared": "configuration baseline compared with current configuration",
+    "validation.periodic_review_generated": "periodic validation review report generated",
+    "validation.restore_report_created": "restore evidence report created",
     # Security-sensitive explicit override escape hatch. Ordinary feature work
     # must use a more specific catalogue entry.
     AUDIT_EVENT_SECURITY_ADMIN_OVERRIDE: "administrator override performed",

@@ -322,6 +322,95 @@ operations require a free-text `reason` of at least 10 characters in their
 JSON body (or the documented query parameter for baseline deletion). Missing
 or short reasons fail validation before the business change is attempted.
 
+
+## Validation support
+
+Validation-support endpoints have the same administrator-only permission as
+**Administration → Settings → Validation**. They expose system evidence rather
+than project data; private-project membership never grants access.
+
+```text
+GET  /validation/system-info
+POST /validation/installation/verify
+GET  /validation/installation/checks
+GET  /validation/installation/checks/{check_id}
+POST /validation/configuration-baselines
+GET  /validation/configuration-baselines
+GET  /validation/configuration-baselines/{baseline_id}
+POST /validation/configuration-baselines/{baseline_id}/compare
+POST /validation/configuration-baselines/compare
+GET  /validation/configuration-comparisons
+GET  /validation/configuration-comparisons/{comparison_id}
+POST /validation/periodic-reports
+GET  /validation/periodic-reports
+GET  /validation/periodic-reports/{report_id}
+POST /validation/periodic-reports/{report_id}/sign
+GET  /validation/restore-reports
+GET  /validation/restore-reports/{report_id}
+GET  /validation/pack
+```
+
+`GET /validation/system-info` returns product version/build and source
+revision, database type/version, schema revision, Python/runtime platform,
+enabled module states and the canonical SHA-256 hash of the current
+configuration baseline.
+
+`POST /validation/installation/verify` scans every file in the build-generated
+installation manifest at its installed payload-relative path, records missing
+and SHA-256 mismatched files, persists the immutable result and writes the
+corresponding pass/fail audit event in the same transaction. The response is
+HTTP 201 with status `pass`, `fail` or `error`; `error` means the manifest is
+missing, unreadable or invalid. Extra instance, log, certificate and customer
+files are outside the payload manifest and are ignored deliberately.
+`GET /validation/installation/checks` paginates result history; the detail
+endpoint returns the complete mismatch/missing evidence lists, manifest path
+and manifest SHA-256.
+
+`POST /validation/configuration-baselines` accepts an optional `name` and
+creates an immutable canonical, secret-free configuration snapshot. The list
+endpoint paginates metadata. `GET /validation/configuration-baselines/{id}`
+returns metadata by default; `?include_content=true` also returns the exported
+JSON content needed for offline retention or later upload. Secret and
+credential payload columns are never serialized. `POST
+/validation/configuration-baselines/{id}/compare` compares that stored
+baseline with the current configuration. `POST
+/validation/configuration-baselines/compare` instead accepts
+`{"baseline": <exported baseline object>, "label": "..."}` for a baseline
+exported earlier or on another instance. Both comparison endpoints return HTTP
+201 with every added, removed and changed scalar (`table`, row key, `field`,
+baseline value and current value) and write an audited immutable comparison
+record. Comparison history is paginated without the potentially large
+difference arrays; detail responses include them.
+
+`POST /validation/periodic-reports` accepts `period_start` and `period_end`
+as ISO dates or datetimes and generates immutable review evidence for that
+period. The content lists current users/roles and audited user-role/access
+changes, configuration changes, electronic-signature counts by meaning,
+audit-review coverage, audit and operational-log integrity verification
+history, alarms and resolution/acknowledgement details, backup/restore events
+and open exceptions. Event sections are not truncated by a hidden presentation
+cap; choose a review period appropriate to the installation volume. List
+responses contain metadata and hashes; detail responses include the full
+content. `POST /validation/periodic-reports/{id}/sign` applies the fixed
+`Reviewed` meaning over the exact report id, generation timestamp and content
+hash. It uses the same fresh `signature_password` or identity-provider proof
+rules as other electronic signatures, accepts optional `signature_comment`,
+returns HTTP 201 with immutable signature evidence, and returns 409 when the
+report is already signed.
+
+`GET /validation/restore-reports` and the detail endpoint expose restore
+evidence created atomically with each successful restore: mode, actor, restore
+time, backup creation time/application version/schema revision, restored and
+skipped sections, warnings, and the asynchronous post-restore integrity
+verification state. `verification_status` remains `pending` until the
+background chain verifier attaches its terminal result; the evidence rows are
+not user-editable.
+
+`GET /validation/pack` returns the machine-readable index of shipped
+validation-pack documents plus the names of the generated event-catalogue and
+test-traceability documents. The browser validation page uses the same index
+to produce the downloadable zip archive.
+
 ## Electronic signatures
 
 Project detail JSON exposes the per-action signature switches in `options`

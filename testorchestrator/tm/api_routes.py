@@ -32,7 +32,10 @@ from ..logs import redact
 from ..models import (AuditEvent, AuditException, AuditIntegrityRun,
                       AuditReasonPolicy, AuditReview, AuditSeal,
                       ElectronicSignature, SystemAlarm, TimeDriftCheck, User,
-                      record_audit)
+                      ValidationConfigurationBaseline,
+                      ValidationConfigurationComparison,
+                      ValidationInstallationCheck, ValidationPeriodicReport,
+                      ValidationRestoreReport, record_audit)
 from ..modules import effective_tm_access
 from ..settings import get as get_setting
 from .api_models import TMAPIToken, TOKEN_PREFIX
@@ -173,6 +176,14 @@ AUDIT_EXPORT_JOB_NOT_FOUND_MESSAGE = "audit export job not found"
 AUDIT_REVIEWS_PATH = "/audit/reviews"
 AUDIT_REVIEW_SETTINGS_PATH = "/audit/review-settings"
 AUDIT_EVENT_SCHEMA_REF = "#/components/schemas/AuditEvent"
+VALIDATION_INSTALLATION_CHECK_SCHEMA_REF = "#/components/schemas/ValidationInstallationCheck"
+ELECTRONIC_SIGNATURE_SCHEMA_REF = "#/components/schemas/ElectronicSignature"
+VALIDATION_CONFIGURATION_BASELINES_PATH = "/validation/configuration-baselines"
+VALIDATION_PERIODIC_REPORTS_PATH = "/validation/periodic-reports"
+VALIDATION_CONFIGURATION_BASELINE_SCHEMA_REF = "#/components/schemas/ValidationConfigurationBaseline"
+VALIDATION_CONFIGURATION_COMPARISON_SCHEMA_REF = "#/components/schemas/ValidationConfigurationComparison"
+VALIDATION_PERIODIC_REPORT_SCHEMA_REF = "#/components/schemas/ValidationPeriodicReport"
+VALIDATION_RESTORE_REPORT_SCHEMA_REF = "#/components/schemas/ValidationRestoreReport"
 AUDIT_REVIEW_SCHEMA_REF = "#/components/schemas/AuditReview"
 AUDIT_EXCEPTION_SCHEMA_REF = "#/components/schemas/AuditException"
 AUDIT_SEAL_SCHEMA_REF = "#/components/schemas/AuditSeal"
@@ -974,6 +985,249 @@ def _audit_read(filters_description=""):
         detail += f"; filters: {filters_description}"[:180]
     record_audit(current_api_user().username, "audit.trail_read", detail,
                  actor_user=current_api_user(), object_type="audit_trail")
+
+
+# ---------- validation support REST parity (GX-VAL) ----------
+
+
+def _validation_actor():
+    return current_api_user()
+
+
+@tm_api_bp.get("/validation/system-info")
+@tm_api_required
+def api_validation_system_info():
+    """GX-VAL-03 system identity and current configuration-baseline hash."""
+    _require_audit_admin()
+    from ..validation_svc import system_information
+    return jsonify(system_information())
+
+
+@tm_api_bp.post("/validation/installation/verify")
+@tm_api_required
+def api_validation_installation_verify():
+    _require_audit_admin()
+    from ..validation_svc import installation_check_json, verify_installation
+    row = verify_installation(_validation_actor(), source="api")
+    return jsonify(installation_check_json(row)), 201
+
+
+@tm_api_bp.get("/validation/installation/checks")
+@tm_api_required
+def api_validation_installation_checks():
+    _require_audit_admin()
+    from ..validation_svc import installation_check_json
+    query = ValidationInstallationCheck.query.order_by(
+        ValidationInstallationCheck.created_at.desc(),
+        ValidationInstallationCheck.id.desc())
+    return paginated(query, installation_check_json)
+
+
+@tm_api_bp.get("/validation/installation/checks/<check_id>")
+@tm_api_required
+def api_validation_installation_check_get(check_id):
+    _require_audit_admin()
+    from ..validation_svc import installation_check_json
+    row = db.session.get(ValidationInstallationCheck, check_id or "")
+    if row is None:
+        raise APIError(404, "not_found", "installation verification not found")
+    return jsonify(installation_check_json(row))
+
+
+@tm_api_bp.post(VALIDATION_CONFIGURATION_BASELINES_PATH)
+@tm_api_required
+def api_validation_baseline_create():
+    _require_audit_admin()
+    from ..validation_svc import baseline_json, create_configuration_baseline
+    data = json_body()
+    row = create_configuration_baseline(
+        _validation_actor(), name=str(data.get("name") or ""), source="api")
+    return jsonify(baseline_json(row)), 201
+
+
+@tm_api_bp.get(VALIDATION_CONFIGURATION_BASELINES_PATH)
+@tm_api_required
+def api_validation_baselines():
+    _require_audit_admin()
+    from ..validation_svc import baseline_json
+    query = ValidationConfigurationBaseline.query.order_by(
+        ValidationConfigurationBaseline.created_at.desc(),
+        ValidationConfigurationBaseline.id.desc())
+    return paginated(query, baseline_json)
+
+
+@tm_api_bp.get(VALIDATION_CONFIGURATION_BASELINES_PATH + "/<baseline_id>")
+@tm_api_required
+def api_validation_baseline_get(baseline_id):
+    _require_audit_admin()
+    from ..validation_svc import baseline_content, baseline_json
+    row = db.session.get(ValidationConfigurationBaseline, baseline_id or "")
+    if row is None:
+        raise APIError(404, "not_found", "configuration baseline not found")
+    payload = baseline_json(row)
+    if request.args.get("include_content") in {"1", "true", "yes"}:
+        payload["content"] = baseline_content(row)
+    return jsonify(payload)
+
+
+@tm_api_bp.post(VALIDATION_CONFIGURATION_BASELINES_PATH + "/<baseline_id>/compare")
+@tm_api_required
+def api_validation_baseline_compare(baseline_id):
+    _require_audit_admin()
+    from ..validation_svc import compare_configuration_baseline, comparison_json
+    baseline = db.session.get(ValidationConfigurationBaseline, baseline_id or "")
+    if baseline is None:
+        raise APIError(404, "not_found", "configuration baseline not found")
+    row = compare_configuration_baseline(baseline, actor_user=_validation_actor(),
+                                         source="api")
+    return jsonify(comparison_json(row)), 201
+
+
+@tm_api_bp.post(VALIDATION_CONFIGURATION_BASELINES_PATH + "/compare")
+@tm_api_required
+def api_validation_baseline_compare_inline():
+    """Compare current configuration to an exported baseline JSON document."""
+    _require_audit_admin()
+    from ..validation_svc import compare_configuration_baseline, comparison_json
+    data = json_body()
+    baseline = data.get("baseline")
+    if not isinstance(baseline, dict) or not isinstance(baseline.get("tables"), dict):
+        raise APIError(400, "validation",
+                       "baseline must be an exported configuration baseline object")
+    row = compare_configuration_baseline(
+        None, baseline_payload=baseline, actor_user=_validation_actor(),
+        label=str(data.get("label") or "api supplied baseline"), source="api")
+    return jsonify(comparison_json(row)), 201
+
+
+@tm_api_bp.get("/validation/configuration-comparisons")
+@tm_api_required
+def api_validation_comparisons():
+    _require_audit_admin()
+    from ..validation_svc import comparison_json
+    query = ValidationConfigurationComparison.query.order_by(
+        ValidationConfigurationComparison.compared_at.desc(),
+        ValidationConfigurationComparison.id.desc())
+    return paginated(
+        query, lambda row: comparison_json(row, include_differences=False))
+
+
+@tm_api_bp.get("/validation/configuration-comparisons/<comparison_id>")
+@tm_api_required
+def api_validation_comparison_get(comparison_id):
+    _require_audit_admin()
+    from ..validation_svc import comparison_json
+    row = db.session.get(ValidationConfigurationComparison, comparison_id or "")
+    if row is None:
+        raise APIError(404, "not_found", "configuration comparison not found")
+    return jsonify(comparison_json(row))
+
+
+def _validation_period(report_start, period_end):
+    start = _audit_date_bound(str(report_start or ""))
+    end = _audit_date_bound(str(period_end or ""), end=True)
+    if start is None or end is None or end <= start:
+        raise APIError(400, "validation",
+                       "period_start and period_end must form a valid period")
+    return start, end
+
+
+@tm_api_bp.post(VALIDATION_PERIODIC_REPORTS_PATH)
+@tm_api_required
+def api_validation_periodic_create():
+    _require_audit_admin()
+    from ..validation_svc import generate_periodic_report, periodic_report_json
+    data = json_body()
+    start, end = _validation_period(data.get("period_start"), data.get("period_end"))
+    row = generate_periodic_report(start, end, _validation_actor(), source="api")
+    return jsonify(periodic_report_json(row, include_content=True)), 201
+
+
+@tm_api_bp.get(VALIDATION_PERIODIC_REPORTS_PATH)
+@tm_api_required
+def api_validation_periodic_list():
+    _require_audit_admin()
+    from ..validation_svc import periodic_report_json
+    query = ValidationPeriodicReport.query.order_by(
+        ValidationPeriodicReport.generated_at.desc(),
+        ValidationPeriodicReport.id.desc())
+    return paginated(query, periodic_report_json)
+
+
+@tm_api_bp.get(VALIDATION_PERIODIC_REPORTS_PATH + "/<report_id>")
+@tm_api_required
+def api_validation_periodic_get(report_id):
+    _require_audit_admin()
+    from ..validation_svc import periodic_report_json
+    row = db.session.get(ValidationPeriodicReport, report_id or "")
+    if row is None:
+        raise APIError(404, "not_found", "periodic validation report not found")
+    return jsonify(periodic_report_json(row, include_content=True))
+
+
+@tm_api_bp.post(VALIDATION_PERIODIC_REPORTS_PATH + "/<report_id>/sign")
+@tm_api_required
+def api_validation_periodic_sign(report_id):
+    _require_audit_admin()
+    from .signatures import action_meaning, create_signature
+    row = db.session.get(ValidationPeriodicReport, report_id or "")
+    if row is None:
+        raise APIError(404, "not_found", "periodic validation report not found")
+    if object_has_signature("validation_periodic_report", row.id):
+        raise APIError(409, "conflict", "periodic validation report is already signed")
+    data = json_body()
+    try:
+        auth = prepare_signature(
+            current_api_user(), None, "validation_periodic_review", values=data,
+            object_type="validation_periodic_report", object_id=row.id)
+        if auth is None:
+            raise APIError(400, "validation", "signature ceremony unavailable")
+        signature = create_signature(
+            current_api_user(), action="validation_periodic_review",
+            meaning=action_meaning("validation_periodic_review"),
+            object_type="validation_periodic_report", object_id=row.id,
+            object_version=row.generated_at.isoformat(),
+            object_identifier=f"Periodic validation review {row.generated_at.date()}",
+            content_hash=row.content_hash,
+            comment=signature_comment(data), auth_method=auth.method,
+            content_reference=f"validation-periodic-report:{row.id}")
+        db.session.commit()
+    except SignatureAuthenticationError as exc:
+        db.session.rollback()
+        raise APIError(401, "authentication", str(exc)) from exc
+    return jsonify(signature_json(signature)), 201
+
+
+@tm_api_bp.get("/validation/restore-reports")
+@tm_api_required
+def api_validation_restore_reports():
+    _require_audit_admin()
+    query = ValidationRestoreReport.query.order_by(
+        ValidationRestoreReport.restored_at.desc(),
+        ValidationRestoreReport.id.desc())
+    from ..validation_svc import restore_report_content
+    return paginated(query, restore_report_content)
+
+
+@tm_api_bp.get("/validation/restore-reports/<report_id>")
+@tm_api_required
+def api_validation_restore_report_get(report_id):
+    _require_audit_admin()
+    from ..validation_svc import restore_report_content
+    row = db.session.get(ValidationRestoreReport, report_id or "")
+    if row is None:
+        raise APIError(404, "not_found", "restore evidence report not found")
+    return jsonify(restore_report_content(row))
+
+
+@tm_api_bp.get("/validation/pack")
+@tm_api_required
+def api_validation_pack_index():
+    _require_audit_admin()
+    from ..validation_svc import validation_pack_index
+    return jsonify(items=validation_pack_index(),
+                   generated=["generated-event-catalogue.md",
+                              "generated-test-traceability.md"])
 
 
 @tm_api_bp.get("/audit/events")
@@ -6746,6 +7000,79 @@ def openapi_document():
                         },
                     },
                 },
+                "ValidationInstallationCheck": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"},
+                        "status": {"type": "string", "enum": ["pass", "fail", "error"]},
+                        "started_at": {"type": "string", "format": "date-time"},
+                        "finished_at": {"type": "string", "format": "date-time"},
+                        "manifest_path": {"type": "string"},
+                        "manifest_sha256": {"type": "string"},
+                        "checked_count": {"type": "integer"},
+                        "mismatch_count": {"type": "integer"},
+                        "missing_count": {"type": "integer"},
+                        "error": {"type": "string"},
+                        "details": {"type": "object"},
+                        "actor_key": {"type": "string"},
+                        "source": {"type": "string"},
+                    },
+                },
+                "ValidationConfigurationBaseline": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"}, "name": {"type": "string"},
+                        "created_at": {"type": "string", "format": "date-time"},
+                        "created_by_key": {"type": "string"},
+                        "product_version": {"type": "string"},
+                        "build": {"type": "string"},
+                        "content_hash": {"type": "string"},
+                        "content": {"type": "object"},
+                    },
+                },
+                "ValidationConfigurationComparison": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"}, "baseline_id": {"type": "string", "nullable": True},
+                        "baseline_name": {"type": "string"},
+                        "baseline_hash": {"type": "string"},
+                        "current_hash": {"type": "string"},
+                        "compared_at": {"type": "string", "format": "date-time"},
+                        "actor_key": {"type": "string"},
+                        "difference_count": {"type": "integer"},
+                        "differences": {"type": "array", "items": {"type": "object"}},
+                        "report_hash": {"type": "string"},
+                    },
+                },
+                "ValidationPeriodicReport": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"},
+                        "period_start": {"type": "string", "format": "date-time"},
+                        "period_end": {"type": "string", "format": "date-time"},
+                        "generated_at": {"type": "string", "format": "date-time"},
+                        "generated_by_key": {"type": "string"},
+                        "content_hash": {"type": "string"},
+                        "content": {"type": "object"},
+                    },
+                },
+                "ValidationRestoreReport": {
+                    "type": "object",
+                    "properties": {
+                        "id": {"type": "string"}, "mode": {"type": "string"},
+                        "actor": {"type": "string"},
+                        "restored_at": {"type": "string", "format": "date-time"},
+                        "backup_created_at": {"type": "string"},
+                        "backup_app_version": {"type": "string"},
+                        "backup_db_revision": {"type": "string"},
+                        "sections": {"type": "object"},
+                        "skipped": {"type": "array", "items": {"type": "string"}},
+                        "attention": {"type": "array", "items": {"type": "string"}},
+                        "verification": {"type": "object"},
+                        "status": {"type": "string"},
+                        "content_hash": {"type": "string"},
+                    },
+                },
                 "AuditEvent": {
                     "type": "object",
                     "properties": {
@@ -7177,7 +7504,7 @@ def openapi_document():
                         "checksum_sha256": {"type": "string"},
                         "size_bytes": {"type": "integer", "minimum": 0},
                         "signatures": {"type": "array", "items": {
-                            "$ref": "#/components/schemas/ElectronicSignature"}},
+                            "$ref": ELECTRONIC_SIGNATURE_SCHEMA_REF}},
                     },
                 },
                 "BaselineCreate": {
@@ -7226,7 +7553,7 @@ def openapi_document():
                         "sequence": {"type": "integer", "minimum": 1},
                         "corrections": {"type": "integer", "minimum": 0},
                         "signatures": {"type": "array", "items": {
-                            "$ref": "#/components/schemas/ElectronicSignature"}},
+                            "$ref": ELECTRONIC_SIGNATURE_SCHEMA_REF}},
                     },
                 },
                 "ExecutionIntake": {
@@ -7315,6 +7642,29 @@ def _openapi_write_schemas():
     string_array = {"type": "array", "items": {"type": "string"}}
     watch_object_type = {"type": "string", "enum": list(WATCH_OBJECT_TYPES)}
     return {
+        ("POST", VALIDATION_CONFIGURATION_BASELINES_PATH): {
+            "type": "object",
+            "properties": {"name": {"type": "string", "maxLength": 128}},
+        },
+        ("POST", VALIDATION_CONFIGURATION_BASELINES_PATH + "/compare"): {
+            "type": "object", "required": ["baseline"],
+            "properties": {
+                "label": {"type": "string", "maxLength": 128},
+                "baseline": {"type": "object",
+                             "description": "Exported canonical configuration baseline"},
+            }},
+        ("POST", VALIDATION_PERIODIC_REPORTS_PATH): {
+            "type": "object", "required": ["period_start", "period_end"],
+            "properties": {
+                "period_start": {"type": "string", "format": "date-time"},
+                "period_end": {"type": "string", "format": "date-time"},
+            }},
+        ("POST", VALIDATION_PERIODIC_REPORTS_PATH + "/{report_id}/sign"): {
+            "type": "object",
+            "properties": {
+                "signature_password": {"type": "string", "writeOnly": True},
+                "signature_comment": {"type": "string", "maxLength": 2000},
+            }},
         ("POST", PROJECT_BASELINES_OPENAPI_PATH):
             {"$ref": "#/components/schemas/BaselineCreate"},
         ("POST", "/plans/{plan_id}/executions"):
@@ -8070,6 +8420,91 @@ def _audit_export_job_openapi_response():
         }})
 
 
+def _validation_system_info_openapi_response():
+    return _audit_openapi_response("Validation system information", {
+        "type": "object",
+        "properties": {
+            "product_version": {"type": "string"},
+            "build": {"type": "string"},
+            "database": {"type": "object"},
+            "runtime": {"type": "object"},
+            "modules": {"type": "array", "items": {"type": "object"}},
+            "configuration_baseline_hash": {"type": "string"},
+        }})
+
+
+def _validation_openapi_response(description, ref):
+    return _audit_openapi_response(description, {"$ref": ref})
+
+
+def _validation_openapi_page_response(description, ref):
+    return _audit_openapi_page_response(description, {"$ref": ref})
+
+
+def _validation_response_builders():
+    check = VALIDATION_INSTALLATION_CHECK_SCHEMA_REF
+    baseline = VALIDATION_CONFIGURATION_BASELINE_SCHEMA_REF
+    comparison = VALIDATION_CONFIGURATION_COMPARISON_SCHEMA_REF
+    periodic = VALIDATION_PERIODIC_REPORT_SCHEMA_REF
+    restore = VALIDATION_RESTORE_REPORT_SCHEMA_REF
+    return {
+        ("GET", "/validation/system-info"):
+            ("200", _validation_system_info_openapi_response),
+        ("POST", "/validation/installation/verify"):
+            ("201", lambda: _validation_openapi_response(
+                "Installation verification result", check)),
+        ("GET", "/validation/installation/checks"):
+            ("200", lambda: _validation_openapi_page_response(
+                "Paginated installation verification results", check)),
+        ("GET", "/validation/installation/checks/{check_id}"):
+            ("200", lambda: _validation_openapi_response(
+                "Installation verification detail", check)),
+        ("POST", VALIDATION_CONFIGURATION_BASELINES_PATH):
+            ("201", lambda: _validation_openapi_response(
+                "Exported configuration baseline metadata", baseline)),
+        ("GET", VALIDATION_CONFIGURATION_BASELINES_PATH):
+            ("200", lambda: _validation_openapi_page_response(
+                "Paginated configuration baselines", baseline)),
+        ("GET", VALIDATION_CONFIGURATION_BASELINES_PATH + "/{baseline_id}"):
+            ("200", lambda: _validation_openapi_response(
+                "Configuration baseline metadata and optionally canonical content", baseline)),
+        ("POST", VALIDATION_CONFIGURATION_BASELINES_PATH + "/{baseline_id}/compare"):
+            ("201", lambda: _validation_openapi_response(
+                "Configuration comparison with every difference", comparison)),
+        ("POST", VALIDATION_CONFIGURATION_BASELINES_PATH + "/compare"):
+            ("201", lambda: _validation_openapi_response(
+                "Configuration comparison for an inline exported baseline", comparison)),
+        ("GET", "/validation/configuration-comparisons"):
+            ("200", lambda: _validation_openapi_page_response(
+                "Paginated configuration comparisons", comparison)),
+        ("GET", "/validation/configuration-comparisons/{comparison_id}"):
+            ("200", lambda: _validation_openapi_response(
+                "Configuration comparison detail", comparison)),
+        ("POST", VALIDATION_PERIODIC_REPORTS_PATH):
+            ("201", lambda: _validation_openapi_response(
+                "Generated periodic validation review report", periodic)),
+        ("GET", VALIDATION_PERIODIC_REPORTS_PATH):
+            ("200", lambda: _validation_openapi_page_response(
+                "Paginated periodic validation review reports", periodic)),
+        ("GET", VALIDATION_PERIODIC_REPORTS_PATH + "/{report_id}"):
+            ("200", lambda: _validation_openapi_response(
+                "Periodic validation review report detail", periodic)),
+        ("POST", VALIDATION_PERIODIC_REPORTS_PATH + "/{report_id}/sign"):
+            ("201", lambda: _validation_openapi_response(
+                "Periodic validation review signature",
+                ELECTRONIC_SIGNATURE_SCHEMA_REF)),
+        ("GET", "/validation/restore-reports"):
+            ("200", lambda: _validation_openapi_page_response(
+                "Paginated restore evidence reports", restore)),
+        ("GET", "/validation/restore-reports/{report_id}"):
+            ("200", lambda: _validation_openapi_response(
+                "Restore evidence report detail", restore)),
+        ("GET", "/validation/pack"):
+            ("200", lambda: _audit_openapi_response(
+                "Validation-pack document index", {"type": "object"})),
+    }
+
+
 def _audit_openapi_response_builders():
     return {
         ("GET", "/audit/events"):
@@ -8149,6 +8584,8 @@ def _audit_openapi_response_builders():
 
 def _apply_audit_openapi_success_schemas(operation, method, path):
     selected = _audit_openapi_response_builders().get((method, path))
+    if selected is None:
+        selected = _validation_response_builders().get((method, path))
     if selected is None:
         selected = _operational_openapi_response_builders().get((method, path))
     if selected is None:

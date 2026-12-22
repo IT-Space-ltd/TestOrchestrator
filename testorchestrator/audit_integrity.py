@@ -987,7 +987,13 @@ def process_due_audit_integrity() -> int:
         restore_pending = bool(settings_mod.get(
             "audit_verify_after_restore_pending", False))
         if restore_pending:
-            perform_integrity_verification(trigger_source="restore")
+            restore_run = perform_integrity_verification(trigger_source="restore")
+            try:
+                from .validation_svc import update_restore_report_verification
+                update_restore_report_verification(restore_run)
+            except Exception:
+                db.session.rollback()
+                raise
             settings_mod.set("audit_verify_after_restore_pending", False)
             db.session.commit()
             actions += 1

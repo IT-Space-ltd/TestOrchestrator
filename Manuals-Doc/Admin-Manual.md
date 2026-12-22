@@ -3111,6 +3111,72 @@ background in the sections **About Arktos Cryosphere** and **The two
 products**. The page is informational only and does not alter licensing or
 module availability.
 
+
+### 25.9 Validation support
+
+**Administration → Settings → Validation** is the administrator-only system
+evidence hub. The system-information panel shows the running product version
+and build/source revision, database type and version, schema revision,
+Python/runtime platform, enabled module states and the SHA-256 hash of the
+current canonical configuration baseline. Record these values in the customer
+validation file for the exact installed build.
+
+**Verify installation now** checks every file listed in the build-generated
+`release/installation-manifest.json` at the same relative path in the
+installed payload. `pass` means every listed file exists and matches its
+SHA-256 checksum; `fail` lists missing or mismatched payload files; `error`
+means the manifest itself is unavailable or invalid. Instance data, logs,
+certificates, backups, uninstaller-generated files and customer-created files
+are deliberately outside the payload manifest. The manifest is checksum
+evidence, not a separately signed manifest: verify the outer release package
+checksum obtained through the controlled release channel before installation.
+Every verification run creates immutable evidence and a pass/fail audit event.
+
+**Download validation pack** produces a zip containing the shipped intended-use
+statement, functional-specification context, pre-filled audit/signature/log
+risk assessment, installation and operational verification procedures,
+traceability matrix, release-impact classification, known issues, third-party
+component inventory, supplier statement, ALCOA+ mapping and changelog, plus a
+generated current event catalogue and the automated-test-by-requirement index.
+The focused automated validation regression source and its machine-readable
+traceability index ship under `tests/` in the release payload. They are release
+evidence and controlled regression source; re-running them requires a
+disposable test environment with the test-runner dependencies and must never
+be run against production data.
+
+Configuration baselines are exported from the same page. A baseline is a
+canonical JSON snapshot of service, module, integration, audit and
+validation-relevant product configuration; secret/credential payload values
+are not serialized. Download the JSON for retention, then after an upgrade or
+controlled configuration change compare either the stored baseline or an
+uploaded baseline file with the current configuration. The comparison is
+audited and lists every added, removed and changed scalar by table, row and
+field. Treat every difference as validation impact to review, even when the
+difference is an expected upgrade default.
+
+Periodic review generation accepts the review start and end. The printable
+report contains current users and roles, audited user/role/access changes,
+configuration changes, signature counts by meaning, audit-review coverage,
+audit and operational-log integrity verification history, alarms with their
+acknowledgement/resolution detail, backup/restore events and open exceptions.
+Event sections are evidence, not a truncated screen preview; choose a period
+appropriate to the installation volume. The report is immutable once generated
+and can be signed once with the fixed **Reviewed** meaning after fresh
+re-authentication. The signature panel and printout show signer, UTC time,
+meaning, optional comment, content hash and authentication method.
+
+Every successful restore creates a restore evidence report in the restore
+transaction. It records mode, actor, time, backup creation time, backup product
+version/schema revision, restored and skipped sections and warnings. Automatic
+post-restore chain verification is asynchronous: the report first shows
+`pending`, then the background verification result is attached terminally.
+Do not file the report as complete while it remains pending.
+
+The same validation operations are exposed to administrators through the
+versioned REST API and generated OpenAPI document; browser and API flows use
+the same service and write the same audit evidence. These controls support the
+customer validation procedure; they do not claim regulatory certification.
+
 ---
 
 ## 26. Quick-start — first installation in thirty minutes

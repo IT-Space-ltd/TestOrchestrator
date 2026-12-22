@@ -624,6 +624,180 @@ class SystemAlarm(db.Model):
     )
 
 
+class ValidationInstallationCheck(db.Model):
+    """Persisted installation package-verification result.
+
+    The result is evidence produced by one explicit verification run. It is
+    never edited in product flows; a repeated verification creates a new row.
+    ``details_json`` contains the complete machine-readable mismatch/missing
+    file lists so the audit row can reference the evidence by hash rather than
+    copying potentially large file lists into the audit event itself.
+    """
+
+    __tablename__ = "validation_installation_checks"
+
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    started_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    finished_at = db.Column(db.DateTime(timezone=True), nullable=False)
+    status = db.Column(db.String(16), nullable=False, index=True)  # pass | fail | error
+    manifest_path = db.Column(db.String(512), nullable=False, default="",
+                              server_default="")
+    manifest_sha256 = db.Column(db.String(64), nullable=False, default="",
+                                server_default="")
+    checked_count = db.Column(db.Integer, nullable=False, default=0,
+                              server_default="0")
+    mismatch_count = db.Column(db.Integer, nullable=False, default=0,
+                               server_default="0")
+    missing_count = db.Column(db.Integer, nullable=False, default=0,
+                              server_default="0")
+    error = db.Column(db.Text, nullable=False, default="", server_default="")
+    details_json = db.Column(db.Text, nullable=False, default="{}",
+                             server_default="{}")
+    actor_user_id = db.Column(db.Integer, db.ForeignKey(USERS_ID_FK),
+                              nullable=True, index=True)
+    actor_key = db.Column(db.String(64), nullable=False, default="system",
+                          server_default="system")
+    source = db.Column(db.String(16), nullable=False, default="system",
+                       server_default="system")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc),
+                           index=True)
+
+
+class ValidationConfigurationBaseline(db.Model):
+    """Immutable exported snapshot of the product's canonical configuration."""
+
+    __tablename__ = "validation_configuration_baselines"
+
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    name = db.Column(db.String(128), nullable=False, default="",
+                     server_default="")
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc),
+                           index=True)
+    created_by_user_id = db.Column(db.Integer, db.ForeignKey(USERS_ID_FK),
+                                   nullable=True, index=True)
+    created_by_key = db.Column(db.String(64), nullable=False, default="system",
+                               server_default="system")
+    product_version = db.Column(db.String(64), nullable=False, default="",
+                                server_default="")
+    build = db.Column(db.String(128), nullable=False, default="",
+                      server_default="")
+    content_hash = db.Column(db.String(64), nullable=False, index=True)
+    content_json = db.Column(db.Text, nullable=False)
+
+
+class ValidationConfigurationComparison(db.Model):
+    """Immutable audited comparison of current configuration to a baseline."""
+
+    __tablename__ = "validation_configuration_comparisons"
+
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    baseline_id = db.Column(
+        db.String(32),
+        db.ForeignKey("validation_configuration_baselines.id"),
+        nullable=True, index=True)
+    baseline_name = db.Column(db.String(128), nullable=False, default="",
+                              server_default="")
+    baseline_hash = db.Column(db.String(64), nullable=False, default="",
+                              server_default="")
+    current_hash = db.Column(db.String(64), nullable=False)
+    compared_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                            default=lambda: datetime.now(timezone.utc),
+                            index=True)
+    actor_user_id = db.Column(db.Integer, db.ForeignKey(USERS_ID_FK),
+                              nullable=True, index=True)
+    actor_key = db.Column(db.String(64), nullable=False, default="system",
+                          server_default="system")
+    difference_count = db.Column(db.Integer, nullable=False, default=0,
+                                 server_default="0")
+    differences_json = db.Column(db.Text, nullable=False, default="[]",
+                                 server_default="[]")
+    report_hash = db.Column(db.String(64), nullable=False)
+
+    baseline = db.relationship("ValidationConfigurationBaseline",
+                               lazy="joined")
+
+
+class ValidationPeriodicReport(db.Model):
+    """Immutable generated periodic validation-review report."""
+
+    __tablename__ = "validation_periodic_reports"
+
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    period_start = db.Column(db.DateTime(timezone=True), nullable=False,
+                             index=True)
+    period_end = db.Column(db.DateTime(timezone=True), nullable=False,
+                           index=True)
+    generated_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                             default=lambda: datetime.now(timezone.utc),
+                             index=True)
+    generated_by_user_id = db.Column(db.Integer, db.ForeignKey(USERS_ID_FK),
+                                     nullable=True, index=True)
+    generated_by_key = db.Column(db.String(64), nullable=False, default="system",
+                                 server_default="system")
+    content_json = db.Column(db.Text, nullable=False)
+    content_hash = db.Column(db.String(64), nullable=False, index=True)
+
+
+class ValidationRestoreReport(db.Model):
+    """Restore evidence report and its post-restore verification state.
+
+    The restore facts are fixed when the row is created. The verification
+    fields intentionally form a small state machine (pending -> terminal
+    verification state) because automatic chain verification is asynchronous
+    by design; once terminal they are not changed by product flows.
+    """
+
+    __tablename__ = "validation_restore_reports"
+
+    id = db.Column(db.String(32), primary_key=True,
+                   default=lambda: uuid.uuid4().hex)
+    restore_audit_event_id = db.Column(db.Integer, nullable=True, index=True)
+    mode = db.Column(db.String(16), nullable=False, default="",
+                     server_default="")
+    actor_user_id = db.Column(db.Integer, db.ForeignKey(USERS_ID_FK),
+                              nullable=True, index=True)
+    actor_key = db.Column(db.String(64), nullable=False, default="system",
+                          server_default="system")
+    restored_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                            default=lambda: datetime.now(timezone.utc),
+                            index=True)
+    backup_created_at = db.Column(db.String(64), nullable=False, default="",
+                                  server_default="")
+    backup_app_version = db.Column(db.String(64), nullable=False, default="",
+                                   server_default="")
+    backup_db_revision = db.Column(db.String(128), nullable=False, default="",
+                                   server_default="")
+    sections_json = db.Column(db.Text, nullable=False, default="{}",
+                              server_default="{}")
+    skipped_json = db.Column(db.Text, nullable=False, default="[]",
+                             server_default="[]")
+    attention_json = db.Column(db.Text, nullable=False, default="[]",
+                               server_default="[]")
+    verification_run_id = db.Column(db.String(32), nullable=False, default="",
+                                    server_default="", index=True)
+    verification_status = db.Column(db.String(16), nullable=False,
+                                    default="pending", server_default="pending",
+                                    index=True)
+    verification_finished_at = db.Column(db.DateTime(timezone=True),
+                                         nullable=True)
+    verification_message = db.Column(db.Text, nullable=False, default="",
+                                     server_default="")
+    status = db.Column(db.String(16), nullable=False, default="pending",
+                       server_default="pending", index=True)
+    content_hash = db.Column(db.String(64), nullable=False)
+    created_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc))
+    updated_at = db.Column(db.DateTime(timezone=True), nullable=False,
+                           default=lambda: datetime.now(timezone.utc),
+                           onupdate=lambda: datetime.now(timezone.utc))
+
+
 def _sqlite_barrier_ddl(table_name: str, trigger_name: str,
                         operation: str, when: str = "") -> DDL:
     condition = f" WHEN {when}" if when else ""
@@ -718,6 +892,44 @@ def _install_sqlite_audit_barriers() -> None:
     for table, _name, statement in sqlite_conditional:
         sqlalchemy_event.listen(
             table, "after_create", DDL(statement).execute_if(dialect="sqlite"))
+    validation_immutable = (
+        (ValidationInstallationCheck.__table__, "validation_installation_checks"),
+        (ValidationConfigurationBaseline.__table__, "validation_configuration_baselines"),
+        (ValidationConfigurationComparison.__table__, "validation_configuration_comparisons"),
+        (ValidationPeriodicReport.__table__, "validation_periodic_reports"),
+    )
+    for table, table_name in validation_immutable:
+        for operation in ("UPDATE", "DELETE"):
+            sqlalchemy_event.listen(
+                table, "after_create",
+                DDL(f"CREATE TRIGGER {table_name}_no_{operation.lower()} BEFORE {operation} "
+                    f"ON {table_name} FOR EACH ROW BEGIN SELECT RAISE(ABORT, "
+                    "'validation evidence is immutable'); END").execute_if(dialect="sqlite"))
+    sqlalchemy_event.listen(
+        ValidationRestoreReport.__table__, "after_create",
+        DDL("CREATE TRIGGER validation_restore_reports_no_delete BEFORE DELETE "
+            "ON validation_restore_reports FOR EACH ROW BEGIN SELECT RAISE(ABORT, "
+            "'validation evidence is immutable'); END").execute_if(dialect="sqlite"))
+    sqlalchemy_event.listen(
+        ValidationRestoreReport.__table__, "after_create",
+        DDL("CREATE TRIGGER validation_restore_reports_guarded_update BEFORE UPDATE "
+            "ON validation_restore_reports FOR EACH ROW WHEN "
+            "OLD.verification_status <> 'pending' OR "
+            "OLD.id IS NOT NEW.id OR "
+            "OLD.restore_audit_event_id IS NOT NEW.restore_audit_event_id OR "
+            "OLD.mode IS NOT NEW.mode OR "
+            "OLD.actor_user_id IS NOT NEW.actor_user_id OR "
+            "OLD.actor_key IS NOT NEW.actor_key OR "
+            "OLD.restored_at IS NOT NEW.restored_at OR "
+            "OLD.backup_created_at IS NOT NEW.backup_created_at OR "
+            "OLD.backup_app_version IS NOT NEW.backup_app_version OR "
+            "OLD.backup_db_revision IS NOT NEW.backup_db_revision OR "
+            "OLD.sections_json IS NOT NEW.sections_json OR "
+            "OLD.skipped_json IS NOT NEW.skipped_json OR "
+            "OLD.attention_json IS NOT NEW.attention_json OR "
+            "OLD.created_at IS NOT NEW.created_at "
+            "BEGIN SELECT RAISE(ABORT, 'validation evidence is immutable'); END")
+        .execute_if(dialect="sqlite"))
 
 
 def _install_postgres_audit_barriers() -> None:
@@ -850,6 +1062,10 @@ GRANT EXECUTE ON FUNCTION audit_archive_delete_batch(text, text, text, integer) 
         (AuditSeal.__table__, "audit_seals"),
         (AuditIntegrityRun.__table__, "audit_integrity_runs"),
         (ElectronicSignature.__table__, "electronic_signatures"),
+        (ValidationInstallationCheck.__table__, "validation_installation_checks"),
+        (ValidationConfigurationBaseline.__table__, "validation_configuration_baselines"),
+        (ValidationConfigurationComparison.__table__, "validation_configuration_comparisons"),
+        (ValidationPeriodicReport.__table__, "validation_periodic_reports"),
     )
     for table, table_name in immutable:
         sqlalchemy_event.listen(table, "after_create", function)
@@ -910,6 +1126,39 @@ $$ LANGUAGE plpgsql;
         AuditException.__table__, "after_create",
         DDL("CREATE TRIGGER audit_exceptions_resolved_no_update BEFORE UPDATE ON audit_exceptions "
             "FOR EACH ROW EXECUTE FUNCTION audit_reject_resolved_exception_update()").execute_if(dialect="postgresql"))
+    validation_restore_function = DDL("""
+CREATE OR REPLACE FUNCTION validation_restore_report_mutation() RETURNS trigger AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        RAISE EXCEPTION 'validation evidence is immutable';
+    END IF;
+    IF OLD.verification_status <> 'pending'
+       OR NEW.id IS DISTINCT FROM OLD.id
+       OR NEW.restore_audit_event_id IS DISTINCT FROM OLD.restore_audit_event_id
+       OR NEW.mode IS DISTINCT FROM OLD.mode
+       OR NEW.actor_user_id IS DISTINCT FROM OLD.actor_user_id
+       OR NEW.actor_key IS DISTINCT FROM OLD.actor_key
+       OR NEW.restored_at IS DISTINCT FROM OLD.restored_at
+       OR NEW.backup_created_at IS DISTINCT FROM OLD.backup_created_at
+       OR NEW.backup_app_version IS DISTINCT FROM OLD.backup_app_version
+       OR NEW.backup_db_revision IS DISTINCT FROM OLD.backup_db_revision
+       OR NEW.sections_json IS DISTINCT FROM OLD.sections_json
+       OR NEW.skipped_json IS DISTINCT FROM OLD.skipped_json
+       OR NEW.attention_json IS DISTINCT FROM OLD.attention_json
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+        RAISE EXCEPTION 'validation evidence is immutable';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+""").execute_if(dialect="postgresql")
+    sqlalchemy_event.listen(
+        ValidationRestoreReport.__table__, "after_create", validation_restore_function)
+    sqlalchemy_event.listen(
+        ValidationRestoreReport.__table__, "after_create",
+        DDL("CREATE TRIGGER validation_restore_reports_barrier BEFORE UPDATE OR DELETE "
+            "ON validation_restore_reports FOR EACH ROW EXECUTE FUNCTION "
+            "validation_restore_report_mutation()").execute_if(dialect="postgresql"))
     for table in (AuditArchiveDeletePermit.__table__,
                   AuditArchiveDeletePermitRow.__table__):
         sqlalchemy_event.listen(

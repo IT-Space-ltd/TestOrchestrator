@@ -18,7 +18,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import install_identity
+from . import install_identity, install_payload
 
 
 def _app():
@@ -434,10 +434,26 @@ def _copy_install_payload(args, payload, data, config, app_src, pkg):
         return
     if app_src.is_dir():
         _copy_tree(app_src, payload / "app")
-    for item in ("3rdparty", "deploy", "packaging"):
+    missing = [item for item in install_payload.PAYLOAD_ITEMS
+               if not (pkg / item).exists()]
+    if missing:
+        raise SystemExit(
+            "error: payload source missing: " + ", ".join(missing)
+            + " — incomplete package, refusing to install")
+    for item in install_payload.PAYLOAD_ITEMS:
         src = pkg / item
+        dst = payload / item
         if src.is_dir():
-            _copy_tree(src, payload / item)
+            _copy_tree(src, dst)
+        else:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+    incomplete = [item for item in install_payload.REQUIRED_PAYLOAD_FILES
+                  if not (payload / item).is_file()]
+    if incomplete:
+        raise SystemExit(
+            "error: payload incomplete after copy — missing: "
+            + ", ".join(incomplete))
     if args.upgrade:
         for stale in (payload / "3rdparty" / "nodejs",
                       payload / "3rdparty" / "allure3"):

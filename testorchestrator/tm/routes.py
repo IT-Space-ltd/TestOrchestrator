@@ -291,36 +291,10 @@ def _tm_project_breadcrumbs(project, endpoint, view_args, tabs, active):
 
 def _signature_ui_state(project, action):
     """Template state for the signing ceremony of one optional action."""
-    from flask import request, url_for
-    from .signatures import (authentication_methods, external_signing_provider,
-                             signature_required)
+    from .signatures import browser_signature_ui_state, signature_required
     if not signature_required(project, action):
         return {"required": False}
-    methods = authentication_methods(current_user)
-    method = methods[0] if methods else "local"
-    state = {
-        "required": True,
-        "method": method,
-        "password_required": method in {"local", "ldap"},
-        "password_label": ("Directory password" if method == "ldap"
-                           else "Current password"),
-        "reauth_url": "",
-        "explanation": "",
-    }
-    if method in {"oidc", "saml"}:
-        provider_method, provider_id = external_signing_provider(current_user)
-        if provider_method == method and provider_id:
-            endpoint = ("sso.signing_oidc_initiate" if method == "oidc"
-                        else "sso.signing_saml_initiate")
-            next_url = request.full_path if request.query_string else request.path
-            state["reauth_url"] = url_for(
-                endpoint, provider_id=provider_id, next=next_url)
-        state["explanation"] = (
-            f"Fresh {method.upper()} authentication within the last five "
-            "minutes is required. If the identity provider cannot force or "
-            "prove a fresh login, signing is unavailable and the action will "
-            "be refused rather than performed unsigned.")
-    return state
+    return browser_signature_ui_state(current_user)
 
 
 @tm_bp.context_processor

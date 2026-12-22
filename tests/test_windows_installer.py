@@ -190,9 +190,12 @@ def test_build_windows_bundles_pywin32_for_embedded_buildbot_worker():
     for token in ("pythoncom312.dll", "pywintypes312.dll",
                   "buildbot-py/python", "win32api.pyd"):
         assert token in src
+    assert "_finalise_embedded_python_paths" in src
+    assert '"..\\\\site-packages"' in src
+    assert '"..\\\\site-packages\\\\win32"' in src
+    assert '"..\\\\site-packages\\\\win32\\\\lib"' in src
     nsi = (REPO / "packaging" / "windows" / "app-installer.nsi").read_text()
-    assert "..\\site-packages\\win32$\\r$\\n" in nsi
-    assert "..\\site-packages\\win32\\lib$\\r$\\n" in nsi
+    assert "python312._pth" not in nsi
     assert "import win32api,win32service,win32event,pywintypes,pythoncom" in nsi
     assert "embedded worker runtime import check failed" in nsi
 

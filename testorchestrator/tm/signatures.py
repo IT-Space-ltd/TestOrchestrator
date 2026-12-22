@@ -89,6 +89,12 @@ SIGNABLE_ACTIONS = {
         "option": None,
         "object_type": "audit_exception",
     },
+    "validation_periodic_review": {
+        "label": "Periodic validation review",
+        "meaning": "Reviewed",
+        "option": None,
+        "object_type": "validation_periodic_report",
+    },
 }
 SIGNABLE_ACTION_CHOICES = tuple(
     key for key, meta in SIGNABLE_ACTIONS.items() if meta["option"])
@@ -335,6 +341,41 @@ def external_signing_provider(user: User):
     return "", ""
 
 
+def browser_signature_ui_state(user: User) -> dict:
+    """Template state for a required browser signing ceremony.
+
+    TM project actions and system-level validation reports share the same
+    ceremony. In particular OIDC/SAML users must be offered the provider
+    re-authentication link rather than a password box they cannot use.
+    """
+    methods = authentication_methods(user)
+    method = methods[0] if methods else "local"
+    state = {
+        "required": True,
+        "method": method,
+        "password_required": method in {"local", "ldap"},
+        "password_label": ("Directory password" if method == "ldap"
+                           else "Current password"),
+        "reauth_url": "",
+        "explanation": "",
+    }
+    if method in {"oidc", "saml"}:
+        from flask import request, url_for
+        provider_method, provider_id = external_signing_provider(user)
+        if provider_method == method and provider_id:
+            endpoint = ("sso.signing_oidc_initiate" if method == "oidc"
+                        else "sso.signing_saml_initiate")
+            next_url = request.full_path if request.query_string else request.path
+            state["reauth_url"] = url_for(
+                endpoint, provider_id=provider_id, next=next_url)
+        state["explanation"] = (
+            f"Fresh {method.upper()} authentication within the last five "
+            "minutes is required. If the identity provider cannot force or "
+            "prove a fresh login, signing is unavailable and the action will "
+            "be refused rather than performed unsigned.")
+    return state
+
+
 def _authenticate_local_signing(user: User, password: str, method: str) -> None:
     if not password:
         raise SignatureAuthenticationError(
@@ -479,7 +520,7 @@ def create_signature(user: User, *, action: str, meaning: str,
     """Create immutable evidence inside the protected action transaction."""
     if object_type not in {"case", "requirement", "plan", "build",
                            "baseline", "execution", "audit_review",
-                           "audit_exception"}:
+                           "audit_exception", "validation_periodic_report"}:
         raise SignatureValidationError("unsupported signed object type")
     if not object_id or not content_hash or len(content_hash) != 64:
         raise SignatureValidationError(

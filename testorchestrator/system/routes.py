@@ -50,6 +50,8 @@ SYSTEM_USERS = 'system.users'
 SYSTEM_AUDIT_SETTINGS = 'system.audit_settings'
 OPERATIONAL_CONFIG_EVENT = 'operational.config_event'
 SYSTEM_ALARMS_FRAGMENT = '#system-alarms'
+SYSTEM_VALIDATION_OVERVIEW = 'system.validation_overview'
+SYSTEM_VALIDATION_PERIODIC_DETAIL = 'system.validation_periodic_detail'
 
 
 def _runtime_cred_ref_error(ref: str):
@@ -4099,3 +4101,352 @@ def save_user_tm_settings(user_id):
     db.session.commit()
     flash(f"{PRODUCT_DISPLAY_NAME} settings for {user.username} saved.", "info")
     return redirect(url_for(SYSTEM_USER_ACCESS, user_id=user.id))
+
+
+# ---------- Validation support (GX-VAL) ----------
+
+def _validation_csrf_or_400():
+    form = ApplyForm()
+    if not form.validate_on_submit():
+        abort(400)
+    return form
+
+
+def _validation_report_or_404(report_id):
+    from ..models import ValidationPeriodicReport
+    row = db.session.get(ValidationPeriodicReport, report_id or "")
+    if row is None:
+        abort(404)
+    return row
+
+
+def _parse_validation_datetime(value: str, label: str, *, end=False):
+    try:
+        parsed = datetime.fromisoformat((value or "").strip().replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"{label} must be an ISO date or datetime") from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    if end and len((value or "").strip()) == 10:
+        parsed = parsed.replace(hour=23, minute=59, second=59,
+                                microsecond=999999)
+    return parsed
+
+
+@system_bp.route("/validation")
+@role_required(Role.ADMIN)
+def validation_overview():
+    """System information and validation evidence hub (GX-VAL-03)."""
+    from ..models import (ValidationConfigurationBaseline,
+                          ValidationConfigurationComparison,
+                          ValidationInstallationCheck,
+                          ValidationPeriodicReport,
+                          ValidationRestoreReport)
+    from ..validation_svc import system_information, validation_pack_index
+    latest_check = (ValidationInstallationCheck.query
+                    .order_by(ValidationInstallationCheck.created_at.desc())
+                    .first())
+    baselines = (ValidationConfigurationBaseline.query
+                 .order_by(ValidationConfigurationBaseline.created_at.desc())
+                 .limit(20).all())
+    comparisons = (ValidationConfigurationComparison.query
+                   .order_by(ValidationConfigurationComparison.compared_at.desc())
+                   .limit(10).all())
+    reports = (ValidationPeriodicReport.query
+               .order_by(ValidationPeriodicReport.generated_at.desc())
+               .limit(10).all())
+    restore_reports = (ValidationRestoreReport.query
+                       .order_by(ValidationRestoreReport.restored_at.desc())
+                       .limit(10).all())
+    return render_template(
+        "system/validation.html", info=system_information(),
+        latest_check=latest_check, baselines=baselines,
+        comparisons=comparisons, reports=reports,
+        restore_reports=restore_reports, csrf_form=ApplyForm(),
+        pack_documents=validation_pack_index())
+
+
+@system_bp.route("/validation/installation/verify", methods=["POST"])
+@role_required(Role.ADMIN)
+def validation_installation_verify():
+    _validation_csrf_or_400()
+    from ..validation_svc import verify_installation
+    row = verify_installation(current_user, source="ui")
+    flash(f"Installation verification finished: {row.status}.",
+          "info" if row.status == "pass" else "error")
+    return redirect(url_for(SYSTEM_VALIDATION_OVERVIEW))
+
+
+@system_bp.route("/validation/baselines", methods=["POST"])
+@role_required(Role.ADMIN)
+def validation_baseline_create():
+    _validation_csrf_or_400()
+    from ..validation_svc import create_configuration_baseline
+    row = create_configuration_baseline(
+        current_user, name=request.form.get("name") or "", source="ui")
+    flash(f"Configuration baseline exported ({row.content_hash[:12]}).", "info")
+    return redirect(url_for(SYSTEM_VALIDATION_OVERVIEW))
+
+
+@system_bp.route("/validation/baselines/<baseline_id>.json")
+@role_required(Role.ADMIN)
+def validation_baseline_download(baseline_id):
+    from ..models import ValidationConfigurationBaseline
+    row = db.session.get(ValidationConfigurationBaseline, baseline_id or "")
+    if row is None:
+        abort(404)
+    filename = f"configuration-baseline-{row.created_at:%Y%m%dT%H%M%S}Z-{row.id[:8]}.json"
+    return Response(row.content_json, mimetype="application/json", headers={
+        "Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@system_bp.route("/validation/baselines/<baseline_id>/compare", methods=["POST"])
+@role_required(Role.ADMIN)
+def validation_baseline_compare(baseline_id):
+    _validation_csrf_or_400()
+    from ..models import ValidationConfigurationBaseline
+    from ..validation_svc import compare_configuration_baseline
+    baseline = db.session.get(ValidationConfigurationBaseline, baseline_id or "")
+    if baseline is None:
+        abort(404)
+    row = compare_configuration_baseline(baseline, actor_user=current_user,
+                                         source="ui")
+    flash(f"Configuration comparison finished: {row.difference_count} difference(s).",
+          "info" if row.difference_count == 0 else "error")
+    return redirect(url_for("system.validation_comparison_detail",
+                            comparison_id=row.id))
+
+
+@system_bp.route("/validation/baselines/compare-upload", methods=["POST"])
+@role_required(Role.ADMIN)
+def validation_baseline_compare_upload():
+    _validation_csrf_or_400()
+    upload = request.files.get("baseline_file")
+    if upload is None:
+        flash("Choose a previously exported configuration baseline JSON file.", "error")
+        return redirect(url_for(SYSTEM_VALIDATION_OVERVIEW))
+    raw = upload.read(2 * 1024 * 1024 + 1)
+    if len(raw) > 2 * 1024 * 1024:
+        flash("Configuration baseline file exceeds the 2 MiB limit.", "error")
+        return redirect(url_for(SYSTEM_VALIDATION_OVERVIEW))
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+        if not isinstance(payload, dict) or not isinstance(payload.get("tables"), dict):
+            raise ValueError("not an exported configuration baseline")
+    except (UnicodeDecodeError, ValueError) as exc:
+        flash(f"Configuration baseline file invalid: {exc}", "error")
+        return redirect(url_for(SYSTEM_VALIDATION_OVERVIEW))
+    from ..validation_svc import compare_configuration_baseline
+    row = compare_configuration_baseline(
+        None, baseline_payload=payload, actor_user=current_user,
+        label=upload.filename or "uploaded baseline", source="ui")
+    flash(f"Configuration comparison finished: {row.difference_count} difference(s).",
+          "info" if row.difference_count == 0 else "error")
+    return redirect(url_for("system.validation_comparison_detail",
+                            comparison_id=row.id))
+
+
+@system_bp.route("/validation/comparisons/<comparison_id>")
+@role_required(Role.ADMIN)
+def validation_comparison_detail(comparison_id):
+    from ..models import ValidationConfigurationComparison
+    from ..validation_svc import comparison_json
+    row = db.session.get(ValidationConfigurationComparison, comparison_id or "")
+    if row is None:
+        abort(404)
+    return render_template("system/validation_comparison.html",
+                           comparison=comparison_json(row))
+
+
+@system_bp.route("/validation/reports/periodic", methods=["POST"])
+@role_required(Role.ADMIN)
+def validation_periodic_generate():
+    _validation_csrf_or_400()
+    try:
+        start = _parse_validation_datetime(
+            request.form.get("period_start") or "", "period start")
+        end = _parse_validation_datetime(
+            request.form.get("period_end") or "", "period end", end=True)
+        if end <= start:
+            raise ValueError("period end must be after period start")
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for(SYSTEM_VALIDATION_OVERVIEW))
+    from ..validation_svc import generate_periodic_report
+    row = generate_periodic_report(start, end, current_user, source="ui")
+    flash("Periodic validation review report generated.", "info")
+    return redirect(url_for(SYSTEM_VALIDATION_PERIODIC_DETAIL, report_id=row.id))
+
+
+@system_bp.route("/validation/reports/periodic/<report_id>")
+@role_required(Role.ADMIN)
+def validation_periodic_detail(report_id):
+    from ..validation_svc import periodic_report_json
+    from ..tm.signatures import (browser_signature_ui_state,
+                                 signatures_for_object)
+    row = _validation_report_or_404(report_id)
+    return render_template(
+        "system/validation_periodic_report.html",
+        report=periodic_report_json(row, include_content=True),
+        signature_rows=signatures_for_object("validation_periodic_report", row.id),
+        signature_ui=browser_signature_ui_state(current_user),
+        csrf_form=ApplyForm())
+
+
+@system_bp.route("/validation/reports/periodic/<report_id>/sign", methods=["POST"])
+@role_required(Role.ADMIN)
+def validation_periodic_sign(report_id):
+    _validation_csrf_or_400()
+    from ..tm.signatures import (SignatureAuthenticationError,
+                                 SignatureValidationError, action_meaning,
+                                 create_signature, object_has_signature,
+                                 prepare_signature, signature_comment)
+    row = _validation_report_or_404(report_id)
+    if object_has_signature("validation_periodic_report", row.id):
+        flash("This periodic review report is already signed.", "error")
+        return redirect(url_for(SYSTEM_VALIDATION_PERIODIC_DETAIL, report_id=row.id))
+    try:
+        auth = prepare_signature(
+            current_user, None, "validation_periodic_review", values=request.form,
+            object_type="validation_periodic_report", object_id=row.id)
+        if auth is None:
+            raise SignatureValidationError("signature ceremony unavailable")
+        create_signature(
+            current_user, action="validation_periodic_review",
+            meaning=action_meaning("validation_periodic_review"),
+            object_type="validation_periodic_report", object_id=row.id,
+            object_version=row.generated_at.isoformat(),
+            object_identifier=f"Periodic validation review {row.generated_at:%Y-%m-%d}",
+            content_hash=row.content_hash,
+            comment=signature_comment(request.form), auth_method=auth.method,
+            content_reference=f"validation-periodic-report:{row.id}")
+        db.session.commit()
+        flash("Periodic validation review report signed.", "info")
+    except (SignatureAuthenticationError, SignatureValidationError) as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+    return redirect(url_for(SYSTEM_VALIDATION_PERIODIC_DETAIL, report_id=row.id))
+
+
+@system_bp.route("/validation/restore-reports/<report_id>")
+@role_required(Role.ADMIN)
+def validation_restore_detail(report_id):
+    from ..models import ValidationRestoreReport
+    from ..validation_svc import restore_report_content
+    row = db.session.get(ValidationRestoreReport, report_id or "")
+    if row is None:
+        abort(404)
+    return render_template("system/validation_restore_report.html",
+                           report=restore_report_content(row))
+
+
+@system_bp.route("/validation/pack.zip")
+@role_required(Role.ADMIN)
+def validation_pack_download():
+    """Download the shipped validation pack plus generated current evidence indexes."""
+    import io
+    import zipfile
+    from ..validation_svc import installation_root, validation_pack_index
+    root = installation_root()
+    pack_items = validation_pack_index()
+    missing_pack_files = [
+        item["path"] for item in pack_items
+        if not os.path.isfile(os.path.join(root, item["path"]))]
+    if missing_pack_files:
+        abort(500, description=(
+            "validation pack payload is incomplete; run installation "
+            "verification and inspect missing files: "
+            + ", ".join(missing_pack_files)))
+    memory = io.BytesIO()
+    with zipfile.ZipFile(memory, "w", zipfile.ZIP_DEFLATED) as archive:
+        for item in pack_items:
+            path = os.path.join(root, item["path"])
+            archive.write(path, arcname=item["path"])
+        archive.writestr("docs/validation-pack/generated-event-catalogue.md",
+                         _validation_event_catalogue_markdown())
+        archive.writestr("docs/validation-pack/generated-test-traceability.md",
+                         _validation_traceability_markdown(root))
+    memory.seek(0)
+    return send_file(memory, as_attachment=True, download_name="validation-pack.zip",
+                     mimetype="application/zip")
+
+
+def _validation_event_catalogue_markdown() -> str:
+    from ..audit_catalogue import catalogue_rows
+    catalogue = ["# Audit and operational event catalogue", "",
+                 "| Event code | Log | Meaning | Severity guidance | Mandatory reason |",
+                 "|---|---|---|---|---|"]
+    for row in catalogue_rows():
+        catalogue.append(
+            f"| `{row['code']}` | {row['log_type']} | {row['description']} | "
+            f"{row['severity_guidance'] or '—'} | "
+            f"{'yes' if row['mandatory_reason'] else 'no'} |")
+    return "\n".join(catalogue) + "\n"
+
+
+def _validation_traceability_markdown(root: str) -> str:
+    tests, pending_evidence = _validation_test_traceability(root)
+    lines = ["# Automated validation tests by requirement", ""]
+    _extend_validation_test_lines(lines, tests, pending_evidence)
+    _extend_validation_pending_evidence_lines(lines, pending_evidence)
+    return "\n".join(lines)
+
+
+def _extend_validation_test_lines(lines: list, tests: dict, pending_evidence: dict):
+    for requirement, files in sorted(tests.items()):
+        if not files and requirement in pending_evidence:
+            continue
+        lines.append(f"## {requirement}")
+        for filename in sorted(files):
+            lines.append(f"- `{filename}`")
+        if not files:
+            lines.append("- No automated test entry is recorded in the shipped index.")
+        lines.append("")
+
+
+def _extend_validation_pending_evidence_lines(lines: list, pending_evidence: dict):
+    if pending_evidence:
+        lines.extend(["# Pending evidence", ""])
+    for requirement, evidence in sorted(pending_evidence.items()):
+        lines.append(f"## {requirement}")
+        lines.append(f"- Status: `{evidence.get('status', 'pending-evidence')}`")
+        if evidence.get("evidence_needed"):
+            lines.append(f"- Evidence needed: {evidence['evidence_needed']}")
+        if evidence.get("note"):
+            lines.append(f"- Note: {evidence['note']}")
+        lines.append("")
+
+
+def _validation_test_traceability(root: str) -> tuple[dict, dict]:
+    """Read the shipped requirement/test index plus honest pending-evidence markers."""
+    index_path = os.path.join(root, "tests", "gx_traceability.json")
+    try:
+        with open(index_path, encoding="utf-8") as handle:
+            index = json.load(handle)
+        requirements = index.get("requirements")
+        if isinstance(requirements, dict):
+            tests = {str(requirement): set(entries or [])
+                     for requirement, entries in requirements.items()
+                     if isinstance(entries, list)}
+            raw_pending = index.get("pending_evidence")
+            pending = {}
+            if isinstance(raw_pending, dict):
+                pending = {str(requirement): evidence
+                           for requirement, evidence in raw_pending.items()
+                           if isinstance(evidence, dict)}
+            return tests, pending
+    except (OSError, ValueError, TypeError):
+        pass
+    import glob
+    trace = {}
+    pattern = re.compile(r"GX-(?:G\d{2}|[A-Z]+-\d{2})")
+    for filename in glob.glob(os.path.join(root, "tests", "test_*.py")):
+        try:
+            with open(filename, encoding="utf-8") as handle:
+                text = handle.read()
+        except OSError:
+            continue
+        rel = os.path.relpath(filename, root)
+        for requirement in sorted(set(pattern.findall(text))):
+            trace.setdefault(requirement, set()).add(rel)
+    return trace, {}

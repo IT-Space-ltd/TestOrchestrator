@@ -107,6 +107,8 @@ EXCLUDED = [
      "bearer credentials are revoked on restore, never resurrected"),
     ("audit_events/audit_seals/audit_integrity_runs",
      "audit history and integrity evidence are never rewritten by a restore"),
+    ("validation evidence tables",
+     "validation evidence is immutable instance history and is never rewritten by a restore"),
     ("TLS certificate files, exports, logs, session data, locks",
      "host-specific or temporary — regenerated on the new host"),
 ]
@@ -606,8 +608,14 @@ def apply_restore(app, payload: dict, mode: str,
     try:
         _restore_sections(sections, now, report)
         _revoke_restored_environment(now)
-        record_audit(actor, "backup.restore_applied",
-                     f"mode={mode} sections={len(report['restored'])}")
+        restore_event = record_audit(
+            actor, "backup.restore_applied",
+            f"mode={mode} sections={len(report['restored'])}", commit=False)
+        # GX-VAL-07: persist the operator-facing restore evidence in the same
+        # transaction as the restore and its audit event. Post-restore chain
+        # verification is asynchronous and is attached when the scheduler runs.
+        from .validation_svc import create_restore_report
+        create_restore_report(payload, report, mode, actor, restore_event)
         db.session.commit()
     except Exception:
         db.session.rollback()

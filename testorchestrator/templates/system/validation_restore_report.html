@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Restore evidence · Validation · {{ product_display_name }}{% endblock %}
+{% block content_class %}wide{% endblock %}
+{% block content %}
+<h1>System &rarr; Validation &rarr; Restore evidence report</h1>
+<section class="card">
+  <h2>Restore <span class="badge {{ 'accent' if report.status == 'pass' else 'warn' }}">{{ report.status }}</span></h2>
+  <dl class="about-facts">
+    <dt>Restored at</dt><dd>{{ report.restored_at }}</dd>
+    <dt>Mode</dt><dd>{{ report.mode }}</dd>
+    <dt>Actor</dt><dd>{{ report.actor }}</dd>
+    <dt>Restore audit event</dt><dd>{{ report.restore_audit_event_id or '—' }}</dd>
+    <dt>Backup created</dt><dd>{{ report.backup_created_at or '—' }}</dd>
+    <dt>Backup application version</dt><dd>{{ report.backup_app_version or '—' }}</dd>
+    <dt>Backup database revision</dt><dd><code>{{ report.backup_db_revision or '—' }}</code></dd>
+    <dt>Report hash</dt><dd><code>{{ report.content_hash }}</code></dd>
+  </dl>
+</section>
+<section class="card">
+  <h2>Restored sections</h2>
+  {% if report.sections %}
+  <table class="audit-table"><thead><tr><th>Section</th><th>Rows restored</th></tr></thead><tbody>
+    {% for name, count in report.sections.items() %}<tr><td><code>{{ name }}</code></td><td>{{ count }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">No section counts recorded.</p>{% endif %}
+  {% if report.skipped %}<h3>Skipped</h3><ul>{% for row in report.skipped %}<li>{{ row }}</li>{% endfor %}</ul>{% endif %}
+  {% if report.attention %}<h3>Needs attention</h3><ul>{% for row in report.attention %}<li>{{ row }}</li>{% endfor %}</ul>{% endif %}
+</section>
+<section class="card">
+  <h2>Post-restore audit-chain verification</h2>
+  <dl class="about-facts">
+    <dt>Status</dt><dd><span class="badge {{ 'accent' if report.verification.status == 'verified' else 'warn' }}">{{ report.verification.status }}</span></dd>
+    <dt>Verification run</dt><dd><code>{{ report.verification.run_id or 'pending' }}</code></dd>
+    <dt>Finished</dt><dd>{{ report.verification.finished_at or 'pending' }}</dd>
+    <dt>Message</dt><dd>{{ report.verification.message or 'The scheduler will verify the complete audit chain automatically after restore.' }}</dd>
+  </dl>
+</section>
+<p><a class="button secondary" href="{{ url_for('system.validation_overview') }}">Back to validation</a></p>
+{% endblock %}

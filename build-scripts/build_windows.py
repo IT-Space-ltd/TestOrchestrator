@@ -31,6 +31,8 @@ Produces in dist/release/windows/:
 
 Never tags, publishes, or touches git state.
 """
+import hashlib
+import json
 import os
 import shutil
 import sys
@@ -49,10 +51,24 @@ from _common import (ASSETS, BUILD_ROOT, BuildError, Log, PARAMIKO_VERSION,
 
 PAYLOAD = REPO / "packaging" / "windows" / "app-payload"
 
+
+def _load_install_payload_module():
+    import importlib.util as ilu
+    spec = ilu.spec_from_file_location(
+        "to_install_payload",
+        REPO / "testorchestrator" / "install_payload.py")
+    mod = ilu.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+INSTALL_PAYLOAD = _load_install_payload_module()
+
 # Mirrors packaging/windows/app-installer.nsi payload expectations.
 APP_COPY = [
     "testorchestrator", "migrations", "wsgi.py", "run_worker.py",
-    REQUIREMENTS_TXT, "release", "deploy", "scripts",
+    REQUIREMENTS_TXT, "release", "deploy", "scripts", "docs",
+    "Manuals-Doc", "assets", "README.md", "CHANGELOG.md", "install.sh",
     # distributed ingestion client — /system/integrations/client
     # resolves <payload>/tools/ingest-client/to_ingest.py (ci_routes.py);
     # omitted it 404s on Windows installs exactly as on pre-fix Linux
@@ -97,6 +113,75 @@ def _copy_application_source():
                 "__pycache__", "*.pyc", ".pytest_cache", "instance"))
         else:
             shutil.copy2(src, dst)
+
+
+def _copy_validation_test_evidence():
+    for item in INSTALL_PAYLOAD.GX_TEST_FILES:
+        src = REPO / item
+        if not src.is_file():
+            raise BuildError(f"validation evidence test missing: {item}")
+        dst = PAYLOAD / item
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+
+
+def _finalise_embedded_python_paths(python_dir: Path, entries: tuple[str, ...]):
+    pth = python_dir / "python312._pth"
+    if not pth.is_file():
+        raise BuildError(f"embedded python path file missing: {pth}")
+    lines = pth.read_text(encoding="utf-8").splitlines()
+    for entry in entries:
+        if entry not in lines:
+            lines.append(entry)
+    pth.write_text("\r\n".join(lines) + "\r\n", encoding="utf-8")
+
+
+def _sha256_file(path: Path) -> tuple[str, int]:
+    digest = hashlib.sha256()
+    size = 0
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
+
+
+def write_installation_manifest(payload_root: Path, *, name: str,
+                                version: str, build: str) -> int:
+    entries = []
+    for path in sorted(payload_root.rglob("*")):
+        if path.is_dir():
+            continue
+        rel = path.relative_to(payload_root).as_posix()
+        if rel == "release/installation-manifest.json":
+            continue
+        digest, size = _sha256_file(path)
+        entry = {
+            "path": rel,
+            "sha256": digest,
+            "size": size,
+            "category": rel.split("/", 1)[0],
+            "type": "symlink" if path.is_symlink() else "file",
+        }
+        if path.is_symlink():
+            entry["link"] = str(path.readlink())
+        entries.append(entry)
+    manifest = {
+        "format_version": 1,
+        "kind": "arktos-cryosphere-installation-manifest",
+        "name": name,
+        "version": version,
+        "build": build,
+        "platform": "windows-amd64",
+        "path_semantics": "relative to installed payload root",
+        "verification_scope": "every file listed here is expected at the same relative path below the installed payload root",
+        "files": entries,
+    }
+    target = payload_root / "release" / "installation-manifest.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(manifest, sort_keys=True,
+                                 separators=(",", ":")), encoding="utf-8")
+    return len(entries)
 
 
 def _stamp_payload_release_json(log):
@@ -170,6 +255,9 @@ def _stage_buildbot_runtime(vpy, dl, log):
         if not src.exists():
             raise BuildError(f"pywin32 payload DLL missing: {src}")
         shutil.copy2(src, bb_python / dll)
+    _finalise_embedded_python_paths(
+        bb_python, ("..\\site-packages", "..\\site-packages\\win32",
+                    "..\\site-packages\\win32\\lib"))
 
 
 def stage_app_payload(vpy: Path, dl: Path, log: Log) -> None:
@@ -180,9 +268,14 @@ def stage_app_payload(vpy: Path, dl: Path, log: Log) -> None:
 
     log.write("  python embeddable (app interpreter)")
     _stage_embedded_python(PAYLOAD / "python", dl, log)
+    _finalise_embedded_python_paths(
+        PAYLOAD / "python", ("..\\site-packages", ".."))
 
     log.write("  application source")
     _copy_application_source()
+    _copy_validation_test_evidence()
+    shutil.copy2(REPO / "packaging" / "windows" / "it.ico",
+                 PAYLOAD / "it.ico")
     # Stamp the packaged release.json with the real build identity —
     # the same per-build contract as scripts/build_bundle.py on Linux:
     # copying the repo stamp verbatim would embed whichever commit
@@ -206,6 +299,13 @@ def stage_app_payload(vpy: Path, dl: Path, log: Log) -> None:
               "(master + workers + paramiko)")
     _stage_buildbot_runtime(vpy, dl, log)
 
+    version = release_version()
+    build = git_info()["short"]
+    count = write_installation_manifest(
+        PAYLOAD, name=f"arktos-cryosphere-{version}-windows-amd64",
+        version=version, build=build)
+    log.write(f"  installation manifest: {count} payload files covered")
+
 
 REQUIRED_PAYLOAD_PATHS = (
     "python/python.exe",
@@ -227,7 +327,9 @@ REQUIRED_PAYLOAD_PATHS = (
     "buildbot-py/python/pythoncom312.dll",
     "buildbot-py/python/pywintypes312.dll",
     "buildbot-py/site-packages/win32/win32api.pyd",
-    "buildbot-py/site-packages/win32/win32security.pyd")
+    "buildbot-py/site-packages/win32/win32security.pyd",
+    "Manuals-Doc/Admin-Manual.md", "Manuals-Doc/User-Manual.md",
+    *INSTALL_PAYLOAD.REQUIRED_PAYLOAD_FILES)
 
 REQUIRED_PAYLOAD_PATTERNS = (
     "packaging/windows/Arktos-Cryosphere-Buildbot-Worker-Setup-*.exe",

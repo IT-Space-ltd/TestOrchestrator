@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Validation · Settings · {{ product_display_name }}{% endblock %}
+{% block content_class %}wide{% endblock %}
+{% block content %}
+<div class="brand-hero"><h1>System &rarr; Validation</h1></div>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+
+<section class="card" aria-labelledby="validation-system-info">
+  <h2 id="validation-system-info">System information</h2>
+  <dl class="about-facts">
+    <dt>Version</dt><dd>{{ info.product_version }}</dd>
+    <dt>Build</dt><dd><code>{{ info.build }}</code></dd>
+    <dt>Database</dt><dd>{{ info.database.type }} {{ info.database.version }}</dd>
+    <dt>Schema revision</dt><dd><code>{{ info.schema_revision or 'unmanaged' }}</code></dd>
+    <dt>Runtime</dt><dd>{{ info.runtime.implementation }} {{ info.runtime.python }} on {{ info.runtime.platform }}</dd>
+    <dt>Enabled modules</dt>
+    <dd>{% for module in info.modules if module.enabled %}<span class="badge accent">{{ module.name }}</span>{% else %}<span class="muted">none</span>{% endfor %}</dd>
+    <dt>Configuration baseline hash</dt><dd><code>{{ info.configuration_baseline_hash }}</code></dd>
+  </dl>
+</section>
+
+<section class="card" aria-labelledby="validation-install">
+  <h2 id="validation-install">Installation verification</h2>
+  <p class="muted">Checks every installed payload file against the build-generated release checksum manifest. The manifest itself is protected only as part of the verified release package; use the outer package checksum for channel verification. The result is immutable evidence and pass/fail is written to the audit trail.</p>
+  {% if latest_check %}
+  <p>Latest result: <span class="badge {{ 'accent' if latest_check.status == 'pass' else 'warn' }}">{{ latest_check.status }}</span>
+     {{ latest_check.finished_at|localtime }} · checked {{ latest_check.checked_count }},
+     missing {{ latest_check.missing_count }}, mismatched {{ latest_check.mismatch_count }}</p>
+  {% else %}<p class="muted">No installation verification has run yet.</p>{% endif %}
+  <form method="post" action="{{ url_for('system.validation_installation_verify') }}">
+    {{ csrf_form.hidden_tag() }}
+    <button class="button primary" type="submit">Verify installation now</button>
+  </form>
+</section>
+
+<section class="card" aria-labelledby="validation-baselines">
+  <h2 id="validation-baselines">Configuration baselines</h2>
+  <p class="muted">Export a canonical, secret-free configuration baseline before upgrade or major configuration work. Comparing the current configuration lists every added, removed or changed value and writes the comparison to the audit trail.</p>
+  <form method="post" action="{{ url_for('system.validation_baseline_create') }}" class="inline-form">
+    {{ csrf_form.hidden_tag() }}
+    <label>Name <input type="text" name="name" maxlength="128" placeholder="Before 2.9.0 upgrade"></label>
+    <button class="button primary" type="submit">Export baseline</button>
+  </form>
+  <form method="post" enctype="multipart/form-data" action="{{ url_for('system.validation_baseline_compare_upload') }}" class="inline-form">
+    {{ csrf_form.hidden_tag() }}
+    <label>Compare uploaded baseline <input type="file" name="baseline_file" accept=".json,application/json" required></label>
+    <button class="button secondary" type="submit">Compare upload</button>
+  </form>
+  {% if baselines %}
+  <table class="audit-table">
+    <thead><tr><th>Created</th><th>Name</th><th>Hash</th><th>By</th><th></th></tr></thead>
+    <tbody>
+      {% for row in baselines %}
+      <tr>
+        <td>{{ row.created_at|localtime }}</td>
+        <td>{{ row.name or '—' }}</td>
+        <td><code>{{ row.content_hash[:16] }}…</code></td>
+        <td>{{ row.created_by_key }}</td>
+        <td class="btn-row">
+          <a class="button secondary sm" href="{{ url_for('system.validation_baseline_download', baseline_id=row.id) }}">Download</a>
+          <form method="post" action="{{ url_for('system.validation_baseline_compare', baseline_id=row.id) }}">
+            {{ csrf_form.hidden_tag() }}
+            <button class="button secondary sm" type="submit">Compare current</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No baselines have been exported yet.</p>{% endif %}
+  {% if comparisons %}
+  <h3>Recent comparisons</h3>
+  <ul>
+    {% for row in comparisons %}
+    <li><a href="{{ url_for('system.validation_comparison_detail', comparison_id=row.id) }}">{{ row.compared_at|localtime }} — {{ row.difference_count }} difference(s)</a></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+<section class="card" aria-labelledby="validation-periodic">
+  <h2 id="validation-periodic">Periodic validation review reports</h2>
+  <p class="muted">Generates a printable management-review report covering users and roles, configuration changes, signatures, review coverage, integrity verification, alarms, backup/restore events and open exceptions. The generated report can be electronically signed.</p>
+  <form method="post" action="{{ url_for('system.validation_periodic_generate') }}" class="inline-form">
+    {{ csrf_form.hidden_tag() }}
+    <label>Period start <input type="date" name="period_start" required></label>
+    <label>Period end <input type="date" name="period_end" required></label>
+    <button class="button primary" type="submit">Generate report</button>
+  </form>
+  {% if reports %}
+  <ul>
+    {% for row in reports %}
+    <li><a href="{{ url_for('system.validation_periodic_detail', report_id=row.id) }}">{{ row.period_start|localdate }} – {{ row.period_end|localdate }}</a>, generated {{ row.generated_at|localtime }}</li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+<section class="card" aria-labelledby="validation-restore">
+  <h2 id="validation-restore">Restore evidence reports</h2>
+  <p class="muted">Every successful restore creates evidence linking the restored backup metadata, restored sections and the automatic post-restore audit-chain verification.</p>
+  {% if restore_reports %}
+  <table class="audit-table">
+    <thead><tr><th>Restored</th><th>Mode</th><th>Actor</th><th>Verification</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+      {% for row in restore_reports %}
+      <tr>
+        <td>{{ row.restored_at|localtime }}</td><td>{{ row.mode }}</td><td>{{ row.actor_key }}</td>
+        <td>{{ row.verification_status }}</td>
+        <td><span class="badge {{ 'accent' if row.status == 'pass' else 'warn' }}">{{ row.status }}</span></td>
+        <td><a class="button secondary sm" href="{{ url_for('system.validation_restore_detail', report_id=row.id) }}">Open</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No restore evidence reports exist yet.</p>{% endif %}
+</section>
+
+<section class="card" aria-labelledby="validation-pack">
+  <h2 id="validation-pack">Validation pack</h2>
+  <p class="muted">The pack contains intended use, pre-filled risk assessment, installation and operational verification scripts with expected results for every GX requirement, traceability, release notes with change-impact assessment, known issues, third-party components, supplier statement, event catalogue and the one-page ALCOA+ mapping.</p>
+  <ul>
+    {% for document in pack_documents %}<li>{{ document.title }}</li>{% endfor %}
+    <li>Generated current audit event catalogue</li>
+    <li>Generated automated-test traceability by requirement id</li>
+  </ul>
+  <p><a class="button primary" href="{{ url_for('system.validation_pack_download') }}">Download validation pack</a></p>
+</section>
+{% endblock %}

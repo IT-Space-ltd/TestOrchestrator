@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block title %}Periodic validation review · {{ product_display_name }}{% endblock %}
+{% block content_class %}wide{% endblock %}
+{% macro event_table(events) %}
+{% if events %}
+<table class="audit-table">
+  <thead><tr><th>Time</th><th>Actor</th><th>Event</th><th>Object</th><th>Outcome</th><th>Detail</th></tr></thead>
+  <tbody>
+    {% for event in events %}
+    <tr><td>{{ event.occurred_at }}</td><td>{{ event.actor }}</td><td><code>{{ event.event_code }}</code></td><td>{{ event.object_type }} {{ event.object_id }}</td><td>{{ event.outcome }}</td><td>{{ event.detail }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}<p class="muted">No entries in this period.</p>{% endif %}
+{% endmacro %}
+{% block content %}
+<div class="print-header">
+  <h1>Periodic validation review report</h1>
+  <p class="muted">{{ report.period_start }} – {{ report.period_end }} · generated {{ report.generated_at }} by {{ report.generated_by_key }}</p>
+</div>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
+
+<section class="card no-print">
+  <h2>Report evidence</h2>
+  <dl class="about-facts">
+    <dt>Content hash</dt><dd><code>{{ report.content_hash }}</code></dd>
+    <dt>Report id</dt><dd><code>{{ report.id }}</code></dd>
+  </dl>
+  {% if signature_rows %}
+  <h3>Electronic signatures</h3>
+  <table class="audit-table">
+    <thead><tr><th>Signed at</th><th>Signer</th><th>Meaning</th><th>Method</th><th>Content hash</th><th>Comment</th></tr></thead>
+    <tbody>{% for sig in signature_rows %}
+      <tr><td>{{ sig.signed_at|localtime }}</td><td>{{ sig.signer_printed_name }} ({{ sig.signer_username }})</td><td>{{ sig.meaning }}</td><td>{{ sig.auth_method }}</td><td><code>{{ sig.content_hash[:16] }}…</code></td><td>{{ sig.comment }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}
+  <form method="post" action="{{ url_for('system.validation_periodic_sign', report_id=report.id) }}">
+    {{ csrf_form.hidden_tag() }}
+    <fieldset class="signature-ceremony">
+      <legend>Electronic signature required</legend>
+      <p class="muted">Sign this exact report content as reviewed. Fresh authentication is required; the signature is immutable and appears on this printout.</p>
+      {% if signature_ui.password_required %}
+      <div class="field"><label for="signature_password">{{ signature_ui.password_label }}</label>
+        <input id="signature_password" type="password" name="signature_password" autocomplete="current-password" required></div>
+      {% else %}
+      <p class="muted">{{ signature_ui.explanation }}</p>
+      {% if signature_ui.reauth_url %}<p><a class="button secondary sm" href="{{ signature_ui.reauth_url }}">Re-authenticate with identity provider</a></p>{% endif %}
+      {% endif %}
+      <div class="field"><label for="signature_comment">Signature comment <span class="muted">(optional)</span></label>
+        <input id="signature_comment" type="text" name="signature_comment" maxlength="2000"></div>
+    </fieldset>
+    <button class="button primary" type="submit">Sign report</button>
+  </form>
+  {% endif %}
+</section>
+
+<section class="card print-section">
+  <h2>System information</h2>
+  <dl class="about-facts">
+    <dt>Version/build</dt><dd>{{ report.content.system.product_version }} / <code>{{ report.content.system.build }}</code></dd>
+    <dt>Database</dt><dd>{{ report.content.system.database.type }} {{ report.content.system.database.version }}</dd>
+    <dt>Runtime</dt><dd>{{ report.content.system.runtime.implementation }} {{ report.content.system.runtime.python }}</dd>
+    <dt>Configuration baseline hash</dt><dd><code>{{ report.content.system.configuration_baseline_hash }}</code></dd>
+  </dl>
+</section>
+
+<section class="card print-section">
+  <h2>Users, roles and access changes</h2>
+  <h3>Current users and roles</h3>
+  {% if report.content.users_and_roles %}
+  <table class="audit-table">
+    <thead><tr><th>User</th><th>Display name</th><th>System role</th><th>Active</th><th>Drumlin role/access</th><th>Firn access</th></tr></thead>
+    <tbody>{% for row in report.content.users_and_roles %}
+      <tr><td><code>{{ row.username }}</code></td><td>{{ row.display_name }}</td><td>{{ row.role }}</td><td>{{ 'yes' if row.active else 'no' }}</td><td>{{ row.tm_role }} / {{ 'yes' if row.tm_access else 'no' }}</td><td>{{ 'yes' if row.to_access else 'no' }}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% else %}<p class="muted">No users exist.</p>{% endif %}
+  <h3>Changes in the period</h3>
+  {{ event_table(report.content.users_roles_and_access_changes) }}
+</section>
+
+<section class="card print-section">
+  <h2>Configuration changes</h2>
+  {{ event_table(report.content.configuration_changes) }}
+</section>
+
+<section class="card print-section">
+  <h2>Electronic signature counts</h2>
+  {% if report.content.electronic_signature_counts %}
+  <table class="audit-table"><thead><tr><th>Meaning</th><th>Count</th></tr></thead><tbody>
+    {% for meaning, count in report.content.electronic_signature_counts.items() %}<tr><td>{{ meaning }}</td><td>{{ count }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">No signatures in this period.</p>{% endif %}
+</section>
+
+<section class="card print-section">
+  <h2>Audit review coverage</h2>
+  <dl class="about-facts">
+    <dt>Audit events in period</dt><dd>{{ report.content.audit_review_coverage.audit_events_in_period }}</dd>
+    <dt>Events covered by review</dt><dd>{{ report.content.audit_review_coverage.events_covered_by_review }}</dd>
+    <dt>Coverage</dt><dd>{{ report.content.audit_review_coverage.coverage_percent }}%</dd>
+    <dt>Reviews created/completed</dt><dd>{{ report.content.audit_review_coverage.reviews_created }} / {{ report.content.audit_review_coverage.reviews_completed }}</dd>
+  </dl>
+</section>
+
+<section class="card print-section">
+  <h2>Integrity verification history</h2>
+  {% if report.content.integrity_verification_history %}
+  <table class="audit-table"><thead><tr><th>Started</th><th>Chain</th><th>Trigger</th><th>Status</th><th>Checked</th><th>First failure</th></tr></thead><tbody>
+    {% for row in report.content.integrity_verification_history %}<tr><td>{{ row.started_at }}</td><td>{{ row.chain }}</td><td>{{ row.trigger_source }}</td><td>{{ row.status }}</td><td>{{ row.checked_count }}</td><td>{{ row.first_failing_sequence or '—' }} {{ row.failure_nature }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">No verification runs in this period.</p>{% endif %}
+</section>
+
+<section class="card print-section">
+  <h2>Alarms and resolution</h2>
+  {% if report.content.alarms_and_resolution %}
+  <table class="audit-table"><thead><tr><th>Condition</th><th>State</th><th>Message</th><th>Raised</th><th>Acknowledged</th><th>Resolved</th></tr></thead><tbody>
+    {% for row in report.content.alarms_and_resolution %}<tr><td>{{ row.condition }}</td><td>{{ row.state }}</td><td>{{ row.message }}</td><td>{{ row.first_raised_at }}</td><td>{{ row.acknowledged_by or '—' }} {{ row.acknowledged_at or '' }}</td><td>{{ row.resolved_at or '—' }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">No alarms overlap this period.</p>{% endif %}
+</section>
+
+<section class="card print-section">
+  <h2>Backup and restore events</h2>
+  {{ event_table(report.content.backup_restore_events) }}
+</section>
+
+<section class="card print-section">
+  <h2>Open exceptions</h2>
+  {% if report.content.open_exceptions %}
+  <table class="audit-table"><thead><tr><th>Exception</th><th>Audit event</th><th>Comment</th><th>Owner</th><th>Flagged</th></tr></thead><tbody>
+    {% for row in report.content.open_exceptions %}<tr><td><code>{{ row.id }}</code></td><td>{{ row.audit_event_id }}</td><td>{{ row.comment }}</td><td>{{ row.owner or '—' }}</td><td>{{ row.flagged_at }} by {{ row.flagged_by }}</td></tr>{% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">No open audit exceptions.</p>{% endif %}
+</section>
+
+<section class="card print-section">
+  <h2>Signature evidence on printout</h2>
+  {% if signature_rows %}
+    {% for sig in signature_rows %}
+    <p><strong>{{ sig.meaning }}</strong> by {{ sig.signer_printed_name }} ({{ sig.signer_username }}) at {{ sig.signed_at|localtime }}; method {{ sig.auth_method }}; content SHA-256 <code>{{ sig.content_hash }}</code>{% if sig.comment %} — {{ sig.comment }}{% endif %}</p>
+    {% endfor %}
+  {% else %}<p class="muted">Unsigned report.</p>{% endif %}
+</section>
+
+<p class="no-print"><a class="button secondary" href="{{ url_for('system.validation_overview') }}">Back to validation</a></p>
+{% endblock %}
