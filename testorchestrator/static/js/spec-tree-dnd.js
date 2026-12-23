@@ -13,7 +13,6 @@
   var rootDrop = document.querySelector("[data-spec-root-drop]");
   var scrollArea = tree.closest(".spec-tree-scroll");
   var dragState = null;
-  var dragOrigin = null;
   var currentTarget = null;
   var dropLine = null;
   var pending = false;
@@ -300,7 +299,6 @@
       dragState.item.classList.remove("spec-dragging");
     }
     dragState = null;
-    dragOrigin = null;
     clearCurrentTarget();
   }
 
@@ -371,20 +369,12 @@
     });
   }
 
-  function rememberDragOrigin(event) {
-    dragOrigin = eventElement(event.target);
-  }
-
   function beganOnInteractiveControl(event, row) {
-    var origin = dragOrigin && tree.contains(dragOrigin) ? dragOrigin :
-      eventElement(event.target);
+    var origin = eventElement(event.target);
     if (!origin || !origin.closest) { return false; }
     var interactive = origin.closest(interactiveSelector);
     return !!(interactive && row.contains(interactive));
   }
-
-  tree.addEventListener("pointerdown", rememberDragOrigin, true);
-  tree.addEventListener("mousedown", rememberDragOrigin, true);
 
   tree.addEventListener("dragstart", function (event) {
     var source = eventElement(event.target);
@@ -393,7 +383,6 @@
     if (!row || !tree.contains(row)) { return; }
     if (beganOnInteractiveControl(event, row)) {
       event.preventDefault();
-      dragOrigin = null;
       return;
     }
     if (pending) {

@@ -384,9 +384,10 @@
   checkbox-selected group, can be dragged by the tree row between suites or
   back to the specification root, and suites can be dragged by their rows to
   reparent their whole subtree with server-side cycle protection and audited
-  move history. The separate arrow drag handle is gone; links, checkboxes and
-  expand buttons remain normal controls rather than starting moves. While
-  dragging, an accent-coloured insertion line marks the real landing
+  move history. The separate arrow drag handle is gone; the row remains the
+  drag source even when the gesture starts over link text, while ordinary
+  clicks on links, checkboxes and expand buttons keep their normal behavior.
+  While dragging, an accent-coloured insertion line marks the real landing
   position, with distinct styling for invalid targets. Dropping above or
   below a case or suite reorders it at that position; dropping on a suite
   container or the specification root appends at the honest end position

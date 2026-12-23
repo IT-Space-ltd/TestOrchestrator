@@ -474,6 +474,10 @@ def test_specification_tree_drag_affordances_create_button_and_keyboard_alternat
     assert "data-spec-drag-row" in text
     assert "spec-case-drag-space" in text
     assert text.count('draggable="true"') >= 4
+    assert 'class="spec-case-check" type="checkbox" draggable="false"' in text
+    assert 'tabindex="-1" draggable="false"' in text
+    assert 'class="tree-toggle" tabindex="-1" draggable="false"' in text
+    assert 'class="tree-name spec-suite-link" draggable="false"' in text
     assert "data-drop-suite-id" in text
     assert "data-spec-root-drop" in text
     assert "data-spec-dnd-error" in text
@@ -507,6 +511,9 @@ def test_specification_tree_drag_affordances_create_button_and_keyboard_alternat
     assert "data-spec-drag-row" in script
     assert "beganOnInteractiveControl" in script
     assert "interactiveSelector" in script
+    assert "dragOrigin" not in script
+    assert "pointerdown" not in script
+    assert "mousedown" not in script
     assert "pointerPosition" in script
     assert "anchor_case_id" in script
     assert "anchor_suite_id" in script
@@ -578,7 +585,10 @@ def _mouse_drag_html5(page, source, target, target_y_fraction=0.5):
             start_x + (end_x - start_x) * step / steps,
             start_y + (end_y - start_y) * step / steps)
         page.wait_for_timeout(25)
-    page.wait_for_timeout(300)
+    page.mouse.move(end_x + 1, end_y)
+    page.wait_for_timeout(35)
+    page.mouse.move(end_x, end_y)
+    page.wait_for_timeout(350)
     return end_x, end_y
 
 
@@ -589,9 +599,10 @@ def test_browser_drag_case_onto_existing_case_moves_to_containing_suite(
     Dropping on an existing case inside a suite is a drop on that suite: the
     case rows occupy most of an expanded suite, so treating only the suite's
     header row as valid made the common gesture silently do nothing. The drag
-    starts on non-interactive row body space rather than a handle, uses real
-    mouse dragging and real CSRF validation, and checks the visible insertion
-    line at the lower boundary of the hovered row. It is optional because
+    starts with real mouse movement over the case-title link text rather than
+    a handle, proves that native drag resolution chooses the row, uses real
+    CSRF validation, and checks the visible insertion line at the lower
+    boundary of the hovered row. It is optional because
     Chromium is not a Python-test dependency; set TO_TEST_BROWSER_EXECUTABLE
     when no standard browser installation exists.
     """
@@ -638,7 +649,6 @@ def test_browser_drag_case_onto_existing_case_moves_to_containing_suite(
                 page.wait_for_timeout(300)
                 page.goto(f"{base_url}/tm/projects/{scenario['project']}/spec")
                 page.wait_for_load_state("networkidle")
-
                 assert page.locator("[data-spec-drag-handle]").count() == 0
                 source_case_row = page.locator(
                     f"[data-case-id='{scenario['cases']['alpha']}']")
@@ -649,6 +659,20 @@ def test_browser_drag_case_onto_existing_case_moves_to_containing_suite(
                 assert f"case={scenario['cases']['alpha']}" in page.url
                 page.goto(f"{base_url}/tm/projects/{scenario['project']}/spec")
                 page.wait_for_load_state("networkidle")
+                page.evaluate(
+                    """() => {
+                        window.specDragEvents = [];
+                        document.querySelector('[data-spec-dnd]').addEventListener(
+                            'dragstart',
+                            event => window.specDragEvents.push({
+                                tag: event.target instanceof Element ? event.target.tagName : '',
+                                caseId: event.target instanceof Element ?
+                                    event.target.getAttribute('data-case-id') : null,
+                                targetIsDragRow: event.target instanceof Element &&
+                                    event.target.hasAttribute('data-spec-drag-row')
+                            }),
+                            true);
+                    }""")
                 source_checkbox.check()
                 assert source_checkbox.is_checked()
                 source_checkbox.uncheck()
@@ -661,7 +685,7 @@ def test_browser_drag_case_onto_existing_case_moves_to_containing_suite(
                 target_toggle.click()
                 assert target_suite_item.get_attribute("aria-expanded") == "true"
 
-                source = source_case_row.locator(".badge")
+                source = source_case_row.locator(".spec-tree-case-title")
                 source_box = source.bounding_box()
                 assert source_box
                 layout_metrics = source_case_row.evaluate(
@@ -695,18 +719,6 @@ def test_browser_drag_case_onto_existing_case_moves_to_containing_suite(
                         TMSuite, scenario["root_suite"])
                     assert unmoved_suite.parent_id is None
 
-                _mouse_drag_html5(
-                    page, source_link, target_case_row, target_y_fraction=0.75)
-                page.mouse.up()
-                page.wait_for_timeout(400)
-                assert "spec-dragging" not in (
-                    source_case_row.get_attribute("class") or "")
-                assert not indicator.is_visible()
-                with app.app_context():
-                    unmoved = db.session.get(
-                        TMTestCase, scenario["cases"]["alpha"])
-                    assert unmoved.suite_id == scenario["child_suite"]
-
                 source_checkbox.check()
                 beta_checkbox = page.locator(
                     f"[data-case-id='{scenario['cases']['beta']}'] "
@@ -719,6 +731,11 @@ def test_browser_drag_case_onto_existing_case_moves_to_containing_suite(
                         timeout=5000) as response_info:
                     drag_x, drag_y = _mouse_drag_html5(
                         page, source, target_case_row, target_y_fraction=0.25)
+                    drag_events = page.evaluate("window.specDragEvents")
+                    assert any(
+                        event["targetIsDragRow"] and
+                        event["caseId"] == str(scenario["cases"]["alpha"])
+                        for event in drag_events), drag_events
                     assert "spec-drop-target" in (
                         target_suite_row.get_attribute("class") or "")
                     assert indicator.is_visible()
@@ -754,7 +771,7 @@ def test_browser_drag_case_onto_existing_case_moves_to_containing_suite(
                     scenario["cases"]["beta"]]
                 child_suite_row = page.locator(
                     f"[data-drop-suite-id='{scenario['child_suite']}']")
-                suite_source = child_suite_row.locator(".spec-count").first
+                suite_source = child_suite_row.locator(".spec-suite-link")
                 root_drop = page.locator("[data-spec-root-drop]")
                 suite_move_path = (
                     f"/tm/projects/{scenario['project']}/suites/"

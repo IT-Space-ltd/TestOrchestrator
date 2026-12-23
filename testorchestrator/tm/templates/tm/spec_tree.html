@@ -10,9 +10,9 @@
 <li role="treeitem" aria-level="{{ level }}" class="spec-case-node" data-spec-node
     data-search="{{ case.identifier }} {{ case.version_row().title if case.version_row() else '' }}"
     {% if editable %}data-drag-kind="case" data-case-id="{{ case.id }}" draggable="true" data-spec-drag-row{% endif %}>
-  {% if editable %}<input class="spec-case-check" type="checkbox" form="spec-bulk-form"
+  {% if editable %}<input class="spec-case-check" type="checkbox" draggable="false" form="spec-bulk-form"
          name="case_ids" value="{{ case.id }}" aria-label="select {{ case.identifier }}">{% endif %}
-  <a class="tree-leaf spec-case-link" tabindex="-1"
+  <a class="tree-leaf spec-case-link" tabindex="-1"{% if editable %} draggable="false"{% endif %}
      href="{{ selection_url(case_id=case.id) }}"
      {% if selected_case and selected_case.id == case.id %}aria-current="true"{% endif %}>
     <span class="mono">{{ case.identifier }}</span>
@@ -31,12 +31,12 @@
     data-move-url="{{ url_for('tm.suite_move', project_id=project.id, suite_id=node.suite.id) }}"{% endif %}>
   <div class="spec-tree-row"{% if editable %} draggable="true" data-spec-drag-row data-drop-suite-id="{{ node.suite.id }}"{% endif %}>
     {% if node.children or node.cases %}
-    <button type="button" class="tree-toggle" tabindex="-1"
+    <button type="button" class="tree-toggle" tabindex="-1"{% if editable %} draggable="false"{% endif %}
             aria-label="Toggle suite {{ node.suite.name }}">▾</button>
     {% else %}
-    <button type="button" class="tree-toggle" tabindex="-1" disabled aria-hidden="true">▸</button>
+    <button type="button" class="tree-toggle" tabindex="-1"{% if editable %} draggable="false"{% endif %} disabled aria-hidden="true">▸</button>
     {% endif %}
-    <a class="tree-name spec-suite-link" href="{{ selection_url(suite_id=node.suite.id) }}"
+    <a class="tree-name spec-suite-link"{% if editable %} draggable="false"{% endif %} href="{{ selection_url(suite_id=node.suite.id) }}"
        {% if selected_suite and selected_suite.id == node.suite.id %}aria-current="true"{% endif %}>{{ node.suite.name }}</a>
     <span class="spec-count">{{ node.display_count }} case{{ 's' if node.display_count != 1 else '' }}</span>
     {% if node.aggregate_display_count != node.display_count %}
