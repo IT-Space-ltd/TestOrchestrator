@@ -16,7 +16,7 @@
     "note": "vendored at 3rdparty/get-pip.py (pinned 2026-11-16; only used when ensurepip is absent) \u2014 bootstrap.pypa.io/get-pip.py is a moving target republished on every pip release, so the build must not fetch it"
   },
   "pip_wheel": {
-    "version": "26.3",
+    "version": "26.3.1",
     "note": "bundled into worker wheels/ dirs so `get-pip.py --no-index --find-links` can install pip fully offline"
   }
 }

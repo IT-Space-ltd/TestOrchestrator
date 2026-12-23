@@ -22,15 +22,16 @@ absence or a substitute for penetration testing.
 
 ## Dependency CVE scan
 
-`pip-audit` was run in exact-pin mode (`--no-deps --disable-pip`) against
-`requirements.txt` (56 direct runtime entries), against the five additional
-development-requirement entries in `requirements-dev.txt` (one of which,
-`packaging`, overlaps the runtime set), and against three further resolved
-runtime wheels surfaced by the final closure review: `psycopg-binary`
-(indirectly constrained by the `psycopg[binary]` extra) plus the Cheroot
-transitives `jaraco-functools` and `more-itertools` (currently not explicit
-pins). The dev file's `-r requirements.txt` include is covered by the runtime
-scan. Machine-readable point-in-time results are retained in
+At the original review scan, `pip-audit` was run in exact-pin mode
+(`--no-deps --disable-pip`) against `requirements.txt` (then 56 direct
+runtime entries), against the five additional development-requirement
+entries in `requirements-dev.txt` (one of which, `packaging`, overlaps the
+runtime set), and against three further resolved runtime wheels surfaced by
+the final closure review: `psycopg-binary` (indirectly constrained by the
+`psycopg[binary]` extra) plus the Cheroot transitives `jaraco-functools`
+and `more-itertools` (then not explicit pins; the follow-up below closes
+that gap). The dev file's `-r requirements.txt` include is covered by the
+runtime scan. Machine-readable point-in-time results are retained in
 [`security-review-2.9.0-pip-audit-runtime.json`](security-review-2.9.0-pip-audit-runtime.json),
 [`security-review-2.9.0-pip-audit-runtime-transitives.json`](security-review-2.9.0-pip-audit-runtime-transitives.json),
 and
@@ -48,8 +49,26 @@ are finalize evidence additions and required no product-code change.
   reachable through the reviewed application paths. Accepted for this row
   on that basis and explicitly handed to the dependency-update row: upgrade
   Pillow as soon as a fixed, compatible release is available and old enough
-  under the supply-chain age rule.
+  under the supply-chain age rule. The dependency-maintenance follow-up
+  below records the upstream re-check outcome.
 - No other scanned runtime, resolved runtime-transitive, or development requirement carried a known vulnerability.
+
+
+### Dependency-maintenance follow-up (2026-12-23)
+
+The dependency-maintenance row re-checked upstream and applied the safe exact-pin
+updates recorded in [`dependency-update-2.9.0.md`](dependency-update-2.9.0.md).
+In particular, urllib3 is now 2.8.1, closing the newly published upstream
+proxy-redirect/framing/decompression advisory set; the Cheroot runtime
+transitives `jaraco.functools` and `more-itertools` plus `psycopg-binary` are
+explicit exact pins; and the resolved runtime closure is fully represented in
+the offline wheelhouse. The post-update exact-pin runtime scan covers 58
+dependencies and still reports only the unfixed-upstream Pillow advisory
+above; the development-entry scan reports no known finding. Those scan outputs
+are retained as
+[`dependency-update-2.9.0-pip-audit-runtime.json`](dependency-update-2.9.0-pip-audit-runtime.json)
+and
+[`dependency-update-2.9.0-pip-audit-dev.json`](dependency-update-2.9.0-pip-audit-dev.json).
 
 ## Areas reviewed with no confirmed vulnerability
 
@@ -133,24 +152,16 @@ are finalize evidence additions and required no product-code change.
    while administrators retain actionable audited detail; doing that without
    a taxonomy risks masking real outage causes as bad passwords.
 3. **Pillow vulnerability dependency update — low in this application but
-   unresolved upstream.** See the dependency section; the precise follow-up
-   is the dependency-maintenance row's update decision once a fixed release
-   exists and satisfies the minimum-age rule.
+   unresolved upstream.** The dependency-maintenance pass re-checked upstream:
+   Pillow 13.0.0 remains the newest release and the advisory still lists no
+   fixed version, so no eligible upgrade exists. The vulnerable ImageMath
+   operation remains unreachable through the reviewed application paths.
 4. **CSV exchange escaping trade-off — accepted.** Formula-leading exchange
    values now gain a protective apostrophe when exported. This is deliberate
    and consistent with the application's other spreadsheet exports, but it
    means such rare values do not byte-for-byte round-trip through CSV. The
    alternative is re-exposing spreadsheet users to formula execution, so the
    security behavior is retained.
-5. **Runtime transitive pinning gap — low supply-chain/reproducibility risk,
-   handed to dependency maintenance.** `psycopg-binary` is indirectly
-   constrained by `psycopg[binary]==3.3.10`, but Cheroot's
-   `jaraco-functools` and `more-itertools` transitives are not explicit rows
-   in `requirements.txt`; fresh dependency resolution could therefore select
-   different versions even though the direct requirements are exact pins. The
-   currently resolved versions were scanned and have no known vulnerability.
-   The dependency-update row must inventory these wheels, pin them explicitly
-   when compatible, or document a different reproducible-resolution mechanism.
 
 ## Focused implementation feedback run in this phase
 

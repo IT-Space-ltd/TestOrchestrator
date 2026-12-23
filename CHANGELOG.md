@@ -11,6 +11,12 @@
   encoded, and spreadsheet-formula cells are neutralised in case CSV
   exports. The review record and dependency-scan outcome are documented in
   `docs/security-review-2.9.0.md`.
+- **Python dependency security maintenance.** Exact-pinned runtime wheels
+  were refreshed for urllib3 security fixes and compatible AWS/S3, IDNA and
+  date-parsing bug fixes, together with the worker-bootstrap pip patch.
+  The complete runtime dependency closure is now pinned explicitly, the
+  unused six compatibility package is no longer bundled, and offline wheel,
+  licence and audit evidence was refreshed.
 - **Resource lifecycle hardening.** Large result reports now parse in
   isolated memory-limited helper processes, evidence downloads stream
   through bounded temporary files, and report hashing is streamed.

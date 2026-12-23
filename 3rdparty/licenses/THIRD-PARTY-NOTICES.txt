@@ -13,7 +13,7 @@ Python runtime components (see requirements.txt for pinned versions):
   typing_extensions — PSF
   tzdata — public-domain data / Apache-2.0 notices (see tzdata-LICENSE*)
   waitress — ZPL-2.1-derived (see waitress-*-LICENSE.txt)
-  certifi — MPL-2.0 (see certifi-2026.10.23-LICENSE.txt; Mozilla Public
+  certifi — MPL-2.0 (see certifi-2026.11.20-LICENSE.txt; Mozilla Public
     License 2.0, GPL-compatible absent secondary-license incompatibility
     notice, which certifi does not carry)
 
@@ -21,10 +21,10 @@ S3-compatible durable artifact storage (server-side storage layer):
   boto3, botocore, s3transfer — Apache-2.0 (see *-LICENSE.txt / *-NOTICE.txt)
   jmespath — MIT
   python-dateutil — BSD-3-Clause / Apache-2.0 (dual; see file)
-  six — MIT
 
 Public HTTPS/redirect frontend (in-process WSGI server):
   cheroot — BSD-3-Clause
+  jaraco.functools, more-itertools — MIT
   cryptography — Apache-2.0 OR BSD-3-Clause (dual-licensed, see files)
 
 Orchestration stack (separate buildbot-venv; see 3rdparty/buildbot-wheels/
@@ -34,13 +34,13 @@ corresponding-source offer and archive):
   paramiko — LGPL-2.1-or-later
   twisted, autobahn, zope.interface, automat, incremental, hyperlink,
     constantly, txaio, msgpack, pyopenssl, idna, typing-extensions,
-    packaging, six, ujson, cbor2 — MIT / Apache-2.0 / BSD-3-Clause /
+    packaging, ujson, cbor2 — MIT / Apache-2.0 / BSD-3-Clause /
     ZPL-2.1 (see per-wheel licence files in 3rdparty/licenses/)
 
 SSO / external authentication (2.8.0):
-  authlib 1.9.10 — BSD-3-Clause (see authlib-1.9.10-LICENSE.txt)
-  signxml 5.3.1 — Apache-2.0 (see signxml-5.3.1-LICENSE.txt and
-    signxml-5.3.1-NOTICE.txt)
+  authlib 1.9.11 — BSD-3-Clause (see authlib-1.9.11-LICENSE.txt)
+  signxml 5.4.0 — Apache-2.0 (see signxml-5.4.0-LICENSE.txt and
+    signxml-5.4.0-NOTICE.txt)
   joserfc 1.8.0 — BSD-3-Clause (see joserfc-1.8.0-LICENSE.txt)
 
 Browser rich-text editor (2.9.0):
