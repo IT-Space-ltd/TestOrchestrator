@@ -252,16 +252,19 @@
   installation alarm when the configurable limit (35 days by default) is
   exceeded. Review settings — procedure reference, alarm limit and saved
   critical filters — are audited with a mandatory reason. Plans and
-  builds display their unreviewed-entry counts, and an off-by-default
-  project option can require completed review coverage before a build
-  may be closed.
+  builds display their unreviewed-entry counts using the same object
+  graph as review scopes and record history, including linked evidence,
+  and an off-by-default project option can require completed review
+  coverage before a build may be closed.
 - **Audit exceptions register.** Flagged exceptions form a register with
   status, owner and resolution workflow; resolution requires a comment
   and is signed and audited.
 - **History of this record.** Test cases, requirements, plans, builds
   and results now link to a unified history view showing the object's own
   audit entries plus its children's entries in time order with filters,
-  visible to project members with view rights.
+  visible to project members with view rights. History matching follows
+  stable object identity, so canonical and legacy object-type spellings
+  cannot hide entries that plan or build badges count.
 - **Audit search and export formats.** The audit trail page gains
   sorting and filtering across actor, event, object, project, outcome,
   source, request id and date. Audit exports are available as CSV, JSON or

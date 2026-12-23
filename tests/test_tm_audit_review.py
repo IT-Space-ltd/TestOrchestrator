@@ -318,6 +318,112 @@ def test_record_history_includes_object_and_children(client, app):
     assert "unrelated plan event" not in text
 
 
+def test_plan_build_unreviewed_counts_match_history_rows(client, app):
+    """Canonical child object types counted on a plan/build are listable."""
+    ids = _scenario(app)
+    with app.app_context():
+        user = User.query.filter_by(username="admin").one()
+        when = datetime.now(timezone.utc) + timedelta(seconds=1)
+        case_detail = "canonical case event"
+        version_detail = "canonical version event"
+        case_event = AuditEvent(
+            occurred_at=when, username=user.username,
+            event="tm.case.updated", detail=case_detail,
+            detail_full=case_detail, actor_user_id=user.id,
+            actor_key=user.username, event_code="tm.object_changed",
+            object_type="test_case", object_id=ids["case"],
+            project_id=ids["project"], outcome="success", source="ui")
+        version_event = AuditEvent(
+            occurred_at=when + timedelta(seconds=1), username=user.username,
+            event="tm.version.created", detail=version_detail,
+            detail_full=version_detail, actor_user_id=user.id,
+            actor_key=user.username, event_code="tm.version_created",
+            object_type="test_case_version", object_id=ids["version"],
+            project_id=ids["project"], outcome="success", source="api")
+        db.session.add_all([case_event, version_event])
+        db.session.commit()
+
+    login(client, "admin")
+    plan_page = client.get(
+        f"/tm/projects/{ids['project']}/plans/{ids['plan']}")
+    assert plan_page.status_code == 200
+    assert "2 unreviewed audit entries in the plan period" in \
+        plan_page.get_data(as_text=True)
+
+    with app.app_context():
+        from testorchestrator.audit_review import (build_unreviewed_count,
+                                                   plan_unreviewed_count)
+        plan = db.session.get(TMPlan, ids["plan"])
+        build = db.session.get(TMBuild, ids["build"])
+        assert plan_unreviewed_count(plan) == 2
+        assert build_unreviewed_count(build) == 2
+
+    for object_type, object_id in (("plan", ids["plan"]),
+                                   ("build", ids["build"])):
+        response = client.get(
+            f"/tm/projects/{ids['project']}/history/{object_type}/{object_id}")
+        assert response.status_code == 200
+        text = response.get_data(as_text=True)
+        assert text.count('<td class="tm-nowrap">') == 2
+        assert case_detail in text
+        assert version_detail in text
+
+
+def test_plan_build_review_scopes_cover_evidence_counted_on_badges(app):
+    """Evidence children use one shared plan/build object graph everywhere."""
+    from testorchestrator.audit_review import (build_unreviewed_count,
+                                               create_review,
+                                               plan_unreviewed_count,
+                                               record_history_query,
+                                               review_scope_query)
+    from testorchestrator.tm.attachment_models import TMAttachment
+
+    ids = _scenario(app)
+    with app.app_context():
+        user = User.query.filter_by(username="admin").one()
+        attachment = TMAttachment(
+            project_id=ids["project"], object_type="build",
+            object_id=ids["build"], filename="evidence.txt",
+            content_type="text/plain", size_bytes=4,
+            checksum_sha256="0" * 64, storage_path="audit-review-evidence.txt",
+            uploaded_by=user.username, uploaded_by_id=user.id)
+        db.session.add(attachment)
+        db.session.flush()
+        occurred = datetime.now(timezone.utc) + timedelta(seconds=1)
+        event = AuditEvent(
+            occurred_at=occurred, username=user.username,
+            event="tm.attachment.uploaded", detail="build evidence event",
+            detail_full="build evidence event", actor_user_id=user.id,
+            actor_key=user.username, event_code="tm.object_changed",
+            object_type="attachment", object_id=attachment.id,
+            project_id="", outcome="success", source="ui")
+        db.session.add(event)
+        db.session.flush()
+        start = datetime.now(timezone.utc) - timedelta(hours=1)
+        end = occurred + timedelta(hours=1)
+        plan_review = create_review(
+            user, scope_start=start, scope_end=end,
+            project_id=ids["project"], plan_id=ids["plan"])
+        build_review = create_review(
+            user, scope_start=start, scope_end=end,
+            project_id=ids["project"], build_id=ids["build"])
+        event_ids = {event.id}
+        assert event.id in {row.id for row in review_scope_query(plan_review)}
+        assert event.id in {row.id for row in review_scope_query(build_review)}
+
+        project = db.session.get(TMProject, ids["project"])
+        plan = db.session.get(TMPlan, ids["plan"])
+        build = db.session.get(TMBuild, ids["build"])
+        assert plan_unreviewed_count(plan) == 1
+        assert build_unreviewed_count(build) == 1
+        for object_type, object_id in (("plan", plan.id), ("build", build.id)):
+            target, query = record_history_query(
+                project, object_type, object_id)
+            assert target is not None
+            assert {row.id for row in query} == event_ids
+        db.session.commit()
+
+
 def test_rest_review_parity_openapi_and_history(client, app):
     ids = _scenario(app)
     with app.app_context():

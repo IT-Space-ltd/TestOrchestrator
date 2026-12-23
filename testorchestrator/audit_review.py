@@ -291,10 +291,11 @@ def _object_scope_clause(plan_id="", build_id=""):
     if build_id:
         from .tm.models import TMBuild
         build = db.session.get(TMBuild, build_id)
-        ids = ([str(build_id)] + _object_scope_ids_for_plan(
-            build.plan_id, build_id=build_id)) if build is not None else []
+        ids = _ids_for_build(build) if build is not None else []
     elif plan_id:
-        ids = _object_scope_ids_for_plan(plan_id)
+        from .tm.models import TMPlan
+        plan = db.session.get(TMPlan, plan_id)
+        ids = _ids_for_plan(plan) if plan is not None else []
     ids = sorted(set(ids))
     return AuditEvent.object_id.in_(ids) if ids else AuditEvent.id < 0
 
@@ -302,7 +303,8 @@ def review_scope_query(review: AuditReview):
     query = AuditEvent.query.filter(
         AuditEvent.occurred_at >= datetime_bound(review.scope_start),
         AuditEvent.occurred_at <= datetime_bound(review.scope_end))
-    if review.project_id:
+    object_narrowed = bool(review.build_id or review.plan_id)
+    if review.project_id and not object_narrowed:
         query = query.filter(AuditEvent.project_id == review.project_id)
     if review.build_id:
         query = query.filter(_object_scope_clause(build_id=review.build_id))
@@ -747,7 +749,7 @@ def object_unreviewed_count(object_ids, *, start=None, end=None) -> int:
 
 def plan_unreviewed_count(plan) -> int:
     return object_unreviewed_count(
-        _object_scope_ids_for_plan(plan.id), start=plan.created_at)
+        _ids_for_plan(plan), start=plan.created_at)
 
 
 def build_unreviewed_count(build) -> int:
@@ -957,39 +959,6 @@ def _ids_for_execution(execution):
     return sorted(set(ids))
 
 
-HISTORY_OBJECT_TYPES = {
-    "case": {
-        "", "case", "test_case", "testcase", "case_version",
-        "test_case_version", "step", "test_step", "case_step",
-        "attachment", "attachment_evidence", "object_link",
-        "tm_object_link", "req_case_link",
-    },
-    "requirement": {
-        "", "requirement", "test_requirement", "requirement_version",
-        "test_requirement_version", "attachment", "attachment_evidence",
-        "object_link", "tm_object_link", "req_case_link",
-    },
-    "plan": {
-        "", "plan", "test_plan", "plan_entry", "test_plan_entry",
-        "build", "test_build", "execution", "execution_result",
-        "test_execution", "step_result", "execution_step",
-        "test_execution_step", "baseline", "attachment",
-        "attachment_evidence", "object_link", "tm_object_link",
-    },
-    "build": {
-        "", "build", "test_build", "execution", "execution_result",
-        "test_execution", "step_result", "execution_step",
-        "test_execution_step", "attachment", "attachment_evidence",
-        "object_link", "tm_object_link",
-    },
-    "execution": {
-        "", "execution", "execution_result", "test_execution",
-        "step_result", "execution_step", "test_execution_step",
-        "attachment", "attachment_evidence", "object_link",
-        "tm_object_link",
-    },
-}
-
 def history_target(project, object_type: str, object_id: str):
     """Resolve and authorise-independent target metadata.
 
@@ -1031,9 +1000,7 @@ def record_history_query(project, object_type: str, object_id: str, filters=None
     if target is None:
         return None, None
     query = AuditEvent.query.filter(
-        AuditEvent.object_id.in_(target["object_ids"]),
-        AuditEvent.object_type.in_(sorted(
-            HISTORY_OBJECT_TYPES.get(target["kind"], {""}))))
+        AuditEvent.object_id.in_(target["object_ids"]))
     filters = filters or {}
     actor = (filters.get("actor") or "").strip()
     if actor:
