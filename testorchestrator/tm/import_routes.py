@@ -44,6 +44,14 @@ TEMPLATE_NOTE = ("steps: one per line as 'action | expected'. "
                  "{\"connection\",\"path\",\"ref_type\",\"ref_value\"} objects for the "
                  "exported/imported case version.")
 TM_IMPORT_CASES_ENDPOINT = "tm.import_cases"
+CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_export_cell(value):
+    text = "" if value is None else str(value)
+    if text.startswith(CSV_FORMULA_PREFIXES):
+        return "'" + text
+    return text
 
 
 def _escape_keyword_name(name):
@@ -152,7 +160,8 @@ def _csv_export_response(project, suite_id=None):
     writer = csv.writer(buf)
     writer.writerow(EXPORT_COLUMNS)
     for row in _case_export_dicts(project, suite_id):
-        writer.writerow([row.get(column, "") for column in EXPORT_COLUMNS])
+        writer.writerow([_csv_export_cell(row.get(column, ""))
+                         for column in EXPORT_COLUMNS])
     return Response(buf.getvalue(), mimetype="text/csv",
                     headers={"Content-Disposition":
                              f"attachment; filename={project.code}"

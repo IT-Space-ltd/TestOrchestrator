@@ -79,11 +79,11 @@ def _push(client, token, pid, meta=None):
 
 
 def _extract_token(response):
+    import re
     body = response.get_data(as_text=True)
-    marker = "never be shown again: to_"
-    idx = body.find(marker)
-    assert idx != -1, "token must be shown once at creation"
-    return "to_" + body[idx + len(marker):].split("<")[0].strip()
+    match = re.search(r"to_[0-9a-f]{48}", body)
+    assert match, "token must be shown once at creation"
+    return match.group(0)
 
 
 # ---------- authorization matrix ----------
@@ -266,6 +266,7 @@ def test_delete_revokes_credential(app):
     token = _extract_token(_create(c, pid))
     rows = _integration(app, pid)
     c.post(f"/projects/{pid}/settings/ci/{rows[0][0]}/delete",
+           data={"reason": "decommissioned integration"},
            follow_redirects=True)
     assert len(_integration(app, pid)) == 0
     assert _push(c, token, pid).status_code == 401

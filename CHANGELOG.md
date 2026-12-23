@@ -3,6 +3,14 @@
 ## [2.9.0] — unreleased
 
 ### Added
+- **Application security review hardening.** Git evidence checkouts reject
+  malicious tree-entry paths, Buildbot artifact copying refuses symlinks
+  escaping the artifact root, LDAP sign-in is rate-limited like local
+  sign-in, newly created API/CI/Buildbot credentials are shown once without
+  passing through browser session storage, case-selection output is HTML
+  encoded, and spreadsheet-formula cells are neutralised in case CSV
+  exports. The review record and dependency-scan outcome are documented in
+  `docs/security-review-2.9.0.md`.
 - **Resource lifecycle hardening.** Large result reports now parse in
   isolated memory-limited helper processes, evidence downloads stream
   through bounded temporary files, and report hashing is streamed.

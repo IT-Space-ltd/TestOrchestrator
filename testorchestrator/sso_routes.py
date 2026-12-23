@@ -533,18 +533,38 @@ def ldap_login(provider_id: str):
     the user authenticates with a direct bind through the configured provider.
     Identity resolution is the same (issuer, subject) pair — imported users
     land on their imported account, never a duplicate."""
-    from flask import flash, render_template
+    from flask import render_template
     p = db.session.get(SsoProvider, provider_id)
     if p is None or p.type != "ldap" or not p.enabled:
         abort(404)
     if request.method == "GET":
         return render_template(AUTH_LDAP_LOGIN_HTML, provider=p)
+    return _ldap_login_post(p)
 
+
+def _ldap_login_post(p: SsoProvider):
+    from flask import flash, render_template
     username = request.form.get("username", "").strip()
     password = request.form.get("password", "")
     if not username or not password:
         flash("username and password are required", "error")
         return render_template(AUTH_LDAP_LOGIN_HTML, provider=p), 401
+
+    # Direct-bind LDAP is the same online password-guessing surface as the
+    # local login form, so it shares the sliding per-account limiter and
+    # never reaches the directory once the account is throttled.
+    from .bootstrap import rate_limit_exceeded, reset_attempts
+    # LDAP login-name matching is commonly case-insensitive even though the
+    # limiter map is exact-string keyed. Canonicalise the rate-limit identity
+    # so Alice/alICE cannot bypass throttling while targeting one account.
+    rate_limit_username = username.casefold()
+    if rate_limit_exceeded(rate_limit_username):
+        from .models import record_audit
+        record_audit(username, "login.rate_limited",
+                     f"ldap provider {p.name}")
+        flash("Too many attempts. Try again shortly.", "error")
+        return render_template(AUTH_LDAP_LOGIN_HTML, provider=p), 429
+
     bind_password = _ldap_service_password(p)
     if p.secret_ref and not bind_password:
         flash("the provider service credential is unavailable — contact an "
@@ -558,6 +578,8 @@ def ldap_login(provider_id: str):
         msg = str(exc)
         # Never log or flash the password; LdapError messages carry no secrets.
         safe = "invalid username or password" if "bind" in msg.lower() or "rejected" in msg.lower() else msg
+        from .models import record_audit
+        record_audit(username, "login.ldap_failure", f"provider {p.name}")
         flash(safe, "error")
         return render_template(AUTH_LDAP_LOGIN_HTML, provider=p), 401
 
@@ -582,6 +604,7 @@ def ldap_login(provider_id: str):
         return render_template(AUTH_LDAP_LOGIN_HTML, provider=p), status
 
     from flask_login import login_user
+    reset_attempts(rate_limit_username)
     login_user(user)
     session["session_version"] = user.session_version
     from .models import record_audit

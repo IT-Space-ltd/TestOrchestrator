@@ -134,7 +134,7 @@ unchanged; their original provenance is preserved for auditability.
 | `runner-new-ssh.png` | Add-target form with *Agentless Linux SSH* selected — SSH host/port/user/workdir/secret fields revealed (2.6.0; previously dead under CSP) |
 | `runner-new-worker.png` | Add-target form with *Buildbot worker* selected — name, OS/arch, workspace, slots, allowed projects (2.6.0) |
 | `worker-installers.png` | Remote worker installers card — Windows .exe + Linux bundle rows with SHA-256 + corresponding source (2.6.0) |
-| `worker-issue-password.png` | Flash banner showing the generated one-time Buildbot worker password after Manage ▾ → Issue password (2.6.0) |
+| `worker-issue-password.png` | Legacy 2.6.0 flash-banner capture of the generated one-time Buildbot worker password; superseded in 2.9.0 by the dedicated one-time credential page |
 | `worker-install-help.png` | Terminal render — real `install_linux_worker.sh --help` output: usage, flags, uninstall |
 | `runtime-new.png` | Register-a-test-runtime form: Runner type dropdown (KRE / Playwright / Cypress / Robot / pytest), name, execution location (2.6.0) |
 | `runtime-new-remote.png` | Same form with *On another machine* — remote-runner picker, executable/workspace paths, credential fields (2.6.0) |

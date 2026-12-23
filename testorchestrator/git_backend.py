@@ -249,10 +249,22 @@ def dulwich_checkout(repo: Path, sha: str, dest: Path) -> Path:
     return dest
 
 
+def _safe_tree_entry_name(name: bytes) -> str:
+    """Validate one git tree entry before using it as a filesystem child."""
+    try:
+        text = name.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise GitBackendError("unsafe tree entry name encoding") from exc
+    if (not text or text in (".", "..") or "/" in text or "\\" in text
+            or "\x00" in text):
+        raise GitBackendError(f"unsafe tree entry name: {text!r}")
+    return text
+
+
 def _export_tree(r, tree, dest: Path) -> None:
     from dulwich.objects import Tree as _T, Blob
     for name, mode, oid in tree.iteritems():
-        p = dest / name.decode()
+        p = dest / _safe_tree_entry_name(name)
         obj = r[oid]
         if isinstance(obj, _T):
             p.mkdir(exist_ok=True)

@@ -83,13 +83,13 @@
       const vis = visibleAvailable();
       avail.innerHTML = vis.length
         ? vis.map((c) => unselectable.has(c)
-          ? `<li><span class="case-path" title="${c}">${esc(label(c))}</span>
+          ? `<li><span class="case-path" title="${esc(c)}">${esc(label(c))}</span>
             <span class="badge warn"
                   title="discovery candidate — needs native collection before it can execute">not selectable</span></li>`
-          : `<li><span class="case-path" title="${c}">${esc(label(c))}</span>
+          : `<li><span class="case-path" title="${esc(c)}">${esc(label(c))}</span>
             <span class="case-actions">
               <button type="button" class="button ghost icon"
-                      data-add="${c}" aria-label="Add ${c}">+</button>
+                      data-add="${esc(c)}" aria-label="Add ${esc(c)}">+</button>
             </span></li>`).join("")
         : `<li class="empty-row">No matching cases</li>`;
 
@@ -97,17 +97,17 @@
       sel.innerHTML = selArr.length
         ? selArr.map((c, i) => `
           <li><label class="member-enabled" title="Enabled (isRun)">
-            <input type="checkbox" name="member_enabled" value="${c}"
+            <input type="checkbox" name="member_enabled" value="${esc(c)}"
                    ${selectedCfg.get(c) !== false ? "checked" : ""}>
-          </label><span class="case-path" title="${c}">${esc(label(c))}</span>
+          </label><span class="case-path" title="${esc(c)}">${esc(label(c))}</span>
             <span class="case-actions">
               <button type="button" class="button ghost icon" data-up="${i}"
                       aria-label="Move up" ${i === 0 ? "disabled" : ""}>↑</button>
               <button type="button" class="button ghost icon" data-down="${i}"
                       aria-label="Move down"
                       ${i === selArr.length - 1 ? "disabled" : ""}>↓</button>
-              <button type="button" class="button ghost icon" data-del="${c}"
-                      aria-label="Remove ${c}">✕</button>
+              <button type="button" class="button ghost icon" data-del="${esc(c)}"
+                      aria-label="Remove ${esc(c)}">✕</button>
             </span></li>`).join("")
         : `<li class="empty-row">No cases selected</li>`;
       count.textContent = String(selArr.length);
@@ -115,7 +115,7 @@
       // hidden inputs post the ordered selection as case_refs[]
       if (hiddenHost) {
         hiddenHost.innerHTML = selArr.map((c) =>
-          `<input type="hidden" name="case_refs" value="${c}">`).join("");
+          `<input type="hidden" name="case_refs" value="${esc(c)}">`).join("");
       }
     }
 

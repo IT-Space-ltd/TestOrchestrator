@@ -6233,8 +6233,21 @@ def _materialize_buildbot_artifacts(ex: Execution, report_dir: Path,
         report_dir.mkdir(parents=True, exist_ok=True)
         log_dir.mkdir(parents=True, exist_ok=True)
         if src_dir.is_dir():
+            # DirectoryUpload extraction is filtered in current Buildbot,
+            # but artifact roots can also come from older installs or local
+            # operator intervention. Materialization is a trust boundary:
+            # never follow a symlink whose resolved target leaves the
+            # per-execution artifact root.
+            src_root = src_dir.resolve()
             for item in src_dir.rglob("*"):
                 if item.is_file():
+                    resolved = item.resolve()
+                    try:
+                        resolved.relative_to(src_root)
+                    except ValueError as exc:
+                        raise ValueError(
+                            f"artifact entry {item.relative_to(src_dir)} "
+                            "escapes the artifact root") from exc
                     rel = item.relative_to(src_dir)
                     dest = report_dir.parent / rel if str(
                         rel).startswith("Reports") else report_dir / rel

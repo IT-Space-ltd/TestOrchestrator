@@ -33,6 +33,18 @@ PORTAL_PROJECT_DETAIL_ENDPOINT = "portal.project_detail"
 
 PORTAL_CI_INTEGRATIONS = 'portal.ci_integrations'
 
+
+def _ingest_token_secret_page(title, integration_name, plaintext, project_id):
+    """Render the bearer secret in this POST response only; Flask flash
+    storage is a signed client-side cookie and must never carry it."""
+    return render_template(
+        "system/one_time_secret.html", title=title,
+        fields=(("Connection", integration_name),
+                ("Bearer token", plaintext)),
+        return_url=url_for(PORTAL_PROJECT_DETAIL_ENDPOINT,
+                           project_id=project_id, tab='ci'))
+
+
 SYSTEMS = {
     "jenkins": "Jenkins",
     "azure-devops": "Azure DevOps",
@@ -275,9 +287,8 @@ def ci_integration_new(project_id):
     db.session.add(row)
     record_audit(current_user.username, "ci.integration.created",
                  f"{project.name}: {system}/{name}")
-    flash(f"Connection {name!r} created. Bearer token — store it now, it "
-          f"will never be shown again: {plaintext}", "success")
-    return redirect(url_for(PORTAL_PROJECT_DETAIL_ENDPOINT, project_id=project.id, tab='ci'))
+    return _ingest_token_secret_page(
+        "CI ingestion token created", name, plaintext, project.id)
 
 
 @portal_bp.route("/projects/<project_id>/settings/ci/<integration_id>/rotate",
@@ -298,9 +309,8 @@ def ci_integration_rotate(project_id, integration_id):
     row.token_id = token_row.id
     record_audit(current_user.username, "ci.integration.rotated",
                  f"{project.name}: {row.system}/{row.name}")
-    flash(f"Token rotated — store the new token now, it will never be "
-          f"shown again: {plaintext}", "success")
-    return redirect(url_for(PORTAL_PROJECT_DETAIL_ENDPOINT, project_id=project.id, tab='ci'))
+    return _ingest_token_secret_page(
+        "CI ingestion token rotated", row.name, plaintext, project.id)
 
 
 @portal_bp.route("/projects/<project_id>/settings/ci/<integration_id>/delete",

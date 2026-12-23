@@ -1,0 +1,1 @@
+{"dependencies": [{"name": "jaraco-functools", "version": "4.6.0", "vulns": []}, {"name": "more-itertools", "version": "11.2.1", "vulns": []}, {"name": "psycopg-binary", "version": "3.3.10", "vulns": []}], "fixes": []}

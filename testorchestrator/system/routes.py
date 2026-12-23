@@ -54,6 +54,17 @@ SYSTEM_VALIDATION_OVERVIEW = 'system.validation_overview'
 SYSTEM_VALIDATION_PERIODIC_DETAIL = 'system.validation_periodic_detail'
 
 
+def _one_time_secret_page(title, fields, return_endpoint):
+    """Render a newly minted credential in the POST response only.
+
+    Flask's default session is a signed client-side cookie, so one-time
+    secrets must never travel through ``flash()`` during a redirect.
+    """
+    return render_template(
+        "system/one_time_secret.html", title=title, fields=fields,
+        return_url=url_for(return_endpoint))
+
+
 def _runtime_cred_ref_error(ref: str):
     """Server-side guard for runtime credential_ref fields: the named
     secret must exist and be kind 'runtime' — a git/ssh/buildbot
@@ -647,9 +658,11 @@ def create_api_token():
     db.session.add(row)
     record_audit(current_user.username, "api.token.created",
                  f"{name} scope={scope} {expiry_note}")
-    flash(f"API token for {name!r} ({expiry_note}) — store it now, "
-          f"it will not be shown again: {token}", "info")
-    return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
+    return _one_time_secret_page(
+        "API token created",
+        (("Token name", name), ("Expiry", expiry_note),
+         ("Bearer token", token)),
+        SYSTEM_INTEGRATIONS_PAGE)
 
 
 @system_bp.route("/integrations/tokens/<token_id>/revoke",
@@ -2652,11 +2665,11 @@ def _create_buildbot_runner(runner):
     runner.bb_credential_ref = ref
     record_audit(current_user.username, RUNNER_CREATED, runner.name)
     buildbot_cfg.sync()
-    flash(
-        f"Buildbot worker credentials for {runner.name} — "
-        f"copy now, never shown again. workername: {worker} · "
-        f"password: {password}", "info")
-    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
+    return _one_time_secret_page(
+        "Buildbot worker credentials",
+        (("Runner", runner.name), ("Worker name", worker),
+         ("Worker password", password)),
+        SYSTEM_INFRASTRUCTURE)
 
 
 def _store_ssh_key_text(runner, key_text):
@@ -2931,9 +2944,11 @@ def issue_bb_secret(runner_id):
     record_audit(current_user.username, "runner.bb_secret_issued",
                  runner.name)
     buildbot_cfg.sync()
-    flash(f"New Buildbot worker password for {runner.name} — copy "
-          f"now: {password}", "info")
-    return redirect(url_for(SYSTEM_INFRASTRUCTURE))
+    return _one_time_secret_page(
+        "Buildbot worker password reissued",
+        (("Runner", runner.name), ("Worker name", worker),
+         ("Worker password", password)),
+        SYSTEM_INFRASTRUCTURE)
 
 
 def _select_runtime_runner(form, want_mode):

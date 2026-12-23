@@ -13,6 +13,7 @@ tree is for people building or releasing Arktos Cryosphere.
 | `licensing.md` | developer | `TO1.` licence format, payload fields, Ed25519 verification, enforcement points |
 | `integration-contracts.md` | developer | Version pins + endpoint shapes for external integrations (referenced from `testorchestrator/dispatch.py`) |
 | `security-review.md` | evidence | First-party security review findings + dispositions |
+| `security-review-2.9.0.md` | evidence | 2.9.0 application security review, fixes, residual risks, and dependency-scan evidence |
 | `report-serving-security.md` | developer | Report-serving trust boundary — including the same-origin limitation that is NOT a sandbox boundary |
 | `redistribution-review.md` | release record | GPL redistribution analysis: separate-process boundary, corresponding sources, written-offer terms |
 | `acceptance-2.5.0.md` | release record | 2.5.0 acceptance matrix + results on the tested build |

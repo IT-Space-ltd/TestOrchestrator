@@ -836,11 +836,10 @@ running work to another target — pinned runs fail visibly.
    *The **Add execution target** form with **Buildbot worker**
    selected — name, target type, OS/arch, workspace root, slot count.*
 
-   ![One-time worker password — shown once in the flash banner](Screenshot-Doc/admin/worker-issue-password.png)
-
-   *The generated per-worker password appears **once** in the flash
-   banner after **Manage ▾ → Issue password** — copy it into the
-   installer immediately; it is stored only encrypted.*
+   *The generated per-worker password appears **once** on the dedicated
+   credential page after **Manage ▾ → Issue password** — copy it into the
+   installer immediately; it is stored only encrypted and is never placed in
+   browser session flash storage.*
 
    ![install_linux_worker.sh --help output](Screenshot-Doc/admin/worker-install-help.png)
 
@@ -2029,7 +2028,7 @@ card):
    Buildbot worker*, or *Agentless Linux SSH* — only the relevant
    fields render.
 2. For remote workers: record the generated **worker name + one-time
-   password** shown once in the flash banner (screenshots in §6.2);
+   password** shown once on the dedicated credential page (§6.2);
    it is stored only as an encrypted SecretRef.
 3. For SSH: enter host/port/user/credential/workdir, save, then
    **Approve host key** and **Test SSH Connection** until all staged
