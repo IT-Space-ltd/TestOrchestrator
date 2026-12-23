@@ -113,7 +113,10 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T102 | QUALITY: memory and CPU leak audit — systematically review resource lifecycle (connections, sessions, caches, timers, background threads, file handles) and fix real leaks with regression evidence | done | 4 | Done: memory/CPU lifecycle audit finalized. Static review covered request-scoped SQLAlchemy teardown, worker session release, pooling defaults, module/config/extension caches, verification registries, rate-limit tables, daemon/helper threads, migration/export worker guards, subprocess timeout/kill behavior, file staging/closing, scheduler sweeps and retention-controlled tables. Real defects fixed: bounded/pruned audit and operational verification state, ingest/TM-token rate windows and SAML replay state; visible capped structured-log retry buffer with overflow accounting; streamed artifact downloads/report hashing with backend-stream and temporary-file cleanup; age-bounded storage temp cleanup; isolated memory-limited JUnit parser subprocess with lease renewal, timeout/cancel kill, parent watchdog and frozen toctl entry point; PostgreSQL migration helper engines disposed; outbox/storage-deletion/submit-grant/XML payload history pruned in indexed or throttled batches; watched-change retention, storage migration/integrity, ingest duplicate lookup, stop-on-failure enforcement, stale claims/reservations/deadlines and due schedule scans bounded, batched, aggregated or SQL-prefiltered. Additive migration b3c4d5e6f7a9 indexes hot outbox/log-export lifecycle scans. Focused lifecycle regression file: 33 tests. External heavyweight verification PASSED 2026-12-23T00:47:13+01:00: py_compile of 21 changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1031 passed in 1010.39s with 158 warnings limited to pre-existing deprecation/test-collection categories, and SonarLint scanned 502 files with 0 file errors, no Major-or-higher findings and four gate-passing Minor/Low python:S7504 diagnostics caused by deliberate mutation-safe dictionary snapshots in the new pruning loops. Finalize made documentation-only corrections in docs/external-logging.md and Manuals-Doc/Admin-Manual.md for the bounded retry buffer and precise delivery guarantee. Caveats: no long-running production soak or repeated-request RSS profile was run; evidence is static review plus focused sqlite row-count/object-lifetime/subprocess regression measurements. Archive integrity reconstruction and operator-invoked integrity/API listing remain proportional to retained/matching data; parsed results remain proportional to case count; active plan-run JSON evaluation is prefetched only when actionable; Unix parser memory limits/watchdog semantics are not claimed as equivalent Windows job-object enforcement; migration proof is fresh SQLite rather than live PostgreSQL. No known in-scope functional gap. |
 | T103 | SECURITY: full security review — injection, XSS output encoding, CSRF coverage, CSP adherence, permission-check completeness, secret handling, dependency CVE scan; fix findings or document precise blockers | done | 3 | Done: application-wide security review finalized in docs/security-review-2.9.0.md. Fixed Dulwich evidence-checkout tree-entry path traversal, case-selector HTML attribute and hidden-input injection, missing LDAP direct-bind throttling including case-fold bypass, Buildbot artifact symlink containment, one-time automation API/CI-ingestion/Buildbot credentials in client-side flash storage, and spreadsheet-formula injection in case CSV export. New credentials render once in the POST response through an escaped shared template and never enter session flash. Focused implementation feedback passed tests/test_tm_security_review.py 8 tests, tests/test_tm_import.py 6 tests and tests/test_project_ci_integrations.py 26 tests after correcting one stale deletion test to provide the mandatory audit reason. Final external heavyweight verification PASSED 2026-12-23T02:29:41+01:00: py_compile of eight changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1039 passed in 1168.87s with 158 warnings limited to pre-existing deprecation/test-collection categories, and SonarLint scanned 503 files with zero file errors, no Major-or-higher findings and four gate-passing Minor/Low python:S7504 diagnostics already explained as deliberate mutation-safe dictionary snapshots. Finalize made documentation/evidence-only completions: indexed the review, recorded final verification in the review document, corrected Administrator Manual and screenshot-provenance wording for the dedicated credential page, committed machine-readable pip-audit evidence, added exact-pin scans of the development requirement entries and resolved runtime transitives psycopg-binary, jaraco-functools and more-itertools, and handed the Pillow update plus transitive-pinning inventory explicitly to T104. pip-audit found only Pillow 13.0.0 GHSA-rr9w-vmjp-9cg9; the vulnerable ImageMath API is unused and no fixed release is listed. Caveats: targeted manual/static/regression review is not penetration-test proof of absence; migration evidence is fresh SQLite although this row adds no migration; browser evidence is server-rendered/static contract coverage rather than pixel inspection; residual accepted limitations are outbound DNS-resolution/rebinding race, coarse LDAP operational-error taxonomy, protective CSV apostrophe round-trip trade-off, unreachable upstream Pillow advisory and the Cheroot transitive explicit-pinning follow-up. No known in-scope functional gap. |
 | T104 | MAINTENANCE: update Python dependencies where safe — audit pinned wheels for available updates, apply security-relevant and compatible updates with full verification, keep exact pins | done | 2 | Done: conservative Python dependency maintenance finalized. Inventoried all 67 runtime/development/release-build package positions against PyPI stable non-yanked Python-3.12 metadata under the seven-day minimum-age rule and recorded per-package decisions in docs/dependency-update-2.9.0.md. Applied exact-pin updates urllib3 2.8.0->2.8.1 for upstream framing, redirect/proxy-header and decompression security fixes; boto3/botocore 1.44.21->1.45.1, s3transfer 0.19.3->0.19.4, idna 3.21->3.22 and python-dateutil 2.9.0.post0->4.0.0 after compatibility review; worker-bootstrap pip 26.3->26.3.1. Buildbot 4.3.0 was already latest; Authlib, SignXML, Pygments and newer AWS/S3 releases are explicitly age/compatibility-held; Pillow remains upstream-unfixed. Removed six, made psycopg-binary, jaraco.functools and more-itertools explicit exact pins, restored defusedxml to the offline wheelhouse, matched the 58-wheel runtime closure one-to-one, refreshed licence artifacts/notices and committed wheel/pip-audit/OSV evidence. Focused feedback passed py_compile, tests/test_tm_dependency_maintenance.py 5 tests, tests/test_tm_storage_destinations.py 11 tests, offline and PyPI closure resolution, and import/date parsing smoke. External heavyweight verification PASSED 2026-12-23T04:19:01+01:00: py_compile of the dependency-maintenance test, all-template Jinja parse, fresh-SQLite Alembic migration chain, memory-capped regression core 1044 passed in 931.45s with 158 warnings limited to pre-existing deprecation/test-collection categories, and memory-capped SonarLint scanned 504 files with zero file errors, zero Major-or-higher findings and zero findings in the one changed Python file; four scan-wide Minor/Low python:S7504 diagnostics remain in unchanged pre-existing mutation-safe snapshot code. Finalize corrected the release-build inventory wording, completed verification/caveat documentation and identified the exact ignored replacement licence artifacts for force-inclusion. Caveats: PyPI versions, release ages and vulnerability results are point-in-time 2026-12-23 evidence; migration-chain evidence is fresh SQLite although no migration was added; offline wheelhouse evidence is the Python 3.12 Linux-x86_64 vendored closure, while updated packages are pure-Python cross-platform wheels and unchanged native dependencies retain platform packaging paths. No known in-scope functional gap. |
-| T105 | UI: project settings discoverability — add a Settings entry to the project navigation (sidebar and tab bar); signature settings and all other project settings are currently unreachable by navigation | pending | 0 |  |
+| T105 | UI: project settings discoverability — add a Settings entry to the project navigation (sidebar and tab bar); signature settings and all other project settings are currently unreachable by navigation | in_progress | 1 |  |
+| T106 | FIX: drag-and-drop broken by interactive-suppression — rows are draggable but their entire visible body is a link, so every drag start is cancelled; use child-level draggable=false pattern and regression-test drags starting ON the row body | pending | 0 |  |
+| T107 | FIX: selecting a case or requirement in the tree jumps to the top of the page — preserve/restore scroll position across the selection navigation in spec and requirement trees | pending | 0 |  |
+| T108 | UI: remove the About item from the user menu — canonical About lives in the Administration sidebar group since T95 | pending | 0 |  |
 
 ## Task details
 
@@ -2504,3 +2507,71 @@ Required:
   the SYSTEM settings overview — they are project-level by design
   (GX-SIG-04); the discoverability fix is the project navigation
   entry, not scope confusion.
+
+### T106
+
+User review feedback 2026-12-22: "Drag and drop not works at all."
+
+Root cause identified precisely: T98 made rows draggable and the
+dragstart handler cancels drags that begin on interactive controls
+(a/button/input/...). But in the spec tree the case row's entire
+visible body (identifier + title) is wrapped in an <a> link, and the
+suite row body is likewise a link plus toggle button. Every realistic
+drag gesture therefore begins on an interactive control and is
+prevented — no drag can ever start.
+
+Correct pattern: keep the row draggable="true" and set
+draggable="false" on the interactive children (links/buttons inside
+the row). Native HTML5 drag resolution uses the innermost draggable
+element, which then becomes the ROW even when the gesture starts on
+link text — while clicks still activate the link normally. Adjust
+beganOnInteractiveControl accordingly: with child-level draggable
+suppression the cancellation logic may become unnecessary for drag
+start (links no longer initiate link-drags), but interactive children
+must still never trigger moves. Verify multi-select checkbox behavior
+is unaffected.
+
+Regression requirement: the Chromium browser test must start the drag
+ON the row body over the case-title link text — the exact user
+gesture. The T98 test demonstrably passed while the feature was fully
+broken, meaning it did not exercise a realistic gesture; inspect what
+it actually did (synthetic event dispatch does not reproduce native
+HTML5 drag resolution — the test must use real input events or CDP
+level dispatch if possible, and must fail if dragstart never fires).
+Apply the same treatment to the requirements tree if it shares the
+pattern.
+
+### T107
+
+User review feedback 2026-12-22: "When I select a test case then it
+jumps to the top of the page. Same for requirements."
+
+Selection links in the spec and requirement trees trigger a full-page
+server roundtrip; the browser reloads and scroll resets to the top,
+losing the user's place in a long tree. Fix so selection keeps the
+user where they were:
+
+- Preserve and restore the scroll position across selection
+  navigation (sessionStorage or equivalent before-unload capture and
+  restore on load), scoped to the tree pages, or scroll the selected
+  tree item into view after load — pick the approach that feels
+  correct for tree navigation, but never land the user at the top of
+  a long page after clicking a sibling item.
+- Must not interfere with the deliberate scroll behavior elsewhere
+  or with print views.
+- Vanilla JS within existing CSP; honest no-JS behavior unchanged
+  (top of page is acceptable without JS, it is the browser default).
+
+### T108
+
+User review feedback 2026-12-22: remove the About option from the
+user's menu (the dropdown opened by clicking the user which also
+contains sign out).
+
+T95 made the Administration sidebar group the canonical About
+location; the user-menu entry is a duplicate the user wants gone.
+Remove the menuitem and any now-unused dialog-opening wiring that only
+existed for it — but carefully: if the dialog markup/script is still
+used by another surface (check the sidebar About entry implementation
+from T95), keep what is shared. Update structural navigation
+regression pins.
