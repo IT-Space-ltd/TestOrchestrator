@@ -6,7 +6,9 @@
       <h1>{{ nav_project.name }} <span class="muted mono">{{ nav_project.code }}</span></h1>
     </div>
     <div class="project-header-actions">
+      {% if tm_project_nav.settings_visible %}
       <a class="button secondary sm" href="{{ tm_project_nav.settings_url }}"{% if tm_project_nav.settings_active %} aria-current="page"{% endif %}>Project settings</a>
+      {% endif %}
       <span class="badge{% if nav_project.status.value == 'active' %} success{% elif nav_project.status.value in ('closed', 'archived') %} danger{% endif %}">{{ nav_project.status.label }}</span>
     </div>
   </div>

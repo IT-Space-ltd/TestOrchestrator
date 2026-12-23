@@ -86,7 +86,7 @@ def test_unified_project_header_and_area_indexes(client, scenario):
         assert 'class="project-header"' in text
         assert 'aria-label="Project areas"' in text
         assert _project_tab_labels(text) == [
-            "Overview", "Requirements", "Test Plans", "Test Cases"]
+            "Overview", "Requirements", "Test Plans", "Test Cases", "Settings"]
         assert f'aria-current="page">{active}</a>' in text
         assert 'class="content content-wide"' in text
         assert "←" not in text
@@ -104,7 +104,7 @@ def test_project_level_pages_keep_deep_links_and_overview_active(client, scenari
         assert page.status_code == 200, (path, page.status_code)
         text = page.data.decode()
         assert _project_tab_labels(text) == [
-            "Overview", "Requirements", "Test Plans", "Test Cases"]
+            "Overview", "Requirements", "Test Plans", "Test Cases", "Settings"]
         assert 'aria-current="page">Overview</a>' in text
 
 
@@ -114,11 +114,11 @@ def test_secondary_areas_live_in_project_settings_and_keep_deep_links(client, sc
     assert settings.status_code == 200
     text = settings.data.decode()
     assert _project_tab_labels(text) == [
-        "Overview", "Requirements", "Test Plans", "Test Cases"]
+        "Overview", "Requirements", "Test Plans", "Test Cases", "Settings"]
     tab_bar = re.search(
         r'<nav class="tab-bar project-tabs" aria-label="Project areas">(?P<body>.*?)</nav>',
         text, re.DOTALL).group("body")
-    assert 'aria-current="page"' not in tab_bar
+    assert 'aria-current="page">Settings</a>' in tab_bar
     assert 'aria-current="page">Project settings</a>' in text
     for label in ("Keywords", "Platforms", "Inventory", "Members"):
         assert f">{label}</h3>" in text
@@ -128,11 +128,11 @@ def test_secondary_areas_live_in_project_settings_and_keep_deep_links(client, sc
         assert page.status_code == 200, (area, page.status_code)
         area_text = page.data.decode()
         assert _project_tab_labels(area_text) == [
-            "Overview", "Requirements", "Test Plans", "Test Cases"]
+            "Overview", "Requirements", "Test Plans", "Test Cases", "Settings"]
         area_tab_bar = re.search(
             r'<nav class="tab-bar project-tabs" aria-label="Project areas">(?P<body>.*?)</nav>',
             area_text, re.DOTALL).group("body")
-        assert 'aria-current="page"' not in area_tab_bar
+        assert 'aria-current="page">Settings</a>' in area_tab_bar
         assert 'aria-current="page">Project settings</a>' in area_text
         assert '>Project settings</a>' in area_text
         assert f'<span aria-current="page">{area.capitalize()}</span>' in area_text
@@ -234,6 +234,7 @@ def test_project_header_active_tabs_and_breadcrumbs_on_deeper_pages(client, scen
     edit_page = client.get(f"/tm/projects/{project_id}/edit")
     assert edit_page.status_code == 200
     edit_text = edit_page.data.decode()
+    assert 'aria-current="page">Settings</a>' in edit_text
     assert 'aria-current="page">Project settings</a>' in edit_text
     assert "Project settings" in edit_text
 

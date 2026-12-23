@@ -2384,13 +2384,14 @@ project-scoped pages an indented collapsible project group is nested
 directly beneath **Projects** and is labeled with the project name and
 short code. **Projects** itself remains a working link to the project
 list. The project group contains Overview, Requirements, Test Plans, and
-Test Cases in the same order as the project header, highlights the active
-area, and disappears completely outside project context. The primary
-module entries keep the same content and order on module, project, and
-settings pages. While you move through project pages, the project header
-and its four primary areas remain in context. Executions, reports, and
-baselines open from Overview; Keywords, Platforms, Inventory, and Members
-are managed under Project settings.
+Test Cases in the same order as the project header. When your role
+includes project-configuration work, a Settings entry follows them. The
+group highlights the active area and disappears completely outside
+project context. The primary module entries keep the same content and
+order on module, project, and settings pages. While you move through
+project pages, the project header and its primary areas remain in
+context. Executions, reports, and baselines open from Overview; Keywords,
+Platforms, Inventory, and Members are managed under Project settings.
 
 Project context follows the page you are viewing; it is not a global
 selection and does not grant access by itself. Private projects are
@@ -2480,8 +2481,9 @@ to a colleague.
 
 *The captured frame is historical: it still shows the former
 **Specification** label and the old secondary project tabs. The current
-tab row contains only Overview, Requirements, Test Plans, and Test Cases;
-the tree/detail workflow itself is unchanged.*
+tab row contains Overview, Requirements, Test Plans, and Test Cases,
+plus Settings for roles with project-configuration work; the tree/detail
+workflow itself is unchanged.*
 
 Typical test-case work:
 

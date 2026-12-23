@@ -219,6 +219,7 @@ def _assert_project_nav_nested_under_projects(text, project_id):
         ("Requirements", f"/tm/projects/{project_id}/requirements"),
         ("Test Plans", f"/tm/projects/{project_id}/plans"),
         ("Test Cases", f"/tm/projects/{project_id}/spec"),
+        ("Settings", f"/tm/projects/{project_id}/settings"),
     ]
     return detail, tabs
 

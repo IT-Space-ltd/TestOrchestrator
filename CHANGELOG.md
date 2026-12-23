@@ -236,6 +236,10 @@
   without a user ceremony is refused. Signed results cannot be edited or
   deleted, so corrections and changed automated republications create
   successor records while the original and its signature remain visible.
+- **Project settings navigation.** Project-scoped pages now expose a
+  permission-aware **Settings** tab in both the project header tab bar and
+  the nested sidebar project navigation. The entry opens the project
+  settings overview and remains active across settings sub-pages.
 - **Periodic audit review with signed completion.** Test managers and
   administrators can define audit reviews over a date range optionally
   narrowed by project, plan, build, event category or a configurable

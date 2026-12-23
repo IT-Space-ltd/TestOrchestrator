@@ -225,6 +225,14 @@ def _tm_nav_area(endpoint, view_args):
     return "overview"
 
 
+_PROJECT_SETTINGS_CAPABILITIES = (PROJECT_EDIT_PERMISSION, "keywords.manage")
+
+
+def _can_configure_project_settings(user, project) -> bool:
+    return any(can(user, project, capability)
+               for capability in _PROJECT_SETTINGS_CAPABILITIES)
+
+
 def _tm_project_tabs(project, active):
     rows = [("overview", "Overview", TM_PROJECT_DETAIL_ENDPOINT)]
     if project.opt_requirements:
@@ -233,6 +241,8 @@ def _tm_project_tabs(project, active):
         ("plans", "Test Plans", "tm.plans"),
         ("specification", "Test Cases", "tm.spec_tree"),
     ])
+    if _can_configure_project_settings(current_user, project):
+        rows.append(("settings", "Settings", TM_PROJECT_SETTINGS_ENDPOINT))
     return [{
         "key": key, "label": label,
         "url": url_for(endpoint, project_id=project.id),
@@ -338,6 +348,7 @@ def _tm_project_navigation_context():
             "settings_url": url_for(
                 TM_PROJECT_SETTINGS_ENDPOINT, project_id=project.id),
             "settings_active": active == "settings",
+            "settings_visible": any(tab["key"] == "settings" for tab in tabs),
             "breadcrumbs": _tm_project_breadcrumbs(
                 project, endpoint, view_args, tabs, active),
         }}
