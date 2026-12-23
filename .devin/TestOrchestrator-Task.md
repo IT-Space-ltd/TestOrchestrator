@@ -120,6 +120,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T109 | UI: project directory table alignment — columns misaligned and unbalanced in the projects list (name cramped, badges stacking, awkward numeric+label wrapping) | pending | 0 |  |
 | T110 | FIX: unreviewed-audit count mismatch — plans and builds show 'N unreviewed audit entries' but the record history view lists no entries at all | pending | 0 |  |
 | T111 | UI: execution progress visualization — replace the bare status-count badges row with a proper chart plus legends | pending | 0 |  |
+| T112 | UI: add-cases-to-plan page UX hardening — empty states are misleading: suites remain selectable when all their cases are already in the plan, and filter-no-match vs everything-added are indistinguishable | pending | 0 |  |
 
 ## Task details
 
@@ -2670,3 +2671,35 @@ Constraints (load-bearing):
 - Print-friendly: vector rendering, no runtime dependency.
 - Apply wherever this progress summary appears (plan detail and any
   other surface sharing the component — check builds/report views).
+
+### T112
+
+User review feedback 2026-12-22: "Unable to add any test cases as the
+filter not work."
+
+Investigation evidence (demo instance, verified server-side): the
+filter machinery itself WORKS — text filter matches correctly,
+no-match queries return empty, status filtering works, and cases not
+yet in the plan do list. The user's dead end was UX-caused: the seed
+plan already contained every case, so the list was legitimately
+empty — but the page failed to communicate that clearly. Real defects
+found:
+
+- The Suites section lists suites as selectable even when ALL their
+  cases are already in the plan — selecting one would add nothing or
+  produce a confusing outcome. Suites with nothing addable under the
+  current filter must be visually disabled with the reason, or
+  clearly annotated with remaining-addable counts.
+- The empty state does not distinguish "your filter matched nothing"
+  from "everything matching is already in the plan" — the user reads
+  both as broken. Distinct, explicit messages for each case; when a
+  filter is active and matches nothing, say so and offer clearing it.
+- The empty-state explanation sits low on the page after the Suites
+  section — restructure so the outcome is visible where the user's
+  attention is (near the cases list, not buried).
+- Check keyboard behavior: typing in the filter box and pressing
+  Enter must submit the filter (verify; fix if it does nothing or
+  submits the wrong form).
+- Regression test: a plan containing all cases renders the
+  everything-added state; a filtered-no-match state is distinct;
+  suite rows reflect remaining addable counts.
