@@ -2594,6 +2594,14 @@ goal or separate goals per priority class. The plan page computes
 Reached, On track, At risk, and Missed states from the selected build's
 effective results and displays the counts behind the state.
 
+The plan **Progress** summary, the current-build totals on the execution
+screen and execution printout, and the status summaries in plan-related
+reports use a print-safe proportional stacked bar. The legend always
+lists passed, failed, blocked, skipped, and not run with their colours,
+counts, and percentages, including zero-count states; zero-count states
+simply occupy no bar segment. The numbers remain visible text rather
+than being encoded only in the graphic.
+
 Assignment is explicit. A tester can be assigned individual entries or
 bulk-selected ranges. The **My assignments**/home widgets surface open,
 completed and overdue work without exposing projects the user cannot

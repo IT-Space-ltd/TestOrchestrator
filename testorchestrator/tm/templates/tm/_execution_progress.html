@@ -1,0 +1,35 @@
+{% macro status_progress_chart(counts, total, label="Execution progress", unit_label="execution units", count_data_attributes=false) %}
+{% set chart = counts|execution_progress_chart(total) %}
+<div class="tm-status-progress">
+  <p class="tm-status-progress-total"><strong>{{ chart.total }} {{ unit_label }}</strong><span class="muted">latest effective status distribution</span></p>
+  {% if chart.total %}
+  <svg class="tm-status-progress-chart" viewBox="0 0 640 28" width="640" height="28" role="img" aria-label="{{ label }}: {{ chart.text_summary }} across {{ chart.total }} {{ unit_label }}">
+    <rect class="tm-status-progress-track" x="0" y="0" width="640" height="28"></rect>
+    {% for segment in chart.segments if segment.count %}
+      {% if segment.key == 'passed' %}<rect class="tm-progress-segment tm-progress-passed" x="{{ segment.x }}" y="0" width="{{ segment.width }}" height="28"><title>{{ segment.label }}: {{ segment.count }} ({{ segment.percent }}%)</title></rect>
+      {% elif segment.key == 'failed' %}<rect class="tm-progress-segment tm-progress-failed" x="{{ segment.x }}" y="0" width="{{ segment.width }}" height="28"><title>{{ segment.label }}: {{ segment.count }} ({{ segment.percent }}%)</title></rect>
+      {% elif segment.key == 'blocked' %}<rect class="tm-progress-segment tm-progress-blocked" x="{{ segment.x }}" y="0" width="{{ segment.width }}" height="28"><title>{{ segment.label }}: {{ segment.count }} ({{ segment.percent }}%)</title></rect>
+      {% elif segment.key == 'skipped' %}<rect class="tm-progress-segment tm-progress-skipped" x="{{ segment.x }}" y="0" width="{{ segment.width }}" height="28"><title>{{ segment.label }}: {{ segment.count }} ({{ segment.percent }}%)</title></rect>
+      {% else %}<rect class="tm-progress-segment tm-progress-not-run" x="{{ segment.x }}" y="0" width="{{ segment.width }}" height="28"><title>{{ segment.label }}: {{ segment.count }} ({{ segment.percent }}%)</title></rect>
+      {% endif %}
+    {% endfor %}
+  </svg>
+  {% else %}
+  <p class="muted">No {{ unit_label }} in scope.</p>
+  {% endif %}
+  <ol class="tm-status-progress-legend" aria-label="{{ label }} legend">
+    {% for segment in chart.segments %}
+    <li class="tm-status-progress-legend-item"{% if count_data_attributes %} data-overall-count="{{ segment.key.replace(' ', '-') }}" data-count="{{ segment.count }}"{% endif %}>
+      {% if segment.key == 'passed' %}<span class="tm-progress-swatch tm-progress-passed" aria-hidden="true"></span>
+      {% elif segment.key == 'failed' %}<span class="tm-progress-swatch tm-progress-failed" aria-hidden="true"></span>
+      {% elif segment.key == 'blocked' %}<span class="tm-progress-swatch tm-progress-blocked" aria-hidden="true"></span>
+      {% elif segment.key == 'skipped' %}<span class="tm-progress-swatch tm-progress-skipped" aria-hidden="true"></span>
+      {% else %}<span class="tm-progress-swatch tm-progress-not-run" aria-hidden="true"></span>
+      {% endif %}
+      <span class="result-icon" aria-hidden="true">{{ segment.icon }}</span>
+      <span class="tm-progress-legend-text">{{ segment.count }} {{ segment.label }} ({{ segment.percent }}%)</span>
+    </li>
+    {% endfor %}
+  </ol>
+</div>
+{% endmacro %}

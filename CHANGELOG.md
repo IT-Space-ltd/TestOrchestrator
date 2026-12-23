@@ -102,6 +102,10 @@
     upload, immutable result records with corrections and
     grace periods, bulk result entry, and assignments with due dates and
     workload overview.
+  - Execution progress summaries use server-rendered proportional status
+    charts with complete color, count and percentage legends on plan,
+    execution and report pages, remaining accessible and print-safe
+    without client-side charting.
   - Reports: the REP report set (plan status, case overview, requirements
     coverage, traceability matrix, time summary, milestones, grouped and
     configurable query metrics with saved filter sets, automation coverage,

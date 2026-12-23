@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "tm/_issues.html" as issue_ui %}
+{% import "tm/_execution_progress.html" as progress_ui %}
 {% block title %}Reports · {{ plan.identifier }}{% endblock %}
 {% block content_class %}content-wide{% endblock %}
 {% block content %}
@@ -158,9 +159,9 @@
 
 {% if kind == 'plan_status' %}
 <section class="card"><h2>Overall</h2>
-  <p>{% for key in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}
-    <span class="badge">{{ data.counts[key] }} {{ key }} ({{ data.pct[key] }}%)</span>{% endfor %}
-    — of {{ data.total }} execution units</p></section>
+  {% set execution_unit = 'execution unit' if data.total == 1 else 'execution units' %}
+  {{ progress_ui.status_progress_chart(data.counts, data.total, label="Plan execution progress", unit_label=execution_unit) }}
+</section>
 <section class="card"><h2>By suite</h2>
   <table class="data-table"><thead><tr><th>Suite</th><th>not run</th><th>passed</th><th>failed</th><th>blocked</th><th>skipped</th></tr></thead>
   <tbody>{% for suite, c in data.per_suite.items() %}<tr><td>{{ suite }}</td>
@@ -252,9 +253,9 @@
 
 {% elif kind == 'query_metrics' %}
 <section class="card"><h2>Counts</h2>
-<p>{% for st in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}
-  <span class="badge">{{ data.counts[st] }} {{ st }} ({{ data.pct[st] }}%)</span>{% endfor %}
-  — of {{ data.total }} result{{ 's' if data.total != 1 }}</p></section>
+{% set result_unit = 'result' if data.total == 1 else 'results' %}
+{{ progress_ui.status_progress_chart(data.counts, data.total, label="Filtered result distribution", unit_label=result_unit) }}
+</section>
 <table class="data-table"><thead><tr><th>Identifier</th><th>Title</th><th>Suite</th><th>Owner</th><th>Priority</th><th>Result</th><th>Tester</th><th>Keywords</th><th>Notes</th></tr></thead>
 <tbody>{% for r in data.query_rows %}<tr>
   <td class="mono">{{ r.case.identifier }}</td>
@@ -353,8 +354,8 @@
      <span class="badge">{{ data.eligible - data.covered }} without active automation link</span>
      <span class="badge">{{ data.excluded }} not automatable</span>
      <strong>{{ data.coverage_percent }}%</strong> of {{ data.eligible }} automation-eligible cases</p>
-  <p>{% for st in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}
-    <span class="badge">{{ data.status_counts[st] }} {{ st }}</span>{% endfor %}</p>
+  {% set automation_unit = 'automation-eligible case' if data.eligible == 1 else 'automation-eligible cases' %}
+  {{ progress_ui.status_progress_chart(data.status_counts, data.eligible, label="Latest automated result distribution", unit_label=automation_unit) }}
 </section>
 <table class="data-table"><thead><tr><th>Identifier</th><th>Title</th><th>Covered</th><th>Automation</th><th>Latest automated result</th></tr></thead>
 <tbody>{% for row in data.coverage_rows %}<tr>
@@ -377,13 +378,15 @@
   <div class="card-grid">
     <div><h3>Manual results</h3>
       <p>{{ row.verdict.manual_pct }}% passed of {{ row.manual_total }} execution units</p>
-      <p>{% for st in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}<span class="badge">{{ row.manual_counts[st] }} {{ st }}</span>{% endfor %}
-        <span class="badge warning">{{ row.manual_needs_retest }} needs re-test</span></p>
+      {% set manual_unit = 'execution unit' if row.manual_total == 1 else 'execution units' %}
+      {{ progress_ui.status_progress_chart(row.manual_counts, row.manual_total, label="Manual result distribution", unit_label=manual_unit) }}
+      <p><span class="badge warning">{{ row.manual_needs_retest }} needs re-test</span></p>
       <p class="muted">Builds: {% for item in row.builds %}{{ item.plan.identifier }} / {{ item.build.name }}{% if not loop.last %}, {% endif %}{% else %}—{% endfor %}</p>
     </div>
     <div><h3>Automated results</h3>
       <p>{{ row.verdict.automated_pct }}% passed of {{ row.automated_total }} effective results</p>
-      <p>{% for st in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}<span class="badge">{{ row.automated_counts[st] }} {{ st }}</span>{% endfor %}</p>
+      {% set automated_unit = 'effective result' if row.automated_total == 1 else 'effective results' %}
+      {{ progress_ui.status_progress_chart(row.automated_counts, row.automated_total, label="Automated result distribution", unit_label=automated_unit) }}
     </div>
   </div>
   <p><span class="badge">{{ row.blockers }} open blockers</span>

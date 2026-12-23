@@ -113,6 +113,8 @@ def _configure_jinja_helpers(app):
     from .tm.rich_text import render_markdown, render_markdown_inline
     app.jinja_env.filters["rich_text"] = render_markdown
     app.jinja_env.filters["rich_text_inline"] = render_markdown_inline
+    from .tm.execution_progress import execution_progress_chart
+    app.jinja_env.filters["execution_progress_chart"] = execution_progress_chart
 
 
 def _guard_report_definition_schema(app):

@@ -3,6 +3,7 @@
 {% import "tm/_object_links.html" as object_links %}
 {% import "tm/_extension_panels.html" as extension_ui %}
 {% import "tm/_signature_list.html" as signature_ui %}
+{% import "tm/_execution_progress.html" as progress_ui %}
 {% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}{{ plan.identifier }} · {{ project.name }}{% endblock %}
 {% block content_class %}content-wide{% endblock %}
@@ -84,12 +85,8 @@
 <section class="card">
   <h2>Progress</h2>
   {% if progress.total %}
-  <p>
-    {% for key in ['not run', 'passed', 'failed', 'blocked', 'skipped'] %}
-    <span class="badge">{{ progress.counts[key] }} {{ key }}</span>
-    {% endfor %}
-    — of {{ progress.total }} execution units
-  </p>
+  {% set execution_unit = 'execution unit' if progress.total == 1 else 'execution units' %}
+  {{ progress_ui.status_progress_chart(progress.counts, progress.total, unit_label=execution_unit) }}
   {% else %}
   <p class="muted">No cases in this plan yet.</p>
   {% endif %}

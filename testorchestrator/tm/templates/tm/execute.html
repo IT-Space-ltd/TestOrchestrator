@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% import "shared/_reason_confirm.html" as reason_ui %}
+{% import "tm/_execution_progress.html" as progress_ui %}
 {% import "tm/_attachments.html" as att %}
 {% import "tm/_issues.html" as issue_ui %}
 {% import "tm/_extension_panels.html" as extension_ui %}
@@ -123,11 +124,11 @@
 </div>
 
 {% if build %}
-<section class="exec-counterbar" aria-label="Current build result totals">
+{% set overall_total = overall_counts.values()|sum %}
+{% set execution_unit = 'execution unit' if overall_total == 1 else 'execution units' %}
+<section class="exec-counterbar exec-progress-summary" aria-label="Current build result totals">
   <strong>Current build:</strong>
-  {% for st in result_count_order %}
-  <span class="result-chip result-{{ st.replace(' ', '-') }}" data-overall-count="{{ st.replace(' ', '-') }}" data-count="{{ overall_counts[st] }}"><span class="result-icon" aria-hidden="true">{{ status_icons[st] }}</span> {{ st }} {{ overall_counts[st] }}</span>
-  {% endfor %}
+  {{ progress_ui.status_progress_chart(overall_counts, overall_total, label="Current build execution progress", unit_label=execution_unit, count_data_attributes=true) }}
 </section>
 {% endif %}
 {% if build and build.state.value == 'closed' %}<p class="flash flash-error">This build is closed — results are locked.</p>{% endif %}
