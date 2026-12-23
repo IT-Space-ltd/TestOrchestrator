@@ -6,7 +6,7 @@
 {% with messages = get_flashed_messages(with_categories=true) %}
   {% for category, message in messages %}<p class="flash{% if category == 'error' %} flash-error{% elif category == 'warning' %} flash-warning{% elif category == 'message' %} flash-message{% else %} flash-info{% endif %}" role="alert">{{ message }}</p>{% endfor %}
 {% endwith %}
-<form method="get" class="filter-bar">
+<form method="get" action="{{ url_for('tm.plan_entries_add', project_id=project.id, plan_id=plan.id) }}" class="filter-bar" data-plan-entry-filter>
   <div class="field"><label for="q">Text or identifier</label><input type="search" id="q" name="q" value="{{ args.get('q', '') }}"></div>
   <div class="field"><label for="status">Status</label>
     <select id="status" name="status"><option value="">any</option>
@@ -28,7 +28,7 @@
   <div class="field"><label for="cf_value">Custom field value</label>
     <input type="text" id="cf_value" name="cf_value" value="{{ args.get('cf_value', '') }}" maxlength="512"></div>
   {% endif %}
-  <div class="form-actions"><button type="submit" class="button secondary">Filter</button></div>
+  <div class="form-actions"><button type="submit" class="button secondary">Filter</button>{% if filters_present %} <a class="button secondary" href="{{ url_for('tm.plan_entries_add', project_id=project.id, plan_id=plan.id) }}">Clear filters</a>{% endif %}</div>
 </form>
 <form method="post">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -60,15 +60,9 @@
     </table>
   </section>
   {% endif %}
-  {% if suites %}
-  <h2>Suites</h2>
-  <p class="muted">Selecting a suite adds all its filtered cases, including nested suites.</p>
-  {% for s in suites %}
-  <label class="check choice-inline"><input type="checkbox" name="suite_ids" value="{{ s.id }}"> {{ s.name }}</label>
-  {% endfor %}
-  {% endif %}
   <h2>Cases</h2>
   {% if rows %}
+  <p class="muted plan-entry-selection-summary">Only cases that can still be added are shown; cases already in the plan are hidden.</p>
   <table class="data-table">
     <thead><tr><th></th><th>Identifier</th><th>Title</th><th>Status</th><th>Importance</th></tr></thead>
     <tbody>
@@ -83,9 +77,30 @@
       {% endfor %}
     </tbody>
   </table>
+  {% elif empty_state %}
+  <div class="empty-state plan-entry-empty-state" data-empty-reason="{{ empty_state.kind }}">
+    <p class="empty-title">{{ empty_state.title }}</p>
+    <p>{{ empty_state.body }}</p>
+    {% if empty_state.clear_filters %}<a class="button secondary" href="{{ url_for('tm.plan_entries_add', project_id=project.id, plan_id=plan.id) }}">Clear filters</a>{% endif %}
+    {% if empty_state.kind == 'no-cases' %}<a class="button secondary" href="{{ url_for('tm.spec_tree', project_id=project.id) }}">Open specification tree</a>{% endif %}
+  </div>
+  {% endif %}
+  {% if suite_rows %}
+  <h2>Suites</h2>
+  <p class="muted">Selecting a suite adds only its remaining filtered cases, including nested suites.</p>
+  <div class="plan-suite-list" role="group" aria-label="Suites">
+  {% for row in suite_rows %}
+    <label class="check choice-inline plan-suite-choice{% if not row.enabled %} plan-suite-choice-disabled{% endif %}">
+      <input type="checkbox" name="suite_ids" value="{{ row.suite.id }}"{% if not row.enabled %} disabled{% endif %} aria-describedby="suite-addable-{{ row.suite.id }}">
+      <span class="plan-suite-name">{{ row.suite.name }}</span>
+      <span class="muted plan-suite-count" id="suite-addable-{{ row.suite.id }}">{{ row.addable_label }}{% if row.planned_label %} · {{ row.planned_label }}{% endif %}</span>
+      {% if row.reason %}<span class="muted plan-suite-reason">{{ row.reason }}</span>{% endif %}
+    </label>
+  {% endfor %}
+  </div>
+  {% endif %}
+  {% if rows %}
   <div class="form-actions"><button type="submit" class="button primary">{% if dependency_offers %}Confirm addition{% else %}Add selected to plan{% endif %}</button></div>
-  {% else %}
-  <p class="muted">No matching cases available — everything matching the filter is already in the plan, or the test case tree is empty.</p>
   {% endif %}
 </form>
 {% endblock %}

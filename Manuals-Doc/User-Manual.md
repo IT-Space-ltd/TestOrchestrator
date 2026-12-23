@@ -2584,6 +2584,15 @@ entries can be added individually, by suite, or from filtered search
 results. Entries keep their ordering, assignment, urgency and optional
 pinned case version. Completed and archived plans are read-only.
 
+The add-cases picker lists only cases that can still be added. Suite rows
+show how many filtered cases remain addable and how many are already in the
+plan; a suite with nothing left to add is disabled with the reason. An empty
+case result explains whether the project has no cases, the filters matched
+nothing, everything matching is already planned, or matching cases are
+currently ineligible, and offers filter clearing where applicable. The
+filter controls use a normal GET form, so pressing Enter in the text search
+applies the filter.
+
 Plans contain **builds**. A build represents the product iteration being
 tested. New executions normally belong to the current build; empty-shell
 builds can be copied forward when a plan is reused.

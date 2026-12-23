@@ -1,5 +1,7 @@
 """Platforms (§7.7), test plans (§7.8) and builds (§7.9)."""
 
+from dataclasses import dataclass
+
 from flask import abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
@@ -742,6 +744,37 @@ def _cases_in_suite(suite_id, acc):
 
 PLAN_ENTRY_FILTER_KEYS = ("q", "status", "importance", "keyword",
                           "cf_field", "cf_value")
+PLAN_ENTRY_STATE_ADDABLE = "addable"
+PLAN_ENTRY_STATE_PLANNED = "planned"
+PLAN_ENTRY_STATE_UNAVAILABLE = "unavailable"
+
+
+@dataclass
+class _PlanEntryCaseState:
+    case: TMTestCase
+    version: TMTestCaseVersion | None
+    state: str
+
+
+@dataclass
+class _PlanEntrySelection:
+    rows: list[dict]
+    cases: list[TMTestCase]
+    case_states: dict[str, _PlanEntryCaseState]
+    total_case_count: int
+    matching_count: int
+    planned_matching_count: int
+    unavailable_matching_count: int
+    filter_active: bool
+    filter_values_present: bool
+
+
+@dataclass
+class _PlanEntryEmptyState:
+    kind: str
+    title: str
+    body: str
+    clear_filters: bool
 
 
 def _plan_entry_filters(values):
@@ -767,28 +800,222 @@ def _case_matches_plan_entry_filters(case, version, filters):
     return True
 
 
-def _filtered_plan_entry_cases(project, plan, filters):
-    """Candidate rows for PLAN-02 after all plan-building filters.
+def _plan_entry_filter_active(filters) -> bool:
+    """Whether posted criteria actually narrow the candidate set."""
+    return any(filters.get(key) for key in
+               ("q", "status", "importance", "keyword", "cf_value"))
 
-    The same predicate backs the visible selection list and suite bulk-adds,
-    so a filtered suite selection cannot silently pull in cases hidden by
-    keyword/status/importance/custom-field criteria."""
-    cases = TMTestCase.query.filter_by(project_id=project.id).all()
+
+def _plan_entry_filter_values_present(filters) -> bool:
+    return any(filters.get(key) for key in PLAN_ENTRY_FILTER_KEYS)
+
+
+def _plan_entry_case_selection(project, plan, filters):
+    """Classify filter-matching cases as addable, planned or unavailable.
+
+    The visible rows and suite bulk-add predicate both come only from the
+    addable subset, preserving the existing rule that a filtered suite cannot
+    pull in hidden cases. The other two classifications are retained for the
+    empty-state and suite annotations so a legitimately empty result can say
+    why it is empty instead of looking like a broken filter.
+    """
+    all_cases = TMTestCase.query.filter_by(project_id=project.id).all()
+    cases = list(all_cases)
     if filters.get("cf_value"):
         from .cf_routes import filter_cases_by_custom_field
         cases = filter_cases_by_custom_field(
             cases, project, filters.get("cf_field", ""),
             filters.get("cf_value", ""))
-    already = {e.case_id for e in plan.entries if not e.detached}
+    planned_ids = {entry.case_id for entry in plan.entries if not entry.detached}
     rows = []
+    case_states = {}
     for case in cases:
-        if case.id in already or not can_add_case_to_plan(case, project=project):
-            continue
         version = newest_eligible_version(case, project)
         if not _case_matches_plan_entry_filters(case, version, filters):
             continue
-        rows.append({"case": case, "version": version})
-    return rows
+        state = PLAN_ENTRY_STATE_UNAVAILABLE
+        if case.id in planned_ids:
+            state = PLAN_ENTRY_STATE_PLANNED
+        elif version is not None and can_add_case_to_plan(case, project=project):
+            state = PLAN_ENTRY_STATE_ADDABLE
+            rows.append({"case": case, "version": version})
+        case_states[case.id] = _PlanEntryCaseState(
+            case=case, version=version, state=state)
+    planned_count = sum(1 for item in case_states.values()
+                        if item.state == PLAN_ENTRY_STATE_PLANNED)
+    unavailable_count = sum(1 for item in case_states.values()
+                            if item.state == PLAN_ENTRY_STATE_UNAVAILABLE)
+    return _PlanEntrySelection(
+        rows=rows,
+        cases=all_cases,
+        case_states=case_states,
+        total_case_count=len(all_cases),
+        matching_count=len(case_states),
+        planned_matching_count=planned_count,
+        unavailable_matching_count=unavailable_count,
+        filter_active=_plan_entry_filter_active(filters),
+        filter_values_present=_plan_entry_filter_values_present(filters))
+
+
+def _suite_descendant_ids(root_id, children):
+    """Return root plus descendant suite ids, protected against bad cycles."""
+    found = []
+    seen = set()
+    stack = [root_id]
+    while stack:
+        suite_id = stack.pop()
+        if suite_id in seen:
+            continue
+        seen.add(suite_id)
+        found.append(suite_id)
+        stack.extend(children.get(suite_id, ()))
+    return found
+
+
+def _suite_picker_indexes(suites, selection):
+    """Index the hierarchy, project cases and filtered states by suite."""
+    children = {}
+    all_cases_by_suite = {}
+    states_by_suite = {}
+    for suite in suites:
+        children.setdefault(suite.parent_id, []).append(suite.id)
+    for case in selection.cases:
+        all_cases_by_suite.setdefault(case.suite_id, []).append(case)
+    for item in selection.case_states.values():
+        states_by_suite.setdefault(item.case.suite_id, []).append(item)
+    return children, all_cases_by_suite, states_by_suite
+
+
+def _suite_subtree_states(subtree_ids, states_by_suite):
+    states = []
+    for suite_id in subtree_ids:
+        states.extend(states_by_suite.get(suite_id, ()))
+    return states
+
+
+def _plan_entry_state_counts(states):
+    counts = {
+        PLAN_ENTRY_STATE_ADDABLE: 0,
+        PLAN_ENTRY_STATE_PLANNED: 0,
+        PLAN_ENTRY_STATE_UNAVAILABLE: 0,
+    }
+    for item in states:
+        counts[item.state] += 1
+    return counts
+
+
+def _suite_disabled_reason(total_case_count, states, planned_count):
+    if total_case_count == 0:
+        return "This suite has no test cases."
+    if not states:
+        return "No cases in this suite match the current filters."
+    if planned_count == len(states):
+        return "All matching cases are already in the plan."
+    if planned_count:
+        return ("Remaining matching cases are already in the plan or "
+                "are not currently eligible for planning.")
+    return "Matching cases are not currently eligible for planning."
+
+
+def _addable_case_label(addable_count):
+    if not addable_count:
+        return "Nothing addable"
+    plural = "s" if addable_count != 1 else ""
+    return f"{addable_count} case{plural} addable"
+
+
+def _planned_case_label(planned_count):
+    if not planned_count:
+        return ""
+    return f"{planned_count} already in plan"
+
+
+def _plan_entry_suite_row(suite, children, all_cases_by_suite,
+                          states_by_suite):
+    subtree_ids = _suite_descendant_ids(suite.id, children)
+    total_case_count = sum(len(all_cases_by_suite.get(suite_id, ()))
+                           for suite_id in subtree_ids)
+    states = _suite_subtree_states(subtree_ids, states_by_suite)
+    counts = _plan_entry_state_counts(states)
+    addable_count = counts[PLAN_ENTRY_STATE_ADDABLE]
+    planned_count = counts[PLAN_ENTRY_STATE_PLANNED]
+    enabled = addable_count > 0
+    if enabled:
+        reason = ""
+    else:
+        reason = _suite_disabled_reason(
+            total_case_count, states, planned_count)
+    return {
+        "suite": suite,
+        "enabled": enabled,
+        "addable_count": addable_count,
+        "planned_count": planned_count,
+        "unavailable_count": counts[PLAN_ENTRY_STATE_UNAVAILABLE],
+        "reason": reason,
+        "addable_label": _addable_case_label(addable_count),
+        "planned_label": _planned_case_label(planned_count),
+    }
+
+
+def _plan_entry_suite_rows(suites, selection):
+    """Per-suite remaining-addable counts for the current filter result."""
+    children, all_cases_by_suite, states_by_suite = _suite_picker_indexes(
+        suites, selection)
+    return [
+        _plan_entry_suite_row(suite, children, all_cases_by_suite,
+                              states_by_suite)
+        for suite in suites
+    ]
+
+
+def _plan_entry_empty_state(selection):
+    """Explain an empty add-case result at the point of selection."""
+    if selection.rows:
+        return None
+    clear_filters = selection.filter_values_present
+    if selection.total_case_count == 0:
+        return _PlanEntryEmptyState(
+            kind="no-cases",
+            title="No test cases in this project yet",
+            body=("Create test cases in the specification tree before "
+                  "adding them to a plan."),
+            clear_filters=clear_filters)
+    if selection.filter_active and selection.matching_count == 0:
+        return _PlanEntryEmptyState(
+            kind="filter-no-match",
+            title="No test cases match the current filters",
+            body=("Nothing in this project matches the active filter "
+                  "combination. Adjust the filters or clear them to see "
+                  "cases that can be added."),
+            clear_filters=clear_filters)
+    if (selection.matching_count
+            and selection.planned_matching_count == selection.matching_count):
+        if selection.filter_active:
+            body = ("The active filters match only cases that are already "
+                    "plan entries, so there is nothing left to add. Adjust "
+                    "or clear the filters to look for other cases.")
+        else:
+            body = ("Every case that can be selected from this project is "
+                    "already a plan entry, so there is nothing left to add.")
+        return _PlanEntryEmptyState(
+            kind="already-in-plan",
+            title="Everything matching is already in this plan",
+            body=body,
+            clear_filters=clear_filters)
+    if selection.unavailable_matching_count:
+        return _PlanEntryEmptyState(
+            kind="unavailable",
+            title="No matching cases can be added right now",
+            body=("Matching cases exist, but their workflow state or "
+                  "available versions make them ineligible for planning. "
+                  "Cases already in the plan are hidden from this list."),
+            clear_filters=clear_filters)
+    return _PlanEntryEmptyState(
+        kind="no-addable-cases",
+        title="No cases available to add",
+        body=("There are no remaining cases available for this plan "
+              "under the current selection."),
+        clear_filters=clear_filters)
 
 
 def _chosen_plan_entry_cases(project, filtered_ids):
@@ -897,28 +1124,32 @@ def _plan_entry_picker_context(project):
             "case_fields": case_fields}
 
 
-def _render_plan_entry_picker(project, plan, rows, args,
+def _render_plan_entry_picker(project, plan, selection, args,
                               dependency_offers=None, confirm_case_ids=None):
+    context = _plan_entry_picker_context(project)
     return render_template(
-        "tm/plan_entries_add.html", project=project, plan=plan, rows=rows,
+        "tm/plan_entries_add.html", project=project, plan=plan,
+        rows=selection.rows,
+        suite_rows=_plan_entry_suite_rows(context["suites"], selection),
+        empty_state=_plan_entry_empty_state(selection),
+        filters_present=selection.filter_values_present,
         args=args, dependency_offers=dependency_offers,
-        confirm_case_ids=confirm_case_ids or [],
-        **_plan_entry_picker_context(project))
+        confirm_case_ids=confirm_case_ids or [], **context)
 
 
 def _plan_entries_add_post(project, plan):
     if _signed_plan_content_locked(plan):
         return _signed_plan_content_response(project, plan)
     filters = _plan_entry_filters(request.form)
-    filtered_rows = _filtered_plan_entry_cases(project, plan, filters)
-    filtered_ids = {row["case"].id for row in filtered_rows}
+    selection = _plan_entry_case_selection(project, plan, filters)
+    filtered_ids = {row["case"].id for row in selection.rows}
     chosen = _chosen_plan_entry_cases(project, filtered_ids)
     urgency = (request.form.get("urgency") or "").strip()[:16]
     dependency_offers = _dependency_add_offers(project, plan, chosen)
     confirmed = request.form.get("dependencies_confirmed") == "1"
     if dependency_offers and not confirmed:
         return _render_plan_entry_picker(
-            project, plan, filtered_rows, request.form,
+            project, plan, selection, request.form,
             dependency_offers=dependency_offers,
             confirm_case_ids=[case.id for case in chosen])
     if confirmed:
@@ -935,9 +1166,9 @@ def _plan_entries_add_post(project, plan):
 
 def _plan_entries_add_selection(project, plan):
     filters = _plan_entry_filters(request.args)
-    rows = _filtered_plan_entry_cases(project, plan, filters)
+    selection = _plan_entry_case_selection(project, plan, filters)
     return _render_plan_entry_picker(
-        project, plan, rows, request.args, dependency_offers=None)
+        project, plan, selection, request.args, dependency_offers=None)
 
 
 @tm_bp.route("/projects/<project_id>/plans/<plan_id>/entries/add",

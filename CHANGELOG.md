@@ -410,6 +410,12 @@
   instead of returning to the top. The enhancement is scoped to those tree
   selection links and leaves direct navigation, printing and no-JavaScript
   behavior unchanged.
+- **Add-cases-to-plan picker feedback:** the plan-building page now puts
+  case results first, explains distinctly when filters match nothing and
+  when every matching case is already in the plan, offers filter clearing,
+  and annotates suites with remaining addable and already-planned counts
+  while disabling suites with nothing left to add. The filter form has
+  explicit GET submission so Enter in the search box applies it.
 - **Execution links in dashboard summaries:** latest/recent execution
   tables on the project dashboard and Arktos Drumlin home link the case
   title to the execution view in its exact plan, build, platform and case
