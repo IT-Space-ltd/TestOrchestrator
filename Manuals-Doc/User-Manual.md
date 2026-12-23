@@ -3001,8 +3001,12 @@ Arktos Drumlin pages are server-rendered and follow the shared design
 system. They support light and dark themes, visible focus states,
 text-plus-colour status encoding, semantic progress bars, keyboard
 operation for tree navigation and the execution run panel, and deep
-links that preserve selection and filters. Dialogs trap focus while open
-and return focus when closed.
+links that preserve selection and filters. When JavaScript is available,
+selecting another item in the test-case or requirements tree also restores
+the prior window and tree-pane scroll position after the server-rendered
+navigation, so users do not lose their place in long trees; direct deep
+links, print output and no-JavaScript use keep normal browser behaviour.
+Dialogs trap focus while open and return focus when closed.
 
 The interface uses no client-side SPA framework and does not require a
 browser extension. Very large trees are rendered server-side and remain

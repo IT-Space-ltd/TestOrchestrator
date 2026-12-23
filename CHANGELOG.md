@@ -397,6 +397,12 @@
   same operations without a mouse, failures are surfaced in the tree panel,
   and the create-suite action now sits directly beneath the tree filter
   guidance.
+- **Tree selection keeps its scroll position.** Selecting a suite, test
+  case, requirement group or requirement in the two-pane trees restores the
+  window and tree-pane scroll position after the server-rendered navigation
+  instead of returning to the top. The enhancement is scoped to those tree
+  selection links and leaves direct navigation, printing and no-JavaScript
+  behavior unchanged.
 - **Execution links in dashboard summaries:** latest/recent execution
   tables on the project dashboard and Arktos Drumlin home link the case
   title to the execution view in its exact plan, build, platform and case

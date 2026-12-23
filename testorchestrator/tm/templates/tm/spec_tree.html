@@ -13,7 +13,7 @@
   {% if editable %}<input class="spec-case-check" type="checkbox" draggable="false" form="spec-bulk-form"
          name="case_ids" value="{{ case.id }}" aria-label="select {{ case.identifier }}">{% endif %}
   <a class="tree-leaf spec-case-link" tabindex="-1"{% if editable %} draggable="false"{% endif %}
-     href="{{ selection_url(case_id=case.id) }}"
+     data-tree-selection-link href="{{ selection_url(case_id=case.id) }}"
      {% if selected_case and selected_case.id == case.id %}aria-current="true"{% endif %}>
     <span class="mono">{{ case.identifier }}</span>
     <span class="spec-tree-case-title">{{ case.version_row().title if case.version_row() else '—' }}</span>
@@ -36,7 +36,7 @@
     {% else %}
     <button type="button" class="tree-toggle" tabindex="-1"{% if editable %} draggable="false"{% endif %} disabled aria-hidden="true">▸</button>
     {% endif %}
-    <a class="tree-name spec-suite-link"{% if editable %} draggable="false"{% endif %} href="{{ selection_url(suite_id=node.suite.id) }}"
+    <a class="tree-name spec-suite-link"{% if editable %} draggable="false"{% endif %} data-tree-selection-link href="{{ selection_url(suite_id=node.suite.id) }}"
        {% if selected_suite and selected_suite.id == node.suite.id %}aria-current="true"{% endif %}>{{ node.suite.name }}</a>
     <span class="spec-count">{{ node.display_count }} case{{ 's' if node.display_count != 1 else '' }}</span>
     {% if node.aggregate_display_count != node.display_count %}
@@ -188,6 +188,7 @@
         {% endif %}
         {% if display_nodes or root_cases %}
         <div class="test-tree spec-tree" role="tree" aria-label="Test case tree" data-test-tree
+             data-tree-selection-scroll="tm-specification"
              {% if editable %}data-spec-dnd data-case-move-url="{{ url_for('tm.spec_cases_move', project_id=project.id) }}"
              data-csrf-token="{{ csrf_token() }}"{% endif %}>
           <ul role="presentation" class="tree-root">
