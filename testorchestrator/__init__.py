@@ -424,6 +424,9 @@ def create_app(config_object=Config) -> Flask:
     app.jinja_env.filters["localtime_short"] = (
         lambda dt: _utz.fmt_instant(dt, _utz.request_tz(),
                                     seconds=False) or "—")
+    app.jinja_env.filters["localtime_short_parts"] = (
+        lambda dt: _utz.fmt_instant_parts(dt, _utz.request_tz(),
+                                          seconds=False))
     app.jinja_env.filters["localdate"] = (
         lambda dt: _utz.fmt_local_date(dt, _utz.request_tz()) or "—")
     app.jinja_env.globals["TZ_NAME"] = _utz.request_tz_name

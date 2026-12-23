@@ -2445,6 +2445,13 @@ unless deliberately included. The directory also summarizes membership,
 test content, visible active plans and latest execution activity; plan
 counts and activity still respect per-plan access restrictions.
 
+On desktop widths the directory uses a balanced fixed-column table: the
+project identity receives the widest column, statistics stay compact and
+centered with correct singular/plural labels, and timestamps break only at
+meaningful date, zone and UTC boundaries instead of wrapping mid-value.
+Narrower containers scroll the table horizontally rather than compressing
+those columns.
+
 Open a project to use its header and tab bar. Project settings include:
 
 - general metadata and lifecycle state;

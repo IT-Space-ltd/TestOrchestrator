@@ -1,10 +1,13 @@
 """Projects list layout, filtering, privacy and theme regressions (T77)."""
 
+import html as html_lib
 import re
 from datetime import datetime
 from pathlib import Path
+import threading
 
 import pytest
+import werkzeug.serving
 
 from testorchestrator import modules
 from testorchestrator.extensions import db
@@ -30,6 +33,7 @@ SORT_ALPHA = "Alpha Sort"
 SORT_BETA = "Beta Sort"
 SORT_GAMMA = "Gamma Sort"
 EMPTY_FILTER_TEXT = "No projects match the current filters"
+EXPECTED_WIDTHS = (28, 16, 8, 12, 8, 18, 10)
 RESTRICTED_FACTS_PROJECT = "Restricted Plan Facts"
 STYLESHEET = Path(__file__).resolve().parents[1] / "testorchestrator" / \
     "static" / "css" / "app.css"
@@ -115,7 +119,7 @@ def project_list_scenario(app):
         beta = _add_project(
             "BETA", "Beta Holdout", status=TMProjectStatus.ON_HOLD,
             visibility=TMVisibility.INTERNAL, members=(TEST_MANAGER,))
-        _add_content(beta, cases=1)
+        _add_content(beta, cases=1, requirements=1)
         closed = _add_project(
             "CLS", "Closed Compliance", status=TMProjectStatus.CLOSED,
             visibility=TMVisibility.PRIVATE)
@@ -141,6 +145,11 @@ def _filter_form(html):
 def _rows(html):
     return re.findall(r'<tr class="projects-row">(?P<body>.*?)</tr>',
                       html, re.DOTALL)
+
+
+def _text(fragment):
+    return html_lib.unescape(re.sub(r"\s+", " ", re.sub(
+        r"<[^>]+>", " ", fragment))).strip()
 
 
 def _row_for(html, name):
@@ -187,6 +196,67 @@ def test_projects_list_uses_wide_enriched_modern_layout(
     assert "projects-execution-time" in alpha
     assert "Closed Compliance" in html
     assert ARCHIVED_PROJECT_NAME not in html
+
+
+def test_project_directory_counts_pluralize_and_timestamp_is_structured(
+        client, project_list_scenario):
+    login(client, ADMIN)
+    html = client.get(PROJECTS_URL).get_data(as_text=True)
+
+    beta = _row_for(html, "Beta Holdout")
+    assert re.search(
+        r'projects-member-count">1</strong>\s*'
+        r'<span class="projects-count-label">member</span>', beta)
+    beta_text = _text(beta)
+    assert "1 member" in beta_text
+    assert "1 members" not in beta_text
+    assert "1 case" in beta_text
+    assert "1 cases" not in beta_text
+    assert "1 requirement" in beta_text
+    assert "1 requirements" not in beta_text
+
+    alpha = _row_for(html, "Alpha Operations")
+    alpha_text = _text(alpha)
+    assert "2 members" in alpha_text
+    assert "3 cases" in alpha_text
+    assert "2 requirements" in alpha_text
+    assert re.search(
+        r'projects-count-label">case</span>', alpha) is None
+
+    assert 'class="projects-execution-time"' in alpha
+    segments = [_text(segment) for segment in re.findall(
+        r'<span class="projects-execution-segment[^>]*>(.*?)</span>',
+        alpha, re.DOTALL)]
+    assert segments == ["2026-03-05 12:30", "+00:00 UTC"]
+
+
+def test_project_timestamp_parts_preserve_nonutc_compliance_information(
+        client, app, project_list_scenario):
+    with app.app_context():
+        admin = User.query.filter_by(username=ADMIN).one()
+        admin.timezone = "Europe/Budapest"
+        db.session.commit()
+    login(client, ADMIN)
+
+    html = client.get(PROJECTS_URL).get_data(as_text=True)
+    alpha = _row_for(html, "Alpha Operations")
+    segments = [_text(segment) for segment in re.findall(
+        r'<span class="projects-execution-segment[^>]*>(.*?)</span>',
+        alpha, re.DOTALL)]
+    assert segments == [
+        "2026-03-05 13:30",
+        "+01:00 Europe/Budapest",
+        "UTC 2026-03-05 12:30 +00:00",
+    ]
+    created_lines = [_text(line) for line in re.findall(
+        r'<span class="projects-created-line[^>]*>(.*?)</span>',
+        alpha, re.DOTALL)]
+    assert len(created_lines) == 3
+    assert created_lines[0].startswith("Created ")
+    assert created_lines[1] == "+01:00 Europe/Budapest"
+    assert re.fullmatch(
+        r"UTC \d{4}-\d{2}-\d{2} \d{2}:\d{2} \+00:00",
+        created_lines[2])
 
 
 def test_search_matches_name_or_code_and_treats_wildcards_literally(
@@ -419,11 +489,166 @@ def test_project_list_styles_are_token_based_responsive_and_theme_safe():
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b", projects_css)
     assert "grid-template-columns" in projects_css
     assert "overflow-x: auto" in projects_css
+    assert "min-width: 60rem" in projects_css
+    assert "font-size: var(--fs-sm)" in projects_css
+    assert "padding: 0.65rem 0.75rem" in projects_css
+    assert "vertical-align: top" in projects_css
     assert "var(--panel)" in projects_css
     assert "var(--border)" in projects_css
+    for index, width in enumerate(EXPECTED_WIDTHS, start=1):
+        column_rules = re.search(
+            rf"\.projects-table th:nth-child\({index}\),\s*"
+            rf"\.projects-table td:nth-child\({index}\)\s*\{{(?P<body>[^}}]+)\}}",
+            projects_css)
+        assert column_rules, f"projects column {index} width rule missing"
+        assert f"width: {width}%" in column_rules.group("body")
+    assert ".projects-badge-list" in projects_css
+    assert ".projects-stat-head" in projects_css
+    assert ".projects-stat-cell" in projects_css
+    assert "text-align: center" in projects_css
+    assert ".projects-execution-segment" in projects_css
+    assert "white-space: nowrap" in projects_css
     assert re.search(
         r"@media \(max-width: 44rem\).*?\.projects-header\s*\{[^}]*"
         r"flex-direction:\s*column", css, re.DOTALL)
+
+def _available_chromium_executable(playwright_context):
+    """Return an installed Chromium/Chrome executable for live-browser tests."""
+    import os
+    import shutil
+
+    candidates = []
+    explicit = os.environ.get("TO_TEST_BROWSER_EXECUTABLE")
+    if explicit:
+        candidates.append(Path(explicit))
+    for command in ("chromium", "chromium-browser", "google-chrome", "chrome"):
+        resolved = shutil.which(command)
+        if resolved:
+            candidates.append(Path(resolved))
+    candidates.append(Path(playwright_context.chromium.executable_path))
+    cache = Path.home() / ".cache" / "ms-playwright"
+    if cache.is_dir():
+        candidates.extend(sorted(
+            cache.glob("chromium-*/chrome-linux*/chrome"), reverse=True))
+        candidates.extend(sorted(
+            cache.glob("chromium-*/chrome-linux/chrome"), reverse=True))
+        candidates.extend(sorted(
+            cache.glob(
+                "chromium_headless_shell-*/chrome-headless-shell-linux*/"
+                "chrome-headless-shell"),
+            reverse=True))
+    for candidate in candidates:
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    return None
+
+
+def test_browser_project_directory_table_geometry(
+        app, project_list_scenario):
+    """Live-browser regression for the balanced fixed-column directory."""
+    with app.app_context():
+        admin = User.query.filter_by(username=ADMIN).one()
+        admin.timezone = "Europe/Budapest"
+        db.session.commit()
+    pytest.importorskip("playwright.sync_api", reason="playwright not installed")
+    from playwright.sync_api import sync_playwright
+
+    server = werkzeug.serving.make_server("127.0.0.1", 0, app)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with sync_playwright() as playwright_context:
+            executable = _available_chromium_executable(playwright_context)
+            if not executable:
+                pytest.skip("no Chromium/Chrome executable available")
+            browser = playwright_context.chromium.launch(
+                headless=True, executable_path=executable,
+                args=["--no-sandbox"])
+            page = browser.new_page(viewport={"width": 1366, "height": 760})
+            try:
+                page.goto(f"{base_url}/login")
+                page.fill("input[name=username]", ADMIN)
+                page.fill("input[name=password]", "TestPassword-12345")
+                page.click("button[type=submit],input[type=submit]")
+                page.wait_for_timeout(300)
+                page.goto(f"{base_url}{PROJECTS_URL}")
+                page.wait_for_load_state("networkidle")
+                table_width = page.locator(".projects-table").bounding_box()["width"]
+                header_widths = [
+                    cell.bounding_box()["width"]
+                    for cell in page.locator(".projects-table th").all()]
+                wrap_width = page.locator(
+                    ".projects-table-wrap").bounding_box()["width"]
+                assert table_width <= wrap_width + 1
+                assert len(header_widths) == len(EXPECTED_WIDTHS)
+                for actual, expected in zip(header_widths, EXPECTED_WIDTHS):
+                    assert abs((actual / table_width) - (expected / 100)) < 0.015
+                assert header_widths[0] == max(header_widths)
+                header_heights = [
+                    cell.bounding_box()["height"]
+                    for cell in page.locator(".projects-table th").all()]
+                assert abs(header_heights[4] - header_heights[0]) <= 1
+                vertical_alignment = page.eval_on_selector_all(
+                    ".projects-table th,.projects-table td",
+                    "cells => cells.map(cell => getComputedStyle(cell).verticalAlign)")
+                assert vertical_alignment
+                assert set(vertical_alignment) == {"top"}
+
+                alpha = page.locator(
+                    ".projects-row", has_text="Alpha Operations").first
+                badge_boxes = [
+                    badge.bounding_box()
+                    for badge in alpha.locator(".projects-badge-list .badge").all()]
+                assert len(badge_boxes) == 2
+                assert abs(badge_boxes[0]["y"] - badge_boxes[1]["y"]) <= 1
+                beta = page.locator(
+                    ".projects-row", has_text="Beta Holdout").first
+                beta_badge_boxes = [
+                    badge.bounding_box()
+                    for badge in beta.locator(".projects-badge-list .badge").all()]
+                assert len(beta_badge_boxes) == 2
+                assert abs(beta_badge_boxes[0]["y"] -
+                           beta_badge_boxes[1]["y"]) <= 1
+
+                latest_cell = alpha.locator(".projects-latest-cell")
+                latest_box = latest_cell.bounding_box()
+                segment_boxes = [
+                    segment.bounding_box() for segment in
+                    alpha.locator(".projects-execution-segment").all()]
+                assert len(segment_boxes) == 3
+                assert segment_boxes[0]["y"] < segment_boxes[1]["y"]
+                for box in segment_boxes:
+                    assert box["x"] >= latest_box["x"]
+                    assert box["x"] + box["width"] <= (
+                        latest_box["x"] + latest_box["width"] + 1)
+
+                identity_box = alpha.locator(
+                    ".projects-cell-identity").bounding_box()
+                created_boxes = [
+                    line.bounding_box() for line in
+                    alpha.locator(".projects-created-line").all()]
+                assert len(created_boxes) == 3
+                assert created_boxes[0]["y"] < created_boxes[1]["y"]
+                for box in created_boxes:
+                    assert box["x"] >= identity_box["x"]
+                    assert box["x"] + box["width"] <= (
+                        identity_box["x"] + identity_box["width"] + 1)
+
+                member_count = alpha.locator(".projects-count-inline").first
+                member_text = " ".join(member_count.inner_text().split())
+                assert member_text == "2 members"
+                member_boxes = [
+                    part.bounding_box() for part in
+                    member_count.locator("strong,span").all()]
+                assert abs(member_boxes[0]["y"] - member_boxes[1]["y"]) <= 1
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
 
 def test_project_components_use_readable_tokens_in_light_and_dark_themes():
     css = STYLESHEET.read_text(encoding="utf-8")

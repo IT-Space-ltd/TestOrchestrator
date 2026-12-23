@@ -66,9 +66,9 @@
           <tr>
             <th scope="col"><a class="projects-sort-link" href="{{ url_for('tm.projects', sort='name', direction='desc' if sort == 'name' and direction == 'asc' else 'asc', page=1, **query_args) }}">Project{% if sort == 'name' %}{% if direction == 'asc' %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
             <th scope="col"><a class="projects-sort-link" href="{{ url_for('tm.projects', sort='status', direction='desc' if sort == 'status' and direction == 'asc' else 'asc', page=1, **query_args) }}">Lifecycle{% if sort == 'status' %}{% if direction == 'asc' %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
-            <th scope="col">Members</th>
-            <th scope="col">Content</th>
-            <th scope="col">Active plans</th>
+            <th scope="col" class="projects-stat-head">Members</th>
+            <th scope="col" class="projects-stat-head">Content</th>
+            <th scope="col" class="projects-stat-head">Active plans</th>
             <th scope="col">Latest execution</th>
             <th scope="col"><a class="projects-sort-link" href="{{ url_for('tm.projects', sort='owner', direction='desc' if sort == 'owner' and direction == 'asc' else 'asc', page=1, **query_args) }}">Owner{% if sort == 'owner' %}{% if direction == 'asc' %} ↑{% else %} ↓{% endif %}{% endif %}</a></th>
           </tr>
@@ -81,26 +81,51 @@
               <div class="projects-identity">
                 <span class="mono projects-code">{{ project.code }}</span>
                 <a class="projects-name" href="{{ url_for('tm.project_detail', project_id=project.id) }}">{{ project.name }}</a>
-                <span class="projects-created muted">Created {{ project.created_at|localtime_short }}</span>
+                {% set created_parts = project.created_at|localtime_short_parts %}
+                <span class="projects-created muted">
+                  <span class="projects-created-line">Created {{ created_parts[0] }}</span>
+                  <span class="projects-created-line">{{ created_parts[1] }}</span>
+                  {% if created_parts|length > 2 %}
+                  <span class="projects-created-line">{{ created_parts[2] }}</span>
+                  {% endif %}
+                </span>
               </div>
             </td>
             <td>
-              <div class="projects-badge-stack">
+              <div class="projects-badge-list">
                 <span class="badge projects-status-badge{% if project.status.value == 'active' %} success{% elif project.status.value == 'archived' %} danger{% else %} warning{% endif %}">{{ project.status.label }}</span>
                 <span class="badge projects-visibility-badge">{{ "Internal" if project.visibility.value == "internal" else "Private" }}</span>
               </div>
             </td>
-            <td><strong class="projects-member-count">{{ row.member_count }}</strong> <span class="projects-count-label">members</span></td>
-            <td>
+            <td class="projects-stat-cell projects-members-cell">
+              <span class="projects-count-inline">
+                <strong class="projects-member-count">{{ row.member_count }}</strong>
+                <span class="projects-count-label">{{ "member" if row.member_count == 1 else "members" }}</span>
+              </span>
+            </td>
+            <td class="projects-stat-cell projects-content-cell">
               <div class="projects-content-counts">
-                <span><strong class="projects-count-value">{{ row.case_count }}</strong> cases</span>
-                <span><strong class="projects-count-value">{{ row.requirement_count }}</strong> requirements</span>
+                <span class="projects-content-count">
+                  <strong class="projects-count-value">{{ row.case_count }}</strong>
+                  <span class="projects-count-label">{{ "case" if row.case_count == 1 else "cases" }}</span>
+                </span>
+                <span class="projects-content-count">
+                  <strong class="projects-count-value">{{ row.requirement_count }}</strong>
+                  <span class="projects-count-label">{{ "requirement" if row.requirement_count == 1 else "requirements" }}</span>
+                </span>
               </div>
             </td>
-            <td><strong class="projects-plan-count">{{ row.active_plan_count }}</strong></td>
-            <td>
+            <td class="projects-stat-cell projects-plans-cell"><strong class="projects-plan-count">{{ row.active_plan_count }}</strong></td>
+            <td class="projects-latest-cell">
               {% if row.latest_execution_at %}
-              <span class="projects-execution-time">{{ row.latest_execution_at|localtime_short }}</span>
+              {% set timestamp_parts = row.latest_execution_at|localtime_short_parts %}
+              <span class="projects-execution-time">
+                <span class="projects-execution-segment projects-execution-clock">{{ timestamp_parts[0] }}</span>
+                <span class="projects-execution-segment projects-execution-zone">{{ timestamp_parts[1] }}</span>
+                {% if timestamp_parts|length > 2 %}
+                <span class="projects-execution-segment projects-execution-utc">{{ timestamp_parts[2] }}</span>
+                {% endif %}
+              </span>
               {% else %}
               <span class="muted projects-no-execution">No executions</span>
               {% endif %}

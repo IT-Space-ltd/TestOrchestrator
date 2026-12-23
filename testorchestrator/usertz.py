@@ -219,6 +219,28 @@ def _is_utc_zone(tz) -> bool:
         return False
 
 
+def fmt_instant_parts(dt, tz: ZoneInfo, seconds: bool = True) -> list[str]:
+    """Compliance display instant split at meaningful presentation boundaries.
+
+    The first part is the local date/time, the second its numeric offset and
+    zone name, and non-UTC zones add the same instant in UTC as a third part.
+    Joined with the legacy separators this is exactly ``fmt_instant``; tables
+    can instead keep each part on a controlled unbroken line.
+    """
+    local = to_local(dt, tz)
+    if local is None:
+        return []
+    pattern = "%Y-%m-%d %H:%M:%S" if seconds else "%Y-%m-%d %H:%M"
+    parts = [
+        local.strftime(pattern),
+        f"{_offset_str(local)} {zone_display_name(tz)}",
+    ]
+    if not _is_utc_zone(tz):
+        utc = _aware_utc(dt).astimezone(timezone.utc)
+        parts.append(f"UTC {utc.strftime(pattern)} +00:00")
+    return parts
+
+
 def fmt_instant(dt, tz: ZoneInfo, seconds: bool = True) -> str:
     """Compliance display form: local clock time, numeric offset and zone
     name; non-UTC zones also carry the same instant once in UTC.
@@ -229,16 +251,13 @@ def fmt_instant(dt, tz: ZoneInfo, seconds: bool = True) -> str:
     implied or hidden in metadata. When the display zone itself is UTC the
     two representations would be identical, so the instant is rendered once.
     """
-    local = to_local(dt, tz)
-    if local is None:
+    parts = fmt_instant_parts(dt, tz, seconds=seconds)
+    if not parts:
         return ""
-    pattern = "%Y-%m-%d %H:%M:%S" if seconds else "%Y-%m-%d %H:%M"
-    local_text = (f"{local.strftime(pattern)} {_offset_str(local)} "
-                  f"{zone_display_name(tz)}")
-    if _is_utc_zone(tz):
+    local_text = f"{parts[0]} {parts[1]}"
+    if len(parts) == 2:
         return local_text
-    utc = _aware_utc(dt).astimezone(timezone.utc)
-    return f"{local_text} · UTC {utc.strftime(pattern)} +00:00"
+    return f"{local_text} · {parts[2]}"
 
 
 def fmt_local_date(dt, tz: ZoneInfo) -> str:

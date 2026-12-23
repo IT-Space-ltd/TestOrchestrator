@@ -449,7 +449,9 @@
   server-side pagination. Rows include member, test-case, requirement,
   visible active-plan and latest-execution facts without weakening project
   or plan visibility rules, and empty states keep the prominent New project
-  action.
+  action. The directory table uses balanced fixed columns that fit the
+  desktop workspace, compact centered counts with correct singular/plural
+  labels, inline lifecycle/visibility badges and controlled timestamp lines.
 - **Drumlin administration form redesign:** the fifteen Arktos Drumlin
   administration destinations now use the same wide settings layout as the
   system settings hub. Attachment, storage, workflow, project-option, copy,
