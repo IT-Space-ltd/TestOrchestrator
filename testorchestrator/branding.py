@@ -9,7 +9,7 @@ PRODUCT_DISPLAY_NAME = "Arktos Cryosphere"
 TM_DISPLAY_NAME = "Arktos Drumlin"
 TO_DISPLAY_NAME = "Arktos Firn"
 
-# Concise naming facts used by the all-role About page/dialog. The module
+# Concise naming facts used by the all-role About page. The module
 # purpose sentences are also the module registry descriptions, so the About
 # explanation and System → Modules cannot disagree about what a module does.
 PRODUCT_SUMMARY = (

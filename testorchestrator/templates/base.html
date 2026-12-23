@@ -147,7 +147,6 @@
               </select>
             </li>
             <a role="menuitem" href="{{ url_for('auth.account') }}" id="account-menu-item">My account</a>
-            <a role="menuitem" href="{{ url_for('main.about') }}" id="about-menu-item">About</a>
           </li>
           <li role="none">
             <form method="post" action="{{ url_for('auth.logout') }}">
@@ -194,15 +193,7 @@
 </div>
 
 {% if current_user.is_authenticated %}
-<div class="dialog-backdrop" id="about-dialog" role="dialog" aria-modal="true"
-     aria-labelledby="about-title" hidden>
-  <div class="dialog-panel">
-    {% set from_dialog = True %}
-    {% include "main/_about_content.html" %}
-  </div>
-</div>
 <script src="{{ url_for('static', filename='js/user-menu.js') }}" defer></script>
-<script src="{{ url_for('static', filename='js/about.js') }}" defer></script>
 {% if tm_project_nav is defined and tm_project_nav %}
 <script src="{{ url_for('static', filename='js/test-tree.js') }}" defer></script>
 {% endif %}

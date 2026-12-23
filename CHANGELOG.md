@@ -707,16 +707,16 @@
   operational-log retention, audit-review and reconciliation configuration
   alongside the existing suite and module destinations.
 - **Administration About entry.** The Administration sidebar now includes
-  About directly after Licence, opening the same product and release
-  information as the existing user-menu About dialog in a full page. The
-  user-menu entry remains as a second access path for every signed-in role.
+  About directly after Licence, opening product and release information in
+  a full page. The user menu no longer duplicates that entry; `/about`
+  remains directly available to every signed-in role.
 - **Duplicate Settings About destination removed.** Settings → General no
   longer offers a second About entry. The legacy `/system/about` address
   redirects administrators to the canonical shared About page instead of
   exposing a separate broken settings page.
-- **About naming explanations.** The shared About page and user-menu dialog
-  now explain the Arktos Cryosphere suite name and the meaning of the
-  Drumlin and Firn module names. Drumlin is identified as the manual and
+- **About naming explanations.** The shared About page now explains the
+  Arktos Cryosphere suite name and the meaning of the Drumlin and Firn
+  module names. Drumlin is identified as the manual and
   hybrid test-management module and Firn as the automated test-orchestration
   module, with the current module on/off state shown so disabled
   functionality is not presented as active. The naming copy is centralized

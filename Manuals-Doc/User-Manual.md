@@ -149,12 +149,11 @@ The left sidebar is the whole application:
 - **Administration** (administrators only) — a collapsible menu with a
   nested **Settings** submenu grouped into General, Drumlin and Firn
   sections plus Audit, Operational Logs, Third-party notices & licences,
-  Changelog, Licence, and About directly beneath it. The user menu also
-  keeps an About shortcut as a second access path for every signed-in role.
+  Changelog, Licence, and About directly beneath it.
 
-The About page and dialog show the product, company, version and build,
-plus a concise explanation of the Cryosphere, Drumlin and Firn names.
-They also show whether each module is currently enabled or disabled.
+The About page shows the product, company, version and build, plus a
+concise explanation of the Cryosphere, Drumlin and Firn names. It also
+shows whether each module is currently enabled or disabled.
 
 In both project workspaces, data-heavy working screens — lists, tables,
 trees, detail and report pages — use the available content width rather

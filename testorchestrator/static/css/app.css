@@ -158,7 +158,7 @@ a { color: var(--accent); }
 
 .muted { color: var(--muted); }
 
-/* About dialog */
+/* Shared dialog panels */
 .dialog-backdrop {
   position: fixed;
   inset: 0;

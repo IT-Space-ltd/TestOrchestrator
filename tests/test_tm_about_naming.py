@@ -11,7 +11,7 @@ from tests.conftest import login
 
 
 ABOUT_PATH = "/about"
-NOTICES_PATH = "/about/notices"
+ALL_USERNAMES = ("admin", "test_manager", "tester", "po")
 NAMING_HEADING = "Product and module names"
 ENABLED_STATE_TEXT = "currently enabled"
 DISABLED_STATE_TEXT = "currently disabled"
@@ -57,8 +57,9 @@ EXPECTED_NAME_FACTS = (
 )
 
 
-def test_about_page_explains_product_and_module_names(client):
-    login(client, "tester")
+@pytest.mark.parametrize("username", ALL_USERNAMES)
+def test_about_page_explains_product_and_module_names(client, username):
+    login(client, username)
 
     page = client.get(ABOUT_PATH)
     assert page.status_code == 200
@@ -72,15 +73,13 @@ def test_about_page_explains_product_and_module_names(client):
         assert fact in text
 
 
-def test_about_dialog_and_full_page_share_naming_content(client):
+def test_about_content_is_not_duplicated_into_shell(client):
     login(client, "tester")
 
     shell = client.get("/")
     assert shell.status_code == 200
     shell_text = _visible_text(shell.get_data(as_text=True))
-    assert NAMING_HEADING in shell_text
-    for fact in EXPECTED_NAME_FACTS:
-        assert fact in shell_text
+    assert NAMING_HEADING not in shell_text
 
     full_page = client.get(ABOUT_PATH)
     assert full_page.status_code == 200
@@ -93,7 +92,8 @@ def test_about_dialog_and_full_page_share_naming_content(client):
 def test_about_module_enabled_states_are_explicit_and_current(client, app):
     login(client, "tester")
 
-    initial = _about_naming_html(client.get("/").get_data(as_text=True))
+    initial = _about_naming_html(
+        client.get(ABOUT_PATH).get_data(as_text=True))
     assert initial.count(ENABLED_STATE_TEXT) == 1
     assert initial.count(DISABLED_STATE_TEXT) == 1
 
@@ -102,7 +102,8 @@ def test_about_module_enabled_states_are_explicit_and_current(client, app):
                             reason="enable Drumlin for about-state test")
         modules.invalidate_cache()
 
-    enabled = _about_naming_html(client.get("/").get_data(as_text=True))
+    enabled = _about_naming_html(
+        client.get(ABOUT_PATH).get_data(as_text=True))
     assert enabled.count(ENABLED_STATE_TEXT) == 2
     assert DISABLED_STATE_TEXT not in enabled
 
@@ -111,7 +112,7 @@ def test_about_module_enabled_states_are_explicit_and_current(client, app):
                             reason="disable Firn for about-state test")
         modules.invalidate_cache()
 
-    platform_page = client.get(NOTICES_PATH)
+    platform_page = client.get(ABOUT_PATH)
     assert platform_page.status_code == 200
     platform_html = _about_naming_html(platform_page.get_data(as_text=True))
     assert platform_html.count(ENABLED_STATE_TEXT) == 1

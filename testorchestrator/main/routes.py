@@ -31,16 +31,6 @@ LOGO_APPROVED = True
 LOGO_STATIC_PATH = "branding/iT-space-logo.png"
 
 
-@main_bp.app_context_processor
-def inject_about_context():
-    """Make About content available in every authenticated template so the
-    in-app About dialog renders server-side with no extra request (AB03)."""
-
-    if not current_user.is_authenticated:
-        return {}
-    return {"about": about_context()}
-
-
 def about_context():
     return {
         "app_name": APP_NAME,
@@ -201,13 +191,13 @@ def dashboard_data():
 @main_bp.route("/about")
 @login_required
 def about():
-    """Dedicated About page — same content as the in-app About dialog.
+    """Dedicated About page.
 
     Reachable by every authenticated role (AB01). Rendering it performs no
     network access of its own (AB03).
     """
 
-    return render_template("main/about.html")
+    return render_template("main/about.html", about=about_context())
 
 
 @main_bp.route("/about/notices")

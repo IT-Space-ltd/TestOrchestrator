@@ -596,8 +596,6 @@ def test_administration_sidebar_direct_entries_are_stable(client):
     text = page.get_data(as_text=True)
     administration = _administration_details(text)
 
-    assert ('<a role="menuitem" href="/about" id="about-menu-item">'
-            'About</a>') in text
     assert _summary_text(administration) == "Administration"
     items = _administration_direct_items(administration)
     assert len(items) == len(EXPECTED_ADMINISTRATION_SIDEBAR_ENTRIES) + 1
@@ -607,6 +605,28 @@ def test_administration_sidebar_direct_entries_are_stable(client):
     actual = [(link.attrs.get("href"), link.text())
               for link in [_direct_link(item) for item in items[1:]]]
     assert actual == list(EXPECTED_ADMINISTRATION_SIDEBAR_ENTRIES)
+
+
+def test_user_menu_omits_duplicate_about_entry_and_dialog(client):
+    login(client, "admin")
+
+    page = client.get("/")
+    assert page.status_code == 200
+    text = page.get_data(as_text=True)
+    menu_match = re.search(
+        r'<ul id="user-menu-list".*?</ul>', text, re.DOTALL)
+    assert menu_match is not None
+    menu = menu_match.group(0)
+
+    assert 'id="account-menu-item"' in menu
+    assert "Sign out" in menu
+    assert 'id="about-menu-item"' not in menu
+    assert 'href="/about"' not in menu
+    assert ">About</a>" not in menu
+    assert 'id="about-dialog"' not in text
+    assert 'id="about-close"' not in text
+    assert "js/about.js" not in text
+    assert not Path("testorchestrator/static/js/about.js").exists()
 
 
 def _settings_details(text):

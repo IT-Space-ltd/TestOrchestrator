@@ -24,11 +24,10 @@ def test_ab01_every_role_can_open_about(client, login_as, role):
     login_as(role)
     page = client.get("/")
     assert page.status_code == 200
-    # About entry point present in the user menu for this role.
-    assert b'id="about-menu-item"' in page.data
-    assert b">About</a>" in page.data
-    # In-app dialog markup is rendered for this role.
-    assert b'id="about-dialog"' in page.data
+    # The duplicate user-menu entry and shell dialog are retired; the
+    # canonical full page remains directly reachable for every role.
+    assert b'id="about-menu-item"' not in page.data
+    assert b'id="about-dialog"' not in page.data
     assert client.get("/about").status_code == 200
 
 
@@ -155,17 +154,12 @@ def test_ab05_third_party_notices_readable(client, login_as):
     assert client.get(match.group(1)).status_code == 200
 
 
-# AB06 — local logo, alt text, keyboard-accessible dialog markup.
-def test_ab06_logo_and_dialog_accessibility(client, login_as):
+# AB06 — local logo, alt text, and labelled About content.
+def test_ab06_logo_and_content_accessibility(client, login_as):
     login_as("tester")
-    html = client.get("/").data.decode()
+    html = client.get("/about").data.decode()
     assert 'alt="IT-Space Kft. logo"' in html
-    # Dialog semantics + focus management hooks.
-    assert 'role="dialog"' in html
-    assert 'aria-modal="true"' in html
     assert 'aria-labelledby="about-title"' in html
-    # Close control is a real button (keyboard operable).
-    assert 'id="about-close"' in html
     # Logo is packaged locally — src stays on-origin.
     logo_src = re.search(
         r'alt="IT-Space Kft\. logo"[^>]*src="([^"]+)"|src="([^"]+)"[^>]*alt="IT-Space Kft\. logo"',
