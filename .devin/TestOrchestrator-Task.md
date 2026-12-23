@@ -117,6 +117,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T106 | FIX: drag-and-drop broken by interactive-suppression — rows are draggable but their entire visible body is a link, so every drag start is cancelled; use child-level draggable=false pattern and regression-test drags starting ON the row body | pending | 0 |  |
 | T107 | FIX: selecting a case or requirement in the tree jumps to the top of the page — preserve/restore scroll position across the selection navigation in spec and requirement trees | pending | 0 |  |
 | T108 | UI: remove the About item from the user menu — canonical About lives in the Administration sidebar group since T95 | pending | 0 |  |
+| T109 | UI: project directory table alignment — columns misaligned and unbalanced in the projects list (name cramped, badges stacking, awkward numeric+label wrapping) | pending | 0 |  |
 
 ## Task details
 
@@ -2575,3 +2576,35 @@ existed for it — but carefully: if the dialog markup/script is still
 used by another surface (check the sidebar About entry implementation
 from T95), keep what is shared. Update structural navigation
 regression pins.
+
+### T109
+
+User review feedback 2026-12-22 (screenshot): "Align it correctly" on
+the project directory.
+
+Visible defects in the T77-redesigned table:
+
+- Column widths unbalanced: the Project column (the primary identity:
+  code, linked name, created date) renders cramped while Members,
+  Content, Active plans columns take disproportionate space.
+- Cell/header alignment inconsistency: multi-line cells (Active +
+  Private badges stacked, "7 cases / 3 requirements" stacked) push
+  row content out of vertical alignment against single-line headers.
+- Numeric+label rendering reads awkwardly: "1 members" (singular
+  plural broken), counts glued to their labels.
+- The "Latest execution" timestamp wraps to two lines mid-value.
+
+Required:
+
+- Rebalance columns: project identity gets the generous share;
+  numeric/stat columns are compact and right-aligned or neatly
+  centered per the design system; no mid-value wrapping in
+  timestamps.
+- Consistent vertical alignment within rows (top-aligned consistently
+  or middle-aligned consistently — one scheme, applied).
+- Fix pluralization: "1 member"/"N members" properly.
+- Keep the sortable headers, quick search, badges and archive filter
+  behavior from T77 intact.
+- Use the design-system table conventions consistently with the other
+  redesigned tables (T93/T96) — the three tables should look like
+  one product.
