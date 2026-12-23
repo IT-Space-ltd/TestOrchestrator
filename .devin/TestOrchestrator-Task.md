@@ -118,6 +118,8 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T107 | FIX: selecting a case or requirement in the tree jumps to the top of the page — preserve/restore scroll position across the selection navigation in spec and requirement trees | pending | 0 |  |
 | T108 | UI: remove the About item from the user menu — canonical About lives in the Administration sidebar group since T95 | pending | 0 |  |
 | T109 | UI: project directory table alignment — columns misaligned and unbalanced in the projects list (name cramped, badges stacking, awkward numeric+label wrapping) | pending | 0 |  |
+| T110 | FIX: unreviewed-audit count mismatch — plans and builds show 'N unreviewed audit entries' but the record history view lists no entries at all | pending | 0 |  |
+| T111 | UI: execution progress visualization — replace the bare status-count badges row with a proper chart plus legends | pending | 0 |  |
 
 ## Task details
 
@@ -2608,3 +2610,63 @@ Required:
 - Use the design-system table conventions consistently with the other
   redesigned tables (T93/T96) — the three tables should look like
   one product.
+
+### T110
+
+User review feedback 2026-12-22 (two screenshots): plan detail shows
+"2 unreviewed audit entries in the plan period" with a "History of
+this record" button, and the builds table shows "2 unreviewed" with
+History — but clicking through shows NO entries at all. Count/query
+mismatch: the unreviewed-count logic and the history-tab query
+disagree about what is in scope.
+
+Investigate both queries precisely: the unreviewed counters
+(plan_unreviewed_count / build_unreviewed_count in the audit review
+module) vs the object-history query behind record_history.html.
+Candidate causes to check rigorously: period scoping (count uses the
+plan period while history uses object-linked entries only), object+
+children linkage (entries for entries/executions/versions linked to
+the plan or build must resolve into the same object graph the history
+enumerates), project scoping, outcome/source filtering, and
+permission-based filtering differences. The count badge and the
+history list MUST agree — if the history genuinely cannot list some
+entries in the count (e.g. system-level events in the period), the UI
+must either make the count scope honest or the history view must
+cover them.
+
+Add regression tests: seed audit entries in a plan period, assert the
+badge count equals the number of entries the history view actually
+lists. GX-REV-08/09 semantics govern which behavior is correct —
+read the spec section before choosing the fix direction.
+
+### T111
+
+User review feedback 2026-12-22 (screenshot of the Progress section):
+"This should be a chart" — clarified: with LEGENDS, not history.
+
+Current state: a bare row of count badges (4 not run, 8 passed,
+1 failed, 1 blocked, 0 skipped — of 14 execution units). Required: a
+proper visual chart of the execution progress with a clear legend.
+
+Constraints (load-bearing):
+
+- No new front-end libraries; CSP stays script-src 'self'. Render as
+  inline SVG server-side (preferred — zero JS dependency, print-safe)
+  or vanilla JS drawing; follow whichever charting pattern already
+  exists in the codebase if there is one.
+- Chart type: horizontal stacked bar or donut — whichever reads
+  better for proportional status distribution; a stacked bar is the
+  safer default for execution progress.
+- Legend: every status with its color, count, and percentage;
+  colors must match the status colors already used across the
+  product (passed/failed/blocked/not run/skipped semantics must stay
+  consistent with the rest of the UI). Statuses with zero count may
+  be omitted from the chart but their absence must not confuse the
+  legend — decide and apply one rule consistently.
+- Accessibility: the chart is decorative duplication of the numeric
+  data — the counts must remain available as text (visually
+  integrated or visually-hidden table/list), proper aria labeling on
+  the SVG.
+- Print-friendly: vector rendering, no runtime dependency.
+- Apply wherever this progress summary appears (plan detail and any
+  other surface sharing the component — check builds/report views).
