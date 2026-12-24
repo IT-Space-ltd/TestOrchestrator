@@ -121,6 +121,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T110 | FIX: unreviewed-audit count mismatch — plans and builds show 'N unreviewed audit entries' but the record history view lists no entries at all | done | 2 | Done: plan/build unreviewed badges, plan/build review narrowing and record-history queries now resolve the same stable object graph. Record history matches object identity rather than a divergent object-type vocabulary, so canonical test_case/test_case_version and linked evidence rows counted by badges are listable; object-narrowed reviews retain object-linked legacy rows with blank project correlation. Regression coverage proves two canonical child entries counted on plan/build badges appear as the same two browser history rows, and build evidence is covered consistently by review scope, badge counts and history. External heavyweight verification PASSED 2026-12-23T16:11:46+01:00: py_compile of the two changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1063 passed in 957.87s with 158 warnings limited to pre-existing deprecation/test-collection categories, and memory-capped SonarLint scanned 506 files with 0 file errors, no Major-or-higher findings and no findings in the changed Python files; four scan-wide gate-passing Minor/Low python:S7504 diagnostics remain in unchanged audit-integrity, ingest, operational-log-integrity and API files. CHANGELOG and tracker updated; no schema migration. Caveats: regression evidence is server-rendered/query-contract coverage rather than browser-pixel inspection; migration-chain evidence is fresh SQLite although no migration was added. No known in-scope functional gap. |
 | T111 | UI: execution progress visualization — replace the bare status-count badges row with a proper chart plus legends | done | 2 | Done: shared server-rendered inline-SVG stacked execution-status distribution finalized with contiguous proportional geometry, existing status-token colors, print color preservation, accessible numeric text and zero-inclusive color/count/percentage legend. Applied on plan detail, current-build execution screen and printout, plus plan-status, query-metrics, automation-coverage and release-readiness reports; no script/front-end dependency or schema migration. External heavyweight verification PASSED 2026-12-23T17:13:57+01:00 before the finalize-only execution-surface completion: py_compile 3 changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1068 passed in 946.86s with 158 pre-existing deprecation/test-collection warnings, and memory-capped SonarLint scanned 508 files with 0 file errors, no Major-or-higher findings and no changed-Python findings; four scan-wide gate-passing Minor/Low python:S7504 diagnostics remain in unchanged pre-existing files. Finalize review caught the missed current-build chip row, extended the same macro to execute and print while preserving machine-readable count attributes, then passed py_compile, targeted Jinja parses, 19 focused progress/execution/template-lint tests in 16.78s and 4 result-definition tests in 4.65s. Caveats: server-rendered/static-CSS contract evidence rather than browser-pixel review; fresh-SQLite migration evidence although no migration; heavyweight suite and Sonar gate predate only that small finalize template/CSS/test completion. No known in-scope functional gap. |
 | T112 | UI: add-cases-to-plan page UX hardening — empty states are misleading: suites remain selectable when all their cases are already in the plan, and filter-no-match vs everything-added are indistinguishable | done | 3 | Done: add-cases-to-plan picker finalized. Filter-matching cases are classified server-side as addable, already planned or unavailable; the cases outcome now precedes suite bulk selection; distinct empty states cover no project cases, filter-no-match, everything-matching-already-planned and currently ineligible matches with filter-clearing actions where applicable; suites show remaining-addable and already-planned counts and are disabled with explicit reasons when nothing can be added; the explicit GET filter form preserves standard Enter-key submission. CHANGELOG, user manual and implementation tracker updated. No schema migration. External heavyweight verification PASSED 2026-12-23T18:43:14+01:00 after the Sonar cognitive-complexity/nested-conditional repair: py_compile of the two changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1073 passed in 1013.52s with 158 warnings limited to pre-existing deprecation/test-collection categories, and memory-capped SonarLint scanned 509 files with 0 file errors, no Major-or-higher findings and no findings in changed Python files; four scan-wide gate-passing Minor/Low python:S7504 diagnostics remain in unchanged pre-existing audit-integrity, ingest, operational-log-integrity and API files. Caveats: keyboard behavior is evidenced by the explicit HTML GET form and server-rendered markup contract rather than live-browser pixel testing; migration-chain evidence is fresh SQLite although no migration was added. No known in-scope functional gap. |
+| T113 | FIX: sidebar scroll position resets to top on every navigation — preserve the sidebar scroll offset across page loads | pending | 0 |  |
 
 ## Task details
 
@@ -2703,3 +2704,33 @@ found:
 - Regression test: a plan containing all cases renders the
   everything-added state; a filtered-no-match state is distinct;
   suite rows reflect remaining addable counts.
+
+### T113
+
+User review feedback 2026-12-23: "When I select an option from the
+sidebar the sidebar jumps to the top, not staying in the position."
+
+Same interaction class as T107 (tree selection scroll loss) but for
+the main sidebar: navigation triggers a full page load, the sidebar
+scroll container resets to the top, and users deep in a long sidebar
+(Administration > Settings groups, project navigation) lose their
+place on every click. Especially painful now that the settings groups
+added many entries.
+
+Required:
+
+- Preserve the sidebar scroll position across navigations:
+  sessionStorage-capture before unload / restore on load, or whatever
+  approach T107 established for the tree pages — reuse the same
+  mechanism if one was built (check what T107 implemented first and
+  share the implementation rather than forking it).
+- Restoration must be immediate enough to avoid visible jump-flash
+  (restore before paint where feasible — e.g. small inline-free
+  deferred script reading the stored position as the sidebar renders;
+  CSP stays script-src self).
+- Scope to the sidebar scroll container only; must not interfere with
+  main content scroll behavior, anchor navigation, or print views.
+- Disclosure open/close states are already cookie-persisted — do not
+  break that mechanism; scroll memory composes with it.
+- Honest no-JS behavior: default browser behavior (top) is acceptable
+  without JavaScript.
