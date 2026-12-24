@@ -123,6 +123,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T112 | UI: add-cases-to-plan page UX hardening — empty states are misleading: suites remain selectable when all their cases are already in the plan, and filter-no-match vs everything-added are indistinguishable | done | 3 | Done: add-cases-to-plan picker finalized. Filter-matching cases are classified server-side as addable, already planned or unavailable; the cases outcome now precedes suite bulk selection; distinct empty states cover no project cases, filter-no-match, everything-matching-already-planned and currently ineligible matches with filter-clearing actions where applicable; suites show remaining-addable and already-planned counts and are disabled with explicit reasons when nothing can be added; the explicit GET filter form preserves standard Enter-key submission. CHANGELOG, user manual and implementation tracker updated. No schema migration. External heavyweight verification PASSED 2026-12-23T18:43:14+01:00 after the Sonar cognitive-complexity/nested-conditional repair: py_compile of the two changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1073 passed in 1013.52s with 158 warnings limited to pre-existing deprecation/test-collection categories, and memory-capped SonarLint scanned 509 files with 0 file errors, no Major-or-higher findings and no findings in changed Python files; four scan-wide gate-passing Minor/Low python:S7504 diagnostics remain in unchanged pre-existing audit-integrity, ingest, operational-log-integrity and API files. Caveats: keyboard behavior is evidenced by the explicit HTML GET form and server-rendered markup contract rather than live-browser pixel testing; migration-chain evidence is fresh SQLite although no migration was added. No known in-scope functional gap. |
 | T113 | FIX: sidebar scroll position resets to top on every navigation — preserve the sidebar scroll offset across page loads | in_progress | 1 |  |
 | T114 | FEATURE: project-independent Reports menu in the Drumlin sidebar — cross-project reporting surface paralleling Arktos Firn's top-level Reports entry | pending | 0 |  |
+| T115 | FEATURE: full end-to-end integration test spanning both modules — Drumlin test management and Firn orchestration, information flow, remote execution, functions separately and together | pending | 0 |  |
 
 ## Task details
 
@@ -2773,3 +2774,40 @@ Required:
   execution data yet.
 - Audit reads of exports per GX-AUD-08 if the export machinery is
   used — check what the existing export auditing does and follow it.
+
+### T115
+
+User directive 2026-12-23: "If every development is done, then lets
+do a full e2e test include both modules, how the information goes, do
+remote execution and all function separately and together should be
+tested."
+
+Design an end-to-end verification that exercises the product as a
+user does, across BOTH modules:
+
+- Drumlin alone: project setup, specification (suites/cases/steps),
+  requirements and links, plan/build creation, manual execution
+  recording, signatures where enabled, audit visibility, reporting.
+- Firn alone: orchestration entities, execution dispatch (existing
+  direct-run and remote execution paths — check adapters/kre.py,
+  dispatch.py, execution.py for what remote execution means in this
+  product and exercise the real path, with a controlled test double
+  for the remote end if no live remote target can exist in CI).
+- Together — the integration is the core of this row: test cases or
+  executions triggered FROM Drumlin THROUGH Firn, with results and
+  statuses flowing back correctly into the TM objects (executions
+  immutable, latest-wins, statuses propagate to cases/plans/builds).
+  Trace "how the information goes" — the row must verify the actual
+  data flow across the module boundary, not just both sides in
+  isolation.
+- Implement as automated tests in the existing pytest suite so they
+  run in verification permanently — not a one-off manual script.
+  Browser-level automation is not required; test at the HTTP/Flask
+  client level like the existing TM tests, plus real subprocess/
+  adapter boundaries where remote execution is involved.
+- Memory-cap compliant: runs under .devin/run-capped.sh like the
+  rest of the suite; keep runtime proportional (minutes, not tens
+  of minutes) — use focused seeds rather than the full demo dataset.
+- Any defect discovered during this work is fixed in the row if
+  small, or queued as a new row if large — never silently worked
+  around in the test.
