@@ -40,7 +40,8 @@ def _assert_drumlin_primary_nav(nav: str):
     for needle in (
             'href="/tm/home"', 'href="/tm/projects"',
             'href="/tm/search"', 'href="/tm/my-executions"',
-            'href="/tm/watched-changes"', 'href="/tm/templates/personal"'):
+            'href="/tm/reports"', 'href="/tm/watched-changes"',
+            'href="/tm/templates/personal"'):
         assert needle in nav
     assert 'href="/projects"' not in nav
     assert 'href="/executions"' not in nav

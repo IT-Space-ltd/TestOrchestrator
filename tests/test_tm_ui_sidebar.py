@@ -83,6 +83,7 @@ EXPECTED_DRUMLIN_PRIMARY_NAV = (
     ("/tm/projects", "Projects"),
     ("/tm/search", "Search"),
     ("/tm/my-executions", "My executions"),
+    ("/tm/reports", "Reports"),
     ("/tm/watched-changes", "Watched changes"),
     ("/tm/templates/personal", "My templates"),
 )

@@ -4973,6 +4973,39 @@ a.tm-home-coverage-row:focus-visible .mono {
 .projects-stat-cell {
   text-align: center;
 }
+
+.workspace-report-table {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 68rem;
+  font-size: var(--fs-sm);
+}
+.workspace-report-table th:nth-child(1),
+.workspace-report-table td:nth-child(1) { width: 17%; }
+.workspace-report-table th:nth-child(2),
+.workspace-report-table td:nth-child(2) { width: 9%; }
+.workspace-report-table th:nth-child(3),
+.workspace-report-table td:nth-child(3) { width: 12%; }
+.workspace-report-table th:nth-child(4),
+.workspace-report-table td:nth-child(4) { width: 12%; }
+.workspace-report-table th:nth-child(5),
+.workspace-report-table td:nth-child(5) { width: 15%; }
+.workspace-report-table th:nth-child(6),
+.workspace-report-table td:nth-child(6) { width: 25%; }
+.workspace-report-table th:nth-child(7),
+.workspace-report-table td:nth-child(7) { width: 10%; }
+.workspace-report-table th,
+.workspace-report-table td {
+  padding: 0.65rem 0.75rem;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+@media print {
+  .workspace-report-table {
+    min-width: 0;
+    table-layout: auto;
+  }
+}
 .projects-stat-head {
   padding-right: 0.5rem;
   padding-left: 0.5rem;

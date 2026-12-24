@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% import "tm/_execution_progress.html" as progress_ui %}
+{% block title %}Reports · Arktos Drumlin{% endblock %}
+{% block content_class %}content-wide{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Reports</h1>
+    <p class="muted">Project-independent reporting across every Arktos Drumlin project visible to you.</p>
+  </div>
+  <div class="form-actions no-print">
+    <button type="button" class="button secondary" data-print>Print</button>
+  </div>
+</div>
+{% if branding.company_name or branding.confidentiality %}
+<div class="print-document-header"><strong>{{ branding.company_name }}</strong>{% if branding.confidentiality %} <span class="confidential">{{ branding.confidentiality }}</span>{% endif %}</div>
+{% endif %}
+<p class="muted"><strong>Result definition:</strong> {{ overview.result_definition }}</p>
+<p class="muted"><strong>Scope:</strong> {{ overview.scope_note }}</p>
+
+<form method="get" class="filter-bar" role="search" aria-label="Cross-project report filters">
+  <div class="field">
+    <label for="workspace-report-search">Search projects</label>
+    <input type="search" id="workspace-report-search" name="q" value="{{ overview.filters.search }}" placeholder="Name or code" autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="workspace-report-status">Lifecycle</label>
+    <select id="workspace-report-status" name="status">
+      <option value=""{% if not overview.filters.status %} selected{% endif %}>All statuses</option>
+      {% for value, label in status_choices %}
+      <option value="{{ value }}"{% if overview.filters.status == value %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div class="field checkbox-field">
+    <label class="check" for="workspace-report-include-archived">
+      <input type="checkbox" id="workspace-report-include-archived" name="archived" value="1"{% if overview.filters.include_archived %} checked{% endif %}>
+      <span>Include archived</span>
+    </label>
+    <small class="muted">Archived projects stay hidden unless included.</small>
+  </div>
+  <div class="filter-actions">
+    <button type="submit" class="button primary">Apply filters</button>
+    <a class="button secondary" href="{{ url_for('tm.workspace_reports') }}">Clear filters</a>
+  </div>
+</form>
+
+<form method="post" class="filter-bar export-bar">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if overview.filters.search %}<input type="hidden" name="q" value="{{ overview.filters.search }}">{% endif %}
+  {% if overview.filters.status %}<input type="hidden" name="status" value="{{ overview.filters.status }}">{% endif %}
+  {% if overview.filters.include_archived %}<input type="hidden" name="archived" value="1">{% endif %}
+  <div class="field"><span class="muted">Export cross-project overview</span></div>
+  <div class="form-actions">
+    {% for fmt, meta in export_formats.items() %}
+    <button type="submit" name="format" value="{{ fmt }}" class="button secondary">Export {{ meta[0] }}</button>
+    {% endfor %}
+  </div>
+</form>
+
+{% if overview.rows %}
+<section class="card" aria-labelledby="portfolio-overview-heading">
+  <h2 id="portfolio-overview-heading">Portfolio overview</h2>
+  <div class="metric-grid" aria-label="Cross-project report totals">
+    <article class="metric">
+      <span class="metric-num">{{ overview.totals.projects }}</span>
+      <span class="metric-label">visible project{{ 's' if overview.totals.projects != 1 else '' }}</span>
+    </article>
+    <article class="metric">
+      <span class="metric-num">{{ overview.totals.cases }}</span>
+      <span class="metric-label">test cases</span>
+    </article>
+    <article class="metric">
+      <span class="metric-num">{{ overview.totals.requirements }}</span>
+      <span class="metric-label">requirements</span>
+    </article>
+    <article class="metric">
+      <span class="metric-num">{{ overview.totals.visible_plans }}</span>
+      <span class="metric-label">visible plans</span>
+    </article>
+    <article class="metric">
+      <span class="metric-num">{{ overview.totals.active_plans }}</span>
+      <span class="metric-label">active plans</span>
+    </article>
+    <article class="metric">
+      <span class="metric-num">{{ overview.totals.execution_records }}</span>
+      <span class="metric-label">execution records</span>
+    </article>
+    <article class="metric">
+      <span class="metric-num">{{ overview.total_units }}</span>
+      <span class="metric-label">current execution units</span>
+    </article>
+  </div>
+  <p class="muted">Latest execution:
+    {% if overview.latest_execution_at %}{{ overview.latest_execution_at|localtime }}{% else %}none recorded{% endif %}
+  </p>
+  <h3>Current result distribution</h3>
+  {% set execution_unit = 'execution unit' if overview.total_units == 1 else 'execution units' %}
+  {{ progress_ui.status_progress_chart(overview.counts, overview.total_units, label="Cross-project execution progress", unit_label=execution_unit) }}
+  {% if overview.totals.execution_records == 0 %}
+  <div class="empty-state">
+    <p class="empty-title">No execution results recorded yet</p>
+    <p>Planned execution units are shown as not run. Once results are recorded in visible projects, this overview and its exports update without any project selection.</p>
+  </div>
+  {% elif overview.total_units == 0 %}
+  <p class="muted">No current execution units are in scope. Visible plans need non-detached entries and an active build before they contribute to the distribution.</p>
+  {% endif %}
+</section>
+
+<section class="card" aria-labelledby="workspace-report-projects-heading">
+  <div class="card-head">
+    <div>
+      <h2 id="workspace-report-projects-heading">Projects</h2>
+      <p class="muted">Each row links into the project-scoped report chooser; plan and membership restrictions remain in force there.</p>
+    </div>
+  </div>
+  <div class="projects-table-wrap">
+    <table class="data-table workspace-report-table">
+      <thead>
+        <tr>
+          <th scope="col">Project</th>
+          <th scope="col">Lifecycle</th>
+          <th scope="col">Content</th>
+          <th scope="col">Plans</th>
+          <th scope="col">Execution activity</th>
+          <th scope="col">Current result distribution</th>
+          <th scope="col">Reports</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in overview.rows %}
+        {% set project = row.project %}
+        <tr>
+          <td>
+            <span class="mono">{{ project.code }}</span><br>
+            <a href="{{ url_for('tm.project_detail', project_id=project.id) }}">{{ project.name }}</a><br>
+            <small class="muted">{{ "Internal" if project.visibility.value == "internal" else "Private" }}</small>
+          </td>
+          <td><span class="badge{% if project.status.value == 'active' %} success{% elif project.status.value == 'archived' %} danger{% else %} warning{% endif %}">{{ project.status.label }}</span></td>
+          <td>
+            <strong>{{ row.case_count }}</strong> case{{ 's' if row.case_count != 1 else '' }}<br>
+            <strong>{{ row.requirement_count }}</strong> requirement{{ 's' if row.requirement_count != 1 else '' }}
+          </td>
+          <td>
+            <strong>{{ row.visible_plan_count }}</strong> visible<br>
+            <small class="muted">{{ row.active_plan_count }} active · {{ row.plans_with_active_build }} with active build</small>
+          </td>
+          <td>
+            <strong>{{ row.execution_record_count }}</strong> record{{ 's' if row.execution_record_count != 1 else '' }}<br>
+            {% if row.latest_execution_at %}
+            <small class="muted">latest {{ row.latest_execution_at|localtime_short }}</small>
+            {% else %}
+            <small class="muted">No executions</small>
+            {% endif %}
+          </td>
+          <td>
+            {% if row.total_units %}
+            <strong>{{ row.total_units }}</strong> unit{{ 's' if row.total_units != 1 else '' }}<br>
+            <small class="muted">{{ row.counts['passed'] }} passed ({{ row.pcts['passed'] }}%) · {{ row.counts['failed'] }} failed ({{ row.pcts['failed'] }}%) · {{ row.counts['blocked'] }} blocked ({{ row.pcts['blocked'] }}%) · {{ row.counts['skipped'] }} skipped ({{ row.pcts['skipped'] }}%) · {{ row.counts['not run'] }} not run ({{ row.pcts['not run'] }}%)</small>
+            {% else %}
+            <span class="muted">No current units</span>
+            {% endif %}
+          </td>
+          <td><a class="button secondary sm" href="{{ url_for('tm.project_reports', project_id=project.id) }}">Project reports</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% else %}
+<section class="card">
+  <div class="empty-state">
+    {% if overview.unfiltered_total %}
+    {% if overview.filters.search or overview.filters.status %}
+    <p class="empty-title">No projects match the current filters</p>
+    <p>Adjust the search text or lifecycle filter, clear the filters, or include archived projects to widen the visible cross-project overview.</p>
+    <a class="button secondary" href="{{ url_for('tm.workspace_reports') }}">Clear filters</a>
+    {% else %}
+    <p class="empty-title">No non-archived projects visible</p>
+    <p>Archived projects are hidden by default so historical closed work does not distort the current portfolio. Include them when you need a cross-project archive report.</p>
+    <a class="button secondary" href="{{ url_for('tm.workspace_reports', archived=1) }}">Include archived projects</a>
+    {% endif %}
+    {% else %}
+    <p class="empty-title">No projects visible yet</p>
+    <p>Cross-project reporting starts when at least one Arktos Drumlin project is visible to your account. Private projects remain invisible unless you are a member; internal projects become available when your account has workspace access.</p>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

@@ -503,13 +503,14 @@ def _contains_pattern(value):
     return f"%{escaped}%"
 
 
-def _project_list_filter_state(query):
-    search = (request.args.get(_QUERY_SEARCH) or "").strip()[:120]
-    requested_status = (request.args.get(_QUERY_STATUS) or "").strip()
+def _project_list_filter_state(query, values=None):
+    values = request.args if values is None else values
+    search = (values.get(_QUERY_SEARCH) or "").strip()[:120]
+    requested_status = (values.get(_QUERY_STATUS) or "").strip()
     valid_statuses = {status.value for status in TMProjectStatus}
     status_filter = (requested_status if requested_status in valid_statuses
                      else "")
-    include_archived = (request.args.get(_QUERY_ARCHIVED) == "1"
+    include_archived = (values.get(_QUERY_ARCHIVED) == "1"
                         or status_filter == TMProjectStatus.ARCHIVED.value)
     if search:
         pattern = _contains_pattern(search)

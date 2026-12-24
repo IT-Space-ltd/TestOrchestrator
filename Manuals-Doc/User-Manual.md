@@ -2393,10 +2393,12 @@ Test Cases in the same order as the project header. When your role
 includes project-configuration work, a Settings entry follows them. The
 group highlights the active area and disappears completely outside
 project context. The primary module entries keep the same content and
-order on module, project, and settings pages. While you move through
-project pages, the project header and its primary areas remain in
-context. Executions, reports, and baselines open from Overview; Keywords,
-Platforms, Inventory, and Members are managed under Project settings.
+order on module, project, and settings pages. A top-level **Reports**
+entry sits in that module navigation independently of any selected
+project. While you move through project pages, the project header and
+its primary areas remain in context. Executions, reports, and baselines
+open from Overview; Keywords, Platforms, Inventory, and Members are
+managed under Project settings.
 
 Project context follows the page you are viewing; it is not a global
 selection and does not grant access by itself. Private projects are
@@ -2680,10 +2682,20 @@ say the bytes were removed by policy.
 
 ### 19.9 Reports, charts, and documents
 
-The **Reports** area provides fixed and configurable reports over cases,
-requirements, coverage, plans, executions, testers, platforms, keywords,
-and issue links. Report output follows the viewer's project scope and
-role; sharing a report cannot widen access.
+The workspace-level **Reports** entry opens a project-independent
+cross-project overview before you choose a project. It summarizes the
+projects visible to your account, their lifecycle and content counts,
+visible and active plans, execution activity, and the current result
+distribution across each visible plan's latest active build. Search,
+lifecycle and archived-project filters work like the project directory.
+Private non-member projects and plans hidden by selected-plan access
+never contribute to the page or its exports. Each project row links to
+that project's report chooser.
+
+Inside a project, the **Reports** area provides fixed and configurable
+reports over cases, requirements, coverage, plans, executions, testers,
+platforms, keywords, and issue links. Report output follows the viewer's
+project scope and role; sharing a report cannot widen access.
 
 Chart pages use the same permission-scoped data as the tables. Where a
 chart is unavailable, the table remains authoritative. Exports include
@@ -2691,7 +2703,9 @@ CSV and document-oriented formats according to the installation. CSV is
 the machine-readable interchange format; document formats carry the
 configured company, copyright and confidentiality markings. Text cells
 that begin with spreadsheet-formula control characters are escaped in
-CSV output.
+CSV output. Cross-project exports use the same document generation and
+audit conventions. They are direct downloads; because they do not belong to
+one project, they are not stored in a project's generated-document list.
 
 Printable execution and report pages are optimized for browser printing.
 Generated document retention is controlled by the administrator; a

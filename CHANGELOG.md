@@ -72,6 +72,14 @@
   restaged payloads inside the installers carry the renamed worker setup —
   the NSIS scripts were compile-verified but no full package rebuild was
   run in the development environment.
+- **Cross-project Arktos Drumlin reports.** The Drumlin sidebar now has a
+  project-independent **Reports** entry. Its cross-project overview combines
+  only projects and plans visible to the signed-in user, with search,
+  lifecycle and archived-project filters, portfolio content and execution
+  activity, a print-safe result-distribution chart, and direct links into
+  each project's reports. The same permission-scoped rows can be printed or
+  exported through the document formats used by project reports, and exports
+  are audited.
 - **Arktos Drumlin test-management module — the major feature of 2.9.0.**
   Manual and hybrid test management as a second product module with its own workspace,
   switching through a persistent workspace switch:
