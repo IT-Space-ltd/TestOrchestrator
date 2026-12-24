@@ -155,6 +155,12 @@ The About page shows the product, company, version and build, plus a
 concise explanation of the Cryosphere, Drumlin and Firn names. It also
 shows whether each module is currently enabled or disabled.
 
+On desktop widths, long sidebar navigation scrolls independently of the
+main content. When JavaScript is available, the sidebar keeps its scroll
+position across page navigation so deep Administration, Settings and
+project entries remain in view; main-content scrolling, print output and
+no-JavaScript use keep their normal browser behavior.
+
 In both project workspaces, data-heavy working screens — lists, tables,
 trees, detail and report pages — use the available content width rather
 than a narrow reading column, and object editors use the wider layout.

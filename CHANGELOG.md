@@ -410,6 +410,11 @@
   instead of returning to the top. The enhancement is scoped to those tree
   selection links and leaves direct navigation, printing and no-JavaScript
   behavior unchanged.
+- **Sidebar navigation keeps its scroll position.** On desktop widths the
+  application sidebar remains viewport-height while long navigation menus
+  scroll independently, and that position is restored after server-rendered
+  navigation. Main-content scrolling, fragment navigation, print output and
+  no-JavaScript behavior remain unchanged.
 - **Add-cases-to-plan picker feedback:** the plan-building page now puts
   case results first, explains distinctly when filters match nothing and
   when every matching case is already in the plan, offers filter clearing,

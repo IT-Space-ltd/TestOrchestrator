@@ -1,6 +1,7 @@
 /* Arktos Cryosphere — locally bundled styles. No external fonts or CDNs. */
 
 :root {
+  --workspace-bar-height: 3rem;
   --bg: #f7f8fa;
   --panel: #ffffff;
   --sidebar-bg: #1f2a37;
@@ -43,6 +44,9 @@ body {
 }
 
 .layout { display: flex; min-height: 100vh; }
+.layout-with-workspace-bar {
+  min-height: calc(100vh - var(--workspace-bar-height));
+}
 
 .sidebar {
   width: 15rem;
@@ -341,6 +345,26 @@ a { color: var(--accent); }
   clip: rect(0 0 0 0);
   white-space: nowrap;
   border: 0;
+}
+
+@media (min-width: 40.01rem) {
+  .sidebar {
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+    height: 100vh;
+    max-height: 100vh;
+  }
+  .layout-with-workspace-bar .sidebar {
+    top: var(--workspace-bar-height);
+    height: calc(100vh - var(--workspace-bar-height));
+    max-height: calc(100vh - var(--workspace-bar-height));
+  }
+  .sidebar > nav {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
 }
 
 /* Small screens: stack the sidebar above the content. */
@@ -2362,6 +2386,7 @@ details.adv-card .hub-text h2, details.adv-card .hub-text h3 { margin-top: 0; }
    Rendered only when both modules are on and the user may enter both
    workspaces — otherwise the product looks exactly as before (WS-02). */
 .workspace-bar {
+  height: var(--workspace-bar-height);
   display: flex;
   align-items: center;
   gap: 1rem;

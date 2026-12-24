@@ -142,12 +142,20 @@ def test_selection_scroll_markup_is_scoped_to_the_two_tm_trees(
         encoding="utf-8")
     assert "data-tree-selection-scroll" in script
     assert "data-tree-selection-link" in script
-    assert "sessionStorage" in script
+    assert "memory.readStoredState" in script
+    assert "memory.writeStoredState" in script
     assert "scrollTop" in script
     assert "scrollTo" in script
     assert "scrollIntoView" in script
-    assert "removeItem" in script
     assert "scrollRestoration" not in script
+
+    memory_script = Path(
+        "testorchestrator/static/js/scroll-memory.js").read_text(
+        encoding="utf-8")
+    assert "sessionStorage" in memory_script
+    assert "removeItem" in memory_script
+    assert "requestAnimationFrame" in memory_script
+    assert "scrollRestoration" not in memory_script
 
 
 def _available_chromium_executable(playwright_context):

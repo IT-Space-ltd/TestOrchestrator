@@ -64,23 +64,12 @@
 (function () {
   "use strict";
 
+  const memory = window.TOScrollMemory;
+  if (!memory) {
+    return;
+  }
   const storageKey = "tm-tree-selection-scroll";
   const maxAgeMs = 30000;
-
-  function readStoredState() {
-    try {
-      const raw = window.sessionStorage.getItem(storageKey);
-      window.sessionStorage.removeItem(storageKey);
-      return raw ? JSON.parse(raw) : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  function finiteOffset(value) {
-    const number = Number(value);
-    return Number.isFinite(number) ? number : 0;
-  }
 
   document.querySelectorAll(
     "[data-test-tree][data-tree-selection-scroll]"
@@ -108,14 +97,10 @@
         treeY: scrollArea ? scrollArea.scrollTop : 0,
         capturedAt: Date.now()
       };
-      try {
-        window.sessionStorage.setItem(storageKey, JSON.stringify(state));
-      } catch (_) {
-        return;
-      }
+      memory.writeStoredState(storageKey, state);
     }, true);
 
-    const state = readStoredState();
+    const state = memory.readStoredState(storageKey, true);
     if (!state || state.scope !== scope ||
         state.targetUrl !== window.location.href ||
         !Number.isFinite(Number(state.capturedAt)) ||
@@ -123,10 +108,10 @@
       return;
     }
 
-    const windowX = finiteOffset(state.windowX);
-    const windowY = finiteOffset(state.windowY);
-    const treeX = finiteOffset(state.treeX);
-    const treeY = finiteOffset(state.treeY);
+    const windowX = memory.finiteOffset(state.windowX);
+    const windowY = memory.finiteOffset(state.windowY);
+    const treeX = memory.finiteOffset(state.treeX);
+    const treeY = memory.finiteOffset(state.treeY);
     function restoreScroll() {
       if (scrollArea) {
         scrollArea.scrollLeft = treeX;
@@ -143,8 +128,6 @@
       }
     }
 
-    restoreScroll();
-    window.requestAnimationFrame(restoreScroll);
-    window.addEventListener("load", restoreScroll, { once: true });
+    memory.restoreAfterLayout(restoreScroll);
   });
 })();
