@@ -1104,6 +1104,7 @@ def queue_plan_executions(username: str, plan: Plan,
                           schedule_id: str = "",
                           trigger_origin: str = "",
                           run_config: dict = None,
+                          extra_snapshot: dict = None,
                           commit: bool = True) -> tuple:
     """Queue one execution per plan entry under a shared plan_run_id —
     the durable handle that lets summaries, stop-on-failure and
@@ -1114,7 +1115,8 @@ def queue_plan_executions(username: str, plan: Plan,
         exs.append(create_execution(
             username, entry.suite, binding=binding, source_sha=source_sha,
             plan_id=plan.id, run_config=run_config,
-            extra_snapshot={"plan_run_id": run_id},
+            extra_snapshot={**(extra_snapshot or {}),
+                            "plan_run_id": run_id},
             schedule_id=schedule_id, trigger_origin=trigger_origin,
             commit=False))
     if commit:

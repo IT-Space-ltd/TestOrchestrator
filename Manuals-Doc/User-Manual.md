@@ -2745,6 +2745,17 @@ project. The link configuration maps automation inventory items to manual cases 
 selects the result-precedence rule. Imported or pushed automation
 results then appear as automated evidence beside manual executions.
 
+When the project link explicitly allows automated triggering and the plan is
+linked to an Arktos Firn test plan, the Drumlin plan page shows an
+**Automated part** panel. **Run automated part** starts that linked Firn plan
+through the normal orchestration queue; Drumlin does not execute the tests
+itself. The action is available only when you hold execution permission for
+the Drumlin plan and execution/project access on the linked Firn side. The
+result can then be published interactively into the chosen build; automatic
+intake continues to follow the link's existing release-linked automatic
+rules. In a project that requires result signatures, interactive publication
+includes the same signing ceremony as manual result recording.
+
 The link is directional evidence, not a merge of the two object models.
 Manual cases remain editable in Arktos Drumlin and automation items
 remain owned by Arktos Firn. If the automation project or item is

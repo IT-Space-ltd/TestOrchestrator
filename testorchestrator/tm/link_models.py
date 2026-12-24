@@ -25,6 +25,7 @@ LINK_SETTING_DEFAULTS = {
     "link_plans": True,
     "link_cases": True,
     "link_executions": True,
+    "run_automated": False,
     "release_mode": "manual",
     "plan_mode": "manual",
     "case_mode": "manual",

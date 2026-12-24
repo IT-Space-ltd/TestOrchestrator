@@ -8,7 +8,6 @@ the worker semantics of deploy/buildbot/master.cfg: source tar is
 untarred into the builddir, argv is rendered from the spec (credential
 wrapper supported), the report dir is uploaded to artifacts/<exec_id>.
 """
-import base64
 import json
 import os
 import signal
@@ -45,7 +44,13 @@ class LocalBuildbotStub:
         if tar_path.is_file():
             with tarfile.open(tar_path) as tar:
                 tar.extractall(builddir, filter="data")
-        if spec.get("credential_wrapper") and spec.get("credential_file"):
+        if spec.get("dispatcher_script"):
+            # Agentless-SSH targets: the real master runs the controller-side
+            # dispatcher as the build step; the dispatcher itself owns the
+            # remote connect/exec/collect protocol.
+            argv = [spec["python"], spec["dispatcher_script"],
+                    spec["spec_file"]]
+        elif spec.get("credential_wrapper") and spec.get("credential_file"):
             argv = list(spec.get("credential_launch") or [])
             argv += [spec["credential_wrapper"], spec["credential_file"],
                      spec["executable"], *spec.get("args", [])]
@@ -81,10 +86,18 @@ class LocalBuildbotStub:
         else:
             req["results"] = FAILURE
         spec, builddir = req["spec"], req["builddir"]
-        report_src = builddir / spec.get("report_src", "Reports")
         dest = buildbot_cfg.artifacts_dir() / req["execution_id"]
+        import shutil
+        if spec.get("dispatcher_script"):
+            # DirectoryUpload for SSH builders uploads the dispatcher's whole
+            # remote-artifacts directory (run.out plus Reports/), not just a
+            # KRE report directory.
+            artifact_src = builddir / "remote-artifacts"
+            if artifact_src.is_dir():
+                shutil.copytree(artifact_src, dest, dirs_exist_ok=True)
+            return
+        report_src = builddir / spec.get("report_src", "Reports")
         if report_src.is_dir():
-            import shutil
             shutil.copytree(report_src, dest / "Reports",
                             dirs_exist_ok=True)
 

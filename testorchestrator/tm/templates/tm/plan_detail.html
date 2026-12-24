@@ -80,6 +80,20 @@
 {% endif %}
 
 {{ object_links.object_link_panel(project, link_panel, 'Arktos Firn plan link') }}
+{% if automation_trigger and automation_trigger.project_link %}
+<section class="card" id="automation-trigger">
+  <h2>Automated part</h2>
+  {% if automation_trigger.available %}
+  <p class="muted">Runs the linked Arktos Firn test plan <strong>{{ automation_trigger.to_plan.name }}</strong> through the normal orchestration queue. Results are published through the project link result intake flow.</p>
+  <form method="post" action="{{ url_for('tm.plan_run_automation', project_id=project.id, plan_id=plan.id) }}" class="inline">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="button primary">Run automated part</button>
+  </form>
+  {% else %}
+  <p class="muted">{{ automation_trigger.reason }}</p>
+  {% endif %}
+</section>
+{% endif %}
 {{ extension_ui.extension_panels(extension_panels) }}
 
 <section class="card">

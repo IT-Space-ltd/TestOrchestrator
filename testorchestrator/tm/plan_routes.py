@@ -268,7 +268,7 @@ def plan_detail(project_id, plan_id):
     if milestone_build is not None and milestone_build.id not in active_ids:
         milestone_builds.append(milestone_build)
     from .attachment_routes import attachment_map, attachment_rows
-    from .link_svc import object_panel_tm
+    from .link_svc import automation_trigger_state, object_panel_tm
     from .models import origin_reference_text
     from .extension_svc import render_extension_panels
     extension_panels = render_extension_panels(
@@ -289,6 +289,8 @@ def plan_detail(project_id, plan_id):
         include_tiptap=True,
         extension_panels=extension_panels,
         link_panel=object_panel_tm(current_user, project, "plan", plan.id),
+        automation_trigger=automation_trigger_state(
+            current_user, project, plan),
         entries=entries, progress=plan_progress(plan),
         health_rows=plan_health_rows(plan, project),
         adoption_count=outdated_count(plan, project),

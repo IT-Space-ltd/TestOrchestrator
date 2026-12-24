@@ -14,17 +14,18 @@ from dataclasses import dataclass
 from flask import url_for
 
 from ..extensions import db
-from ..execution import (Collection, DiscoveredItem, Execution, Plan,
-                         Project, Release, Suite)
+from ..execution import (Collection, DiscoveredItem, Execution, GitBinding,
+                         Plan, Project, Release, Suite)
+from ..models import Role
 from ..modules import both_enabled, effective_tm_access, effective_to_access
 from .link_models import (LINK_ACTIVE, LINK_BROKEN, LINK_DETACHED,
                           LINK_KINDS, TMObjectLink, TMLinkEvent,
                           TMProjectLink)
 from .models import (TMBuild, TMExecutionType, TMMainStatus, TMPlan,
                      TMProject, TMProjectStatus, TMSuite, TMTestCase,
-                     new_id, utcnow)
+                     new_id, plan_visible_to, utcnow)
 from .exec_models import TMExecution, execution_order_clause
-from .permissions import can, can_view_project
+from .permissions import can, can_in_plan, can_view_project
 
 LINKS_MANAGE_PERMISSION = "links.manage"
 
@@ -186,7 +187,7 @@ def update_project_link_settings(project_link: TMProjectLink, form,
                                  *, actor: str = "system") -> None:
     current = project_link.settings()
     for key in ("link_releases", "link_plans", "link_cases",
-                "link_executions", "copy_key_artifacts",
+                "link_executions", "run_automated", "copy_key_artifacts",
                 "project_every_attempt"):
         current[key] = form.get(key) == "1"
     for key in ("manual_threshold", "automated_threshold"):
@@ -213,6 +214,121 @@ def update_project_link_settings(project_link: TMProjectLink, form,
     project_link.updated_at = utcnow()
     _event(project_link, "project.settings_changed", actor,
            "link settings updated", None)
+
+
+# ---------- LNK-50: triggering the linked automated plan ----------
+
+
+@dataclass
+class AutomationTriggerState:
+    """Display/service decision for the Drumlin-side automated trigger."""
+
+    available: bool
+    reason: str = ""
+    project_link: TMProjectLink | None = None
+    object_link: TMObjectLink | None = None
+    to_plan: Plan | None = None
+
+
+def user_can_run_to_project(user, to_project_id: str) -> bool:
+    """Counterpart execution authorization required by LNK-50."""
+    return user_can_access_to_project(user, to_project_id) and user.role in (
+        Role.ADMIN, Role.TEST_MANAGER, Role.TESTER)
+
+
+def _automation_plan_links(project_link: TMProjectLink,
+                           tm_plan_id: str) -> list[TMObjectLink]:
+    return TMObjectLink.query.filter_by(
+        project_link_id=project_link.id, kind="plan",
+        tm_object_type="plan", tm_object_id=tm_plan_id,
+        state=LINK_ACTIVE).all()
+
+
+def automation_trigger_state(user, project: TMProject,
+                             tm_plan: TMPlan) -> AutomationTriggerState:
+    """Resolve and validate the single linked TO plan trigger target."""
+    unavailable = AutomationTriggerState(False)
+    if not link_area_enabled(project):
+        unavailable.reason = "The automation link layer is unavailable."
+        return unavailable
+    if project.is_readonly or tm_plan.is_readonly:
+        unavailable.reason = "Read-only projects and plans cannot trigger runs."
+        return unavailable
+    if not plan_visible_to(user, tm_plan) or \
+            not can_in_plan(user, project, tm_plan, "execute"):
+        unavailable.reason = "You do not hold execution rights in this Drumlin plan."
+        return unavailable
+    project_link = active_project_link_for_tm(project.id)
+    if project_link is None:
+        unavailable.reason = "This project is not linked to an Arktos Firn project."
+        return unavailable
+    unavailable.project_link = project_link
+    settings = project_link.settings()
+    if not settings.get("link_plans", True):
+        unavailable.reason = "Plan links are disabled in the project link settings."
+        return unavailable
+    if not settings.get("run_automated", False):
+        unavailable.reason = "Automated triggering is disabled in the project link settings."
+        return unavailable
+    if not user_can_run_to_project(user, project_link.to_project_id):
+        unavailable.reason = "You do not hold execution rights in the linked Arktos Firn project."
+        return unavailable
+    links = _automation_plan_links(project_link, tm_plan.id)
+    if not links:
+        unavailable.reason = "No active Arktos Firn test plan is linked to this plan."
+        return unavailable
+    if len(links) > 1:
+        unavailable.reason = "Several active Arktos Firn plans are linked; remove duplicates before triggering."
+        return unavailable
+    object_link = links[0]
+    resolved = resolve_to_object("plan", object_link.to_object_type,
+                                 object_link.to_object_id)
+    if resolved.obj is None or not isinstance(resolved.obj, Plan):
+        unavailable.reason = "The linked Arktos Firn test plan is unavailable."
+        return unavailable
+    if not resolved.obj.entries:
+        unavailable.reason = "The linked Arktos Firn test plan has no executable entries."
+        return unavailable
+    return AutomationTriggerState(True, project_link=project_link,
+                                  object_link=object_link,
+                                  to_plan=resolved.obj)
+
+
+def trigger_linked_plan_automation(user, project: TMProject,
+                                   tm_plan: TMPlan) -> tuple[str, list[Execution], AutomationTriggerState]:
+    """Queue the linked Firn plan through the unchanged execution queue.
+
+    The executions carry a small immutable provenance reference back to the
+    Drumlin plan link. Result projection itself remains governed by the
+    normal manual/automatic intake mode; no result data is copied here.
+    """
+    state = automation_trigger_state(user, project, tm_plan)
+    if not state.available:
+        raise LinkError(state.reason)
+    from .. import dispatch
+    binding = GitBinding.query.filter_by(
+        project_id=state.project_link.to_project_id).first()
+    source_sha = binding.last_synced_sha if binding else ""
+    provenance = {
+        "tm_trigger": {
+            "tm_project_id": project.id,
+            "tm_plan_id": tm_plan.id,
+            "tm_object_link_id": state.object_link.id,
+        }
+    }
+    try:
+        plan_run_id, executions = dispatch.queue_plan_executions(
+            user.username, state.to_plan, binding=binding,
+            source_sha=source_sha, trigger_origin="manual",
+            extra_snapshot=provenance, commit=False)
+    except dispatch.DispatchError as exc:
+        raise LinkError(str(exc)) from exc
+    if not executions:
+        raise LinkError("The linked Arktos Firn test plan has no executable entries.")
+    _event(state.project_link, "plan.triggered", user.username,
+           f"triggered {len(executions)} execution(s) from TM plan {tm_plan.identifier}",
+           state.object_link)
+    return plan_run_id, executions, state
 
 
 # ---------- typed object resolution ----------

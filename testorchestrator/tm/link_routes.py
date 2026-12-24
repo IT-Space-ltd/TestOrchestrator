@@ -18,10 +18,12 @@ from .link_svc import (LinkError, active_project_link_for_tm,
                        detach_project_link, detached_object_rows,
                        latest_project_link_for_tm,
                        link_area_enabled, object_rows, tm_object_choices,
-                       to_object_choices, unlinked_case_views,
+                       to_object_choices,
+                       trigger_linked_plan_automation, unlinked_case_views,
                        update_project_link_settings,
                        user_can_access_to_project, verify_object_link)
-from .permissions import can
+from .models import TMPlan, plan_visible_to
+from .permissions import can, can_in_plan
 from .routes import _get_project_or_404
 
 LINKS_MANAGE_PERMISSION = "links.manage"
@@ -223,6 +225,43 @@ def project_link_save(project_id):
     if branch is not None:
         return branch
     return redirect(url_for(TM_PROJECT_LINKS_ENDPOINT, project_id=project.id))
+
+
+@tm_bp.route("/projects/<project_id>/plans/<plan_id>/run-automation",
+             methods=["POST"])
+@login_required
+def plan_run_automation(project_id, plan_id):
+    """LNK-50: trigger the linked Firn plan from a Drumlin plan."""
+    project = _get_project_or_404(project_id)
+    plan = db.session.get(TMPlan, plan_id or "")
+    if plan is None or plan.project_id != project.id or \
+            not plan_visible_to(current_user, plan):
+        abort(404)
+    if not can_in_plan(current_user, project, plan, "execute"):
+        abort(403)
+    try:
+        _, executions, state = trigger_linked_plan_automation(
+            current_user, project, plan)
+    except LinkError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return redirect(url_for("tm.plan_detail", project_id=project.id,
+                                plan_id=plan.id))
+    first = executions[0]
+    record_audit(
+        current_user.username, "execution.queued",
+        f"{project.code} {plan.identifier} triggered linked Firn plan "
+        f"{state.to_plan.name}; {len(executions)} execution(s) queued",
+        object_type="execution", object_id=first.id,
+        project_id=project.id, changes={})
+    _emit_link_change(
+        f"Automated plan triggered from {project.code} {plan.identifier}; "
+        f"{len(executions)} execution(s) queued",
+        to_project_id=state.project_link.to_project_id)
+    flash(f"Queued {len(executions)} automated execution(s) through Arktos Firn. "
+          "Results are published through the project link result intake flow.", "info")
+    return redirect(url_for("tm.plan_detail", project_id=project.id,
+                            plan_id=plan.id))
 
 
 @tm_bp.route("/projects/<project_id>/links/objects", methods=["POST"])

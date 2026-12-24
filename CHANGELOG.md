@@ -80,6 +80,14 @@
   each project's reports. The same permission-scoped rows can be printed or
   exported through the document formats used by project reports, and exports
   are audited.
+- **Drumlin-triggered automated runs.** When explicitly enabled on a project
+  link, a linked Drumlin test plan can start its linked Firn test plan through
+  the unchanged orchestration queue. The action requires execution permission
+  on both sides, records cross-module provenance and audit/link history, and
+  automated results return through the configured result-intake path.
+  Permanent integration coverage now exercises Drumlin manual evidence,
+  controller-local and SSH-mediated Firn execution, and the cross-module
+  trigger/result round trip.
 - **Arktos Drumlin test-management module — the major feature of 2.9.0.**
   Manual and hybrid test management as a second product module with its own workspace,
   switching through a persistent workspace switch:

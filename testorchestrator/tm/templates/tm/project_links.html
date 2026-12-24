@@ -78,6 +78,7 @@
       <label><input type="checkbox" name="link_plans" value="1"{% if settings.link_plans %} checked{% endif %}> Test plans</label>
       <label><input type="checkbox" name="link_cases" value="1"{% if settings.link_cases %} checked{% endif %}> Test cases</label>
       <label><input type="checkbox" name="link_executions" value="1"{% if settings.link_executions %} checked{% endif %}> Executions</label>
+      <label><input type="checkbox" name="run_automated" value="1"{% if settings.run_automated %} checked{% endif %}> Allow triggering linked automated test plans from Drumlin</label>
     </fieldset>
     <div class="form-grid">
       {% for key, label in [('release_mode','Release mode'),('plan_mode','Plan mode'),('case_mode','Case mode'),('execution_mode','Execution mode')] %}
@@ -116,6 +117,7 @@
   {% else %}
   <dl class="about-facts">
     <dt>Object types</dt><dd>{% if settings.link_releases %}releases{% endif %} {% if settings.link_plans %}plans{% endif %} {% if settings.link_cases %}cases{% endif %} {% if settings.link_executions %}executions{% endif %}</dd>
+    <dt>Automated triggering</dt><dd>{{ "enabled" if settings.run_automated else "disabled" }}</dd>
     <dt>Result precedence</dt><dd>{{ settings.result_precedence }}</dd>
     <dt>Verdict rule</dt><dd>{{ settings.verdict_rule }}</dd>
   </dl>
