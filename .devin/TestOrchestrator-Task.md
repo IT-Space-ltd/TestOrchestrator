@@ -121,7 +121,8 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T110 | FIX: unreviewed-audit count mismatch — plans and builds show 'N unreviewed audit entries' but the record history view lists no entries at all | done | 2 | Done: plan/build unreviewed badges, plan/build review narrowing and record-history queries now resolve the same stable object graph. Record history matches object identity rather than a divergent object-type vocabulary, so canonical test_case/test_case_version and linked evidence rows counted by badges are listable; object-narrowed reviews retain object-linked legacy rows with blank project correlation. Regression coverage proves two canonical child entries counted on plan/build badges appear as the same two browser history rows, and build evidence is covered consistently by review scope, badge counts and history. External heavyweight verification PASSED 2026-12-23T16:11:46+01:00: py_compile of the two changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1063 passed in 957.87s with 158 warnings limited to pre-existing deprecation/test-collection categories, and memory-capped SonarLint scanned 506 files with 0 file errors, no Major-or-higher findings and no findings in the changed Python files; four scan-wide gate-passing Minor/Low python:S7504 diagnostics remain in unchanged audit-integrity, ingest, operational-log-integrity and API files. CHANGELOG and tracker updated; no schema migration. Caveats: regression evidence is server-rendered/query-contract coverage rather than browser-pixel inspection; migration-chain evidence is fresh SQLite although no migration was added. No known in-scope functional gap. |
 | T111 | UI: execution progress visualization — replace the bare status-count badges row with a proper chart plus legends | done | 2 | Done: shared server-rendered inline-SVG stacked execution-status distribution finalized with contiguous proportional geometry, existing status-token colors, print color preservation, accessible numeric text and zero-inclusive color/count/percentage legend. Applied on plan detail, current-build execution screen and printout, plus plan-status, query-metrics, automation-coverage and release-readiness reports; no script/front-end dependency or schema migration. External heavyweight verification PASSED 2026-12-23T17:13:57+01:00 before the finalize-only execution-surface completion: py_compile 3 changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1068 passed in 946.86s with 158 pre-existing deprecation/test-collection warnings, and memory-capped SonarLint scanned 508 files with 0 file errors, no Major-or-higher findings and no changed-Python findings; four scan-wide gate-passing Minor/Low python:S7504 diagnostics remain in unchanged pre-existing files. Finalize review caught the missed current-build chip row, extended the same macro to execute and print while preserving machine-readable count attributes, then passed py_compile, targeted Jinja parses, 19 focused progress/execution/template-lint tests in 16.78s and 4 result-definition tests in 4.65s. Caveats: server-rendered/static-CSS contract evidence rather than browser-pixel review; fresh-SQLite migration evidence although no migration; heavyweight suite and Sonar gate predate only that small finalize template/CSS/test completion. No known in-scope functional gap. |
 | T112 | UI: add-cases-to-plan page UX hardening — empty states are misleading: suites remain selectable when all their cases are already in the plan, and filter-no-match vs everything-added are indistinguishable | done | 3 | Done: add-cases-to-plan picker finalized. Filter-matching cases are classified server-side as addable, already planned or unavailable; the cases outcome now precedes suite bulk selection; distinct empty states cover no project cases, filter-no-match, everything-matching-already-planned and currently ineligible matches with filter-clearing actions where applicable; suites show remaining-addable and already-planned counts and are disabled with explicit reasons when nothing can be added; the explicit GET filter form preserves standard Enter-key submission. CHANGELOG, user manual and implementation tracker updated. No schema migration. External heavyweight verification PASSED 2026-12-23T18:43:14+01:00 after the Sonar cognitive-complexity/nested-conditional repair: py_compile of the two changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1073 passed in 1013.52s with 158 warnings limited to pre-existing deprecation/test-collection categories, and memory-capped SonarLint scanned 509 files with 0 file errors, no Major-or-higher findings and no findings in changed Python files; four scan-wide gate-passing Minor/Low python:S7504 diagnostics remain in unchanged pre-existing audit-integrity, ingest, operational-log-integrity and API files. Caveats: keyboard behavior is evidenced by the explicit HTML GET form and server-rendered markup contract rather than live-browser pixel testing; migration-chain evidence is fresh SQLite although no migration was added. No known in-scope functional gap. |
-| T113 | FIX: sidebar scroll position resets to top on every navigation — preserve the sidebar scroll offset across page loads | pending | 0 |  |
+| T113 | FIX: sidebar scroll position resets to top on every navigation — preserve the sidebar scroll offset across page loads | in_progress | 1 |  |
+| T114 | FEATURE: project-independent Reports menu in the Drumlin sidebar — cross-project reporting surface paralleling Arktos Firn's top-level Reports entry | pending | 0 |  |
 
 ## Task details
 
@@ -2734,3 +2735,41 @@ Required:
   break that mechanism; scroll memory composes with it.
 - Honest no-JS behavior: default browser behavior (top) is acceptable
   without JavaScript.
+
+### T114
+
+User feature request 2026-12-23: "There should be a Report menu on the
+sidebar as well, which is not dependent on project, just like the
+Arktos Firn section."
+
+Context: Arktos Firn (orchestration workspace) has a top-level
+/reports surface with report previews, PDF/DOCX/XLSX exports and
+saved definitions. Arktos Drumlin (test management) has reporting
+ONLY inside projects (/tm/projects/<id>/reports and plan-level
+reports) — nothing project-independent, so users cannot report across
+projects or even discover reporting without entering a project.
+
+Required:
+
+- New workspace-level sidebar entry "Reports" in the Drumlin
+  navigation, positioned sensibly within the fixed entry list
+  (T68 invariant: extend the regression pin deliberately).
+- The surface offers project-independent reporting built from
+  existing data — design honestly from what exists rather than
+  inventing a framework: sensible first scope is a cross-project
+  overview (all projects visible to the user with status, content
+  counts, execution activity and results distribution — reusing the
+  progress-distribution visualization from T111) plus entry points
+  into per-project reports. If the codebase already has reusable
+  report-definition or export machinery (check reporting/queries.py
+  and the Firn export pipeline), reuse it per the reuse-first rule
+  instead of building a parallel system.
+- Permission-correct: only projects the user may see contribute to
+  any aggregation; private non-member projects stay invisible —
+  test this explicitly.
+- Exports through the existing export mechanism where applicable;
+  print-friendly like the rest of the product.
+- Empty-state honesty for users with no visible projects or no
+  execution data yet.
+- Audit reads of exports per GX-AUD-08 if the export machinery is
+  used — check what the existing export auditing does and follow it.
