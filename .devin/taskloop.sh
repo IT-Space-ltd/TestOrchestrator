@@ -247,6 +247,42 @@ run_finalizer() {
     esac
 }
 
+# Memory gate for VM regression rows. Rows whose task text contains both
+# "FINAL-REGRESSION" and "VM" may only launch when the host can afford the
+# virtual machine while always keeping the free-memory floor (user directive
+# 2026-12-26). The gate waits until the condition holds; after
+# TO_VM_GATE_MAX_WAIT_SEC it stops the loop with a distinctive status rather
+# than starting a run the machine cannot afford.
+vm_memory_gate() {
+    local id=$1 row need_gib floor_gib required_kb avail_kb waited max_wait
+    row=$(grep -F "| $id |" "$TASKS" 2>/dev/null | head -1 || echo "")
+    case "$row" in
+        *FINAL-REGRESSION*VM*) ;;
+        *) return 0 ;;
+    esac
+    need_gib=${TO_VM_NEED_GIB:-3}
+    floor_gib=${TO_MEM_FLOOR_GIB:-2}
+    required_kb=$(( (need_gib + floor_gib) * 1024 * 1024 ))
+    max_wait=${TO_VM_GATE_MAX_WAIT_SEC:-86400}
+    waited=0
+    while :; do
+        avail_kb=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo)
+        if [ "$avail_kb" -ge "$required_kb" ]; then
+            echo "taskloop: VM memory gate passed for $id (MemAvailable $((avail_kb/1024)) MiB >= required $((required_kb/1024)) MiB = VM ${need_gib}G + floor ${floor_gib}G)"
+            return 0
+        fi
+        if [ "$waited" -eq 0 ] || [ $((waited % 1800)) -eq 0 ]; then
+            echo "taskloop: VM memory gate holding $id: MemAvailable $((avail_kb/1024)) MiB < required $((required_kb/1024)) MiB (VM ${need_gib}G + floor ${floor_gib}G); waiting"
+        fi
+        if [ "$waited" -ge "$max_wait" ]; then
+            echo "taskloop: VM memory gate timeout for $id after ${waited}s; stopping without starting the row" >&2
+            return 44
+        fi
+        sleep 120
+        waited=$((waited+120))
+    done
+}
+
 run_one() {
     local id status prompt log verify_round verify_retry_limit
     id=$("$TASKFILE" next || true)
@@ -256,6 +292,8 @@ run_one() {
     fi
     status=$("$TASKFILE" get "$id" status || echo unknown)
     log="$VERIFY_DIR/$id.log"
+
+    vm_memory_gate "$id" || return $?
 
     if [ "$DRY_RUN" = 1 ]; then
         prompt="$PROMPT_DIR/$id.prompt.md"
