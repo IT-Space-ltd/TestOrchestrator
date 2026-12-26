@@ -126,7 +126,10 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T115 | FEATURE: full end-to-end integration test spanning both modules — Drumlin test management and Firn orchestration, information flow, remote execution, functions separately and together | done | 2 | Done: permanent tests/test_tm_e2e_integration.py covers the Drumlin HTTP project/suite/case/steps/requirement/plan/build/manual/signature/audit/report flow, controller-local Firn execution, real SSH/SFTP remote execution with a fake KRE runtime, cross-module project/case/plan links, the opt-in Run automated part trigger, immutable tm_trigger provenance, permission denial, signed interactive result intake, idempotent republication and latest-wins plan/build propagation. Implemented the missing LNK-50 trigger slice in project-link settings/service/routes/plan UI, dispatch extra_snapshot support and the SSH-dispatcher-capable local Buildbot stub. CHANGELOG, user manual and implementation tracker updated; no schema migration. External heavyweight verification PASSED 2026-12-24T20:46:04+01:00 before the finalize-only suite-placement coverage tightening: py_compile of seven changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1086 passed in 1000.59s with 158 warnings limited to pre-existing deprecation/test-collection categories, and memory-capped SonarLint scanned 514 files with 0 file errors, no Major-or-higher findings and no findings in changed Python files; four scan-wide gate-passing Minor/Low python:S7504 diagnostics remain in unchanged pre-existing audit/ingest/operational-log/API files. Finalize added explicit Drumlin suite creation/placement/specification-surface assertions; memory-capped focused pytest passed 5 tests in 17.79s. Caveats: cross-module result publication is signed interactive intake while automatic intake remains release-linked worker-sweep scope covered separately; migration evidence is fresh SQLite although no migration was added; browser-level/pixel automation is intentionally out of scope; the remote target is a controlled loopback in-process SSH/SFTP server rather than a separate production host. No known in-scope functional gap. |
 | T116 | DOCS: update User and Admin manuals for 2.9.0 — all new Test Management features, settings, and refreshed screenshots | done | 2 | Done: 2.9.0 User and Administrator manual refresh finalized. Manual prose now covers the complete Drumlin workspace, project/test-case/requirement versioning and workflow, plans/builds/execution, add-cases picker, electronic-signature settings and ceremony, audit review/exceptions/history, operational-log integrity, alarms, validation pack, proportional progress charts, automation links, baselines, XML exchange, workspace/project reports and exports, grouped settings, project-nested sidebar/Settings access, confirmation-step reasons, user menu and About naming/module states; administrator coverage includes licensing boundaries, fixed roles/permissions, retention/audit storage/external logging, backup/restore and monitoring implications. Added Manuals-Doc/capture/capture_tm_manual.py driving a disposable seeded instance and regenerated 21 synthetic screenshots plus manifest-backed SHA-256 provenance in Screenshot-Index; finalize also annotated historical frames whose chrome or primary subject is superseded and fixed one Markdown paragraph split. tests/test_tm_manual_docs.py guards required prose, embeddings, hashes and capture provenance. Print regeneration completed after the final manual edit: User print HTML plus Arktos-Cryosphere-2.9.0-User-Manual.pdf 128 pages/19 outlines and Admin print HTML plus Arktos-Cryosphere-2.9.0-Admin-Manual.pdf 102 pages/34 outlines. CHANGELOG and tracker updated; no schema migration. External heavyweight verification PASSED 2026-12-26T08:10:22+01:00 before only the finalize documentation formatting/provenance annotation: py_compile of the two changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1090 passed in 1062.80s with 158 warnings limited to pre-existing deprecation/test-collection categories, and memory-capped SonarLint scanned 515 files with 0 file errors, no Major-or-higher findings and no findings in the two changed Python files; four scan-wide gate-passing Minor/Low python:S7504 diagnostics remain in unchanged audit-integrity, ingest, operational-log-integrity and API files. Post-annotation focused memory-capped pytest passed 4 tests in 0.17s and the memory-capped print build completed again. Caveats: screenshots are synthetic seeded single-browser Chromium evidence at 1366x850 in light theme rather than multi-browser or pixel-diff evidence; print HTML/PDF outputs are generated release artifacts outside version control; migration evidence is fresh SQLite although no migration was added. No known in-scope documentation gap. |
 | T117 | DOCS: update data-flow diagrams — cross-module Drumlin/Firn flows, audit chain, signatures, reports | done | 3 | Done: administrator data-flow diagrams finalized. Main diagram now covers core Drumlin stores, manual execution/correction ordering, linked Firn tm_trigger queueing and signed/automatic result intake; added audit-chain, electronic-signature, result-intake and report/export Mermaid source plus PNG pairs with implementation-checked entity and flow names, byte-identical Admin Manual embedding, rendered provenance captions and Screenshot Index renderer documentation. CHANGELOG, implementation tracker and print editions updated; User PDF 128 pages/19 outlines and Admin PDF 105 pages/34 outlines regenerated. No runtime or schema migration change. External heavyweight verification PASSED 2026-12-26T10:37:16+01:00: py_compile of the changed Python test file, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1091 passed in 981.21s with 158 warnings limited to pre-existing deprecation/test-collection categories, and memory-capped SonarLint scanned 515 files with 0 file errors, no Major-or-higher findings and no findings in the changed Python file; four scan-wide gate-passing Minor/Low python:S7504 diagnostics remain in unchanged pre-existing files. Caveats: diagrams are explanatory generated documentation, not exhaustive schema diagrams or executable validation evidence; visual evidence is the committed headless-Chromium/Mermaid render rather than manual multi-browser pixel review; generated print HTML/PDF files are release artifacts outside version control; migration evidence is fresh SQLite although no migration was added. No known in-scope documentation gap. |
-| T118 | DOCS: editorial reorganization of the 2.9.0 changelog — group the 80 accumulated entries into proper Added/Changed/Fixed sections | pending | 0 |  |
+| T118 | DOCS: editorial reorganization of the 2.9.0 changelog — group the 80 accumulated entries into proper Added/Changed/Fixed sections | in_progress | 1 |  |
+| T119 | FINAL-REGRESSION: full end-to-end regression of the packaged build on a fresh Ubuntu LTS VM — every function and every setting | pending | 0 |  |
+| T120 | FINAL-REGRESSION: full end-to-end regression of the packaged build on a fresh disposable Windows VM | pending | 0 |  |
+| T121 | FINAL-REGRESSION: produce the consolidated release-readiness report ~/regression-2.9.0/REPORT.md from the Linux and Windows evidence | pending | 0 |  |
 
 ## Task details
 
@@ -2911,3 +2914,275 @@ Reorganize into proper release-note structure:
 - Check the sub-bullets of the large Drumlin feature entry: decide
   honestly whether it stays one nested entry or splits — readability
   for a release reviewer is the criterion.
+
+### T119
+
+User directive 2026-12-26. Final-regression test agent for Arktos
+Cryosphere (repository TestOrchestrator, branch feature/2.9.0).
+Goal: a full end-to-end regression of the PACKAGED build covering
+every function and every setting, on one operating system at a time.
+This row is the LINUX run.
+
+COMMON HARD RULES (apply to this and the Windows/report rows):
+
+1. One VM at a time. Never run Linux and Windows in parallel. Finish,
+   tear down and report one OS before starting the next.
+2. Use a fresh disposable VM, restored to its clean baseline snapshot,
+   exactly as in earlier acceptance runs (see docs/acceptance-2.6.0.md
+   "VM e2e acceptance" and docs/packaged-acceptance.md). Never test on
+   the host. Destroy the VM at the end and confirm no residue.
+3. The original repository is READ-ONLY for this task. Do not edit,
+   build, run tests, create files, commit, branch, tag, push, or touch
+   any pull request in it. Make a separate clean copy of the exact
+   release commit in a scratch directory outside the repository (for
+   example ~/regression-2.9.0/src) and do every build, test run and
+   tool invocation from that copy only, including tests/e2e-ui, toctl
+   and .devin/run-capped.sh. Build packages with build-scripts per
+   docs/build.md inside the copy. Record: git commit, every artifact
+   name, every SHA-256, and deployed_rev from /api/v1/ping for every
+   row. Repository guard: at the very start and again at the very end
+   of each OS run, run "git rev-parse HEAD" and "git status
+   --porcelain" in the original repository and save both outputs. They
+   must be identical. If they differ, report it as a blocker.
+4. Test the packaged build only, never a working tree. Do NOT change
+   product code, tests, documentation, CHANGELOG, task files
+   (.devin/*) or any other file in the repository, and make no
+   commits. Record each defect with: steps, expected, actual,
+   evidence, severity, and the exact commit. Do not fix, mask or
+   retry silently. A row that cannot run is BLOCKED with the exact
+   reason. Never drop or relabel a row.
+5. Use throwaway credentials and test data only. Use the test-issuer
+   licence key pair, never the production issuer key. No real secrets,
+   tokens or personal data in evidence. Delete browser traces after
+   triage.
+6. Run commands strictly sequentially. For heavy commands use
+   .devin/run-capped.sh from the scratch copy (4 GiB cap). No sudo
+   outside the VM.
+7. All outputs (inventory, evidence, screenshots, command output,
+   exports with their SHA-256, reports) go to a folder OUTSIDE the
+   repository: ~/regression-2.9.0/<linux|windows>/. Never write
+   evidence under the repository's evidence/ or docs/ folders. At the
+   end of each OS run, deliver the results as a zip with its SHA-256.
+   No secrets in evidence.
+8. Before testing, build an inventory of EVERY function and EVERY
+   setting from the code and docs: all blueprints and routes
+   (testorchestrator/main, system, tm, API), every Settings and
+   Administration page and every field on it,
+   docs/ui-inventory-2.7.0.json, testorchestrator/settings.py
+   defaults, modules.py, the REST API and OpenAPI file, and
+   docs/tm/TM_REST_API.md. Save it as inventory.md in the evidence
+   folder. Every inventory item must map to at least one executed
+   test row. Report coverage (items covered / total) at the end. Any
+   uncovered item is listed as a gap.
+9. For each settings field: change it, save, confirm the effect,
+   restart the services, confirm persistence, confirm an audit entry
+   exists with old and new value, then restore the default. Test
+   invalid values and confirm they are rejected with a clear message.
+10. Stop and report immediately if the VM, installer or network fails
+    in a way that makes later rows meaningless.
+11. Product names: the suite is Arktos Cryosphere, the test management
+    module is Arktos Drumlin, the TestOrchestrator module is Arktos
+    Firn. Report any page or document that still shows an old name
+    where a user would see it.
+
+LINUX RUN SPECIFICS: Target: one fresh Ubuntu LTS VM (same method as
+the earlier "to-accept" Multipass VM, restored to its clean baseline).
+Record the exact Ubuntu release and Python versions. Do not use
+Windows in this run. Run the repository guard first.
+
+PHASE L0 - Install and lifecycle (docs/packaged-acceptance.md and VM
+rows V1-V9)
+- Install the Linux .run package as root. Verify all service units
+  are active and enabled, the service user exists, HTTPS answers on
+  the main port, and HTTP redirects.
+- Verify file modes (secret key 600, env file 640, certs directory
+  700, data directory ownership). Verify the journal has lifecycle
+  lines and no secrets.
+- Stop, start, restart, kill -9 auto-recovery, and reboot recovery.
+  No orphan processes.
+- toctl: install-info, db-upgrade, backup, recover into a scratch
+  directory, diag. Run Settings > Validation "Verify installation
+  now" and record the configuration baseline hash.
+- Upgrade test: install the previous release package, seed data
+  (projects, executions, schedules, secrets, audit rows), upgrade in
+  place. Confirm all rows are preserved, the boot is clean, legacy
+  audit rows are marked, and chain verification passes.
+- Uninstall, reinstall, restore from backup. Data, audit history and
+  memberships must survive.
+
+PHASE L1 - Settings and administration (every page, per rule 9)
+- Modules: Test Orchestrator and Test Management switches, workspace
+  switch, behaviour with each module off and with both on, default
+  after upgrade.
+- Users, SSO (SAML and OIDC against a local test identity provider),
+  LDAP if shipped, roles (Admin, Test Manager, Test Designer, Tester,
+  Viewer), project membership and per-plan access, lockout, session
+  timeout, API tokens (scope, expiry, revocation).
+- Storage destinations: local and S3 (use a local S3-compatible test
+  server), attachment storage, storage migration, retention.
+- Operational log and audit settings: retention per category and
+  floors, legal hold, archive-before-purge, external log output,
+  seals, alarms, time source, review settings.
+- Per-user time zones, licensing (test issuer), webhooks (HMAC),
+  secrets store, backup and restore, infrastructure targets,
+  schedules.
+
+PHASE L2 - Arktos Firn (TestOrchestrator)
+- Projects, runners, runtimes, discovery, runs, queue and capacity,
+  cancellation, parallel runs, retry and connection-loss behaviour,
+  UNKNOWN and reconciliation, schedules, manifests and artifact
+  downloads, reports in every export format, dashboards, ingest
+  client, webhooks.
+- Framework matrix on Linux: Playwright, Cypress, Robot Framework and
+  pytest, each on the Linux Buildbot worker and on the Linux SSH
+  target (the 8 cells in docs/packaged-acceptance.md section 2). Use
+  the real sshd. Install the worker with the shipped Linux worker
+  installer.
+
+PHASE L3 - Arktos Drumlin (Test Management)
+- Execute EVERY row of docs/tm/DELTA1-ACCEPTANCE-MATRIX.md,
+  DELTA2-ACCEPTANCE-MATRIX.md and DELTA3-ACCEPTANCE-MATRIX.md, then
+  every script in docs/validation-pack/operational-verification.md.
+- Explicitly cover: manual-only projects; linked projects; links from
+  Firn to Drumlin; copy of cases, requirements and plans between
+  projects; specification tree; case versions (lock after execution,
+  compare, adopt newer version, obsolete handling); keywords per
+  version; relations (cycle rejection, enforced dependencies); custom
+  fields; platforms; plans; builds (open or closed, active or
+  inactive); manual execution with steps; assignments; attachments on
+  local storage and S3; issue-tracker adapters and code links against
+  local mock servers; external requirement sources; text templates;
+  rich text editor including pasted screenshots; baselines; watching;
+  search; import and export (JSON, CSV, and XML validated against
+  docs/tm/tm-xml-exchange-v1.xsd); reports and exports; REST API and
+  OpenAPI parity; workflow transitions; the single result definition
+  across screens, reports and API.
+- Audit and logs: hash chain, tamper test on a disposable copy,
+  verification after restore and upgrade, clock anomaly, review and
+  exceptions, printouts with content hash, alarms, retention and
+  archive.
+
+PHASE L4 - Security and UI
+- Security regression per docs/packaged-acceptance.md section 5:
+  CSRF, role and project scoping, token limits, secret redaction,
+  report sandbox, content security policy with no console violations.
+- Run the Playwright suite tests/e2e-ui from the scratch copy on
+  chromium and firefox against the installed package, plus a
+  screenshot of every page. Check the design is consistent and the
+  Arktos names appear everywhere.
+
+FINISH
+- Run the repository guard again and save the output.
+- Write the Linux section of the evidence, zip it with its SHA-256,
+  destroy the VM and confirm no residue.
+- Produce a short summary in the task notes: counts of PASS, FAIL and
+  BLOCKED, the defect list, and the coverage figure. Then stop. Do
+  not start Windows (that is the next row).
+
+MEMORY CONSTRAINT (added 2026-12-26 per user directive): the VM run
+may only START when the host has enough memory for the VM while
+always keeping a 2 GiB free-memory floor on the host. Before
+provisioning: measure host available memory, subtract the 2 GiB
+floor, and size/launch the VM only within what remains (a Multipass
+VM of 2-3 GiB is typical; never exceed available-minus-floor).
+Re-check before each heavyweight phase. If memory is insufficient,
+the row does not improvise around it: wait is not possible inside
+the task loop, so record the precise measurement and STOP as BLOCKED
+with the exact numbers rather than risking host OOM. During the run,
+if host available memory approaches the 2 GiB floor, suspend heavy
+phases, tear down what can be torn down, and report. Other
+memory-consuming workloads on this host (the Devin desktop backend,
+browser automation) must be accounted for in the measurement.
+
+### T120
+
+User directive 2026-12-26. WINDOWS run of the final regression. The
+COMMON HARD RULES are those of T119 (read them in full there — one
+VM at a time, disposable baseline-restored VM, repository READ-ONLY
+with scratch-copy builds, packaged build only, throwaway
+credentials, sequential commands under run-capped, evidence outside
+the repository in ~/regression-2.9.0/windows/, full function/setting
+inventory coverage, settings-field protocol per rule 9, Arktos
+naming check, repository guard before and after). They apply
+verbatim to this row.
+
+MEMORY CONSTRAINT (user directive 2026-12-26): identical to T119 —
+the VM may only start when host memory suffices for it while always
+keeping a 2 GiB free-memory floor; measure before provisioning,
+re-check before heavyweight phases, never improvise around
+insufficiency: record exact numbers and stop as BLOCKED rather than
+risking host OOM.
+
+Run the Windows regression following the COMMON RULES. Target: one
+fresh disposable Windows VM (Windows Server 2019 or later, or
+Windows 10/11 amd64), provisioned and restored to its clean baseline
+exactly as in earlier acceptance runs. If it cannot be provisioned
+by that same method, stop and report BLOCKED — do not improvise
+another environment. The Linux VM must already be torn down. Run the
+repository guard first.
+
+SETUP
+- Install the Windows controller installer from the packaged build.
+  Verify its SHA-256. Record the Windows build, PowerShell and Python
+  versions, and the SmartScreen behaviour (an unsigned build is
+  expected to warn).
+- Run on this Windows controller: the Settings phase (L1), the
+  Drumlin phase (L3) and the Security and UI phase (L4) from the
+  Linux run, using the same rules.
+
+WINDOWS-SPECIFIC ROWS (docs/windows-acceptance-kit.md, all mandatory)
+- W1 pytest, W2 Robot, W3 pytest parallel, W4 Robot parallel (Pabot),
+  W5 cancellation, W6 worker connection loss (retry blocked, run goes
+  UNKNOWN, no second launch), W7 cancel racing submission, W8 queue
+  capacity, W9 UNKNOWN and reconciliation, W10 schedule, W11 manifest
+  and downloads, W12 webhook, W13 paths with spaces, W14 service
+  account after reboot and logoff, W15 logs and audit CSV export
+  (small and background job), W16 per-user time zones from the
+  packaged zoneinfo, W17 tray status dot, W18 worker licensing with
+  the test issuer.
+- Install the Windows Buildbot worker installer on the VM, confirm
+  registration and probe, and register the Python runtimes.
+- Windows service behaviour: install, start, stop, restart, recovery
+  after kill, reboot, uninstall, reinstall, upgrade from the previous
+  release, backup and restore.
+- File locations and permissions, long and spaced paths,
+  case-insensitive path handling in artifact staging, line endings in
+  exports, UTF-8 in CSV, and attachment names with non-ASCII
+  characters (include Hungarian characters).
+- Drumlin on Windows: attachments, XML import and export, printouts
+  and PDF, pasted screenshots in rich text, S3 destination,
+  issue-tracker and code link adapters against local mock servers.
+- Playwright suite from the scratch copy with TO_UI_BASE_URL pointing
+  at the Windows controller, on chromium and firefox.
+
+FINISH
+- Run the repository guard again and save the output.
+- Write the Windows section of the evidence, zip it with its SHA-256,
+  destroy the VM and confirm no residue.
+- Produce a short summary in the task notes: counts of PASS, FAIL and
+  BLOCKED, the defect list, and the coverage figure. Then stop.
+
+### T121
+
+User directive 2026-12-26. Produce ~/regression-2.9.0/REPORT.md
+(outside the repository) from the evidence folders of T119 (Linux)
+and T120 (Windows). Contents:
+
+1. Release commit, every artifact with SHA-256, deployed_rev, VM
+   details for Linux and Windows, and the repository guard outputs
+   from the start and end of each run.
+2. Coverage: inventory items covered versus total per OS, and the
+   list of any gaps.
+3. Result table for every row group per OS: PASS, FAIL or BLOCKED,
+   with evidence links.
+4. Defect list with severity (blocker, major, minor), reproduction
+   steps, and whether it is OS-specific.
+5. Differences between Linux and Windows results.
+6. A clear release recommendation: ready, ready with listed waivers,
+   or not ready. Do not state "ready" while any blocker or any
+   unexplained BLOCKED row exists.
+
+Do not modify the repository, do not commit, and do not open or
+change any pull request — this row produces only the report file
+outside the repository. (The task-row bookkeeping commit of the
+machinery itself is fine; the report content lives outside.)
