@@ -2379,11 +2379,20 @@ actions.
 
 ### 19.1 Entering the workspace and choosing a project
 
-The sidebar brand identifies the active workspace. Use the workspace
-switcher to move between **Arktos Firn** (test orchestration) and
-**Arktos Drumlin** (test management). Whenever you open a project-scoped
-page, the sidebar header shows the current project directly under the
-module name and links it back to the project overview.
+The sidebar brand identifies the active workspace. Use the workspace switcher
+to move between **Arktos Firn** (test orchestration) and **Arktos Drumlin**
+(test management). The control changes the whole sidebar and workspace context
+rather than filtering the current page. Whenever you open a project-scoped
+page, the sidebar header shows the current project directly under the module
+name and links it back to the project overview.
+
+The user menu in the header contains theme selection, **My account**, and
+sign-out. Use **My account** for your display zone, workspace preference,
+assignment notifications, automatic watching, password and API-token work
+available to your account. Administration settings use the
+General, Drumlin and Firn groups, while project-scoped Drumlin options
+remain under the project.
+
 Inside Arktos Drumlin the sidebar contains the module navigation. On
 project-scoped pages an indented collapsible project group is nested
 directly beneath **Projects** and is labeled with the project name and
@@ -2417,6 +2426,8 @@ when the project option restricts testers to assigned executions, the
 progress shown to those testers counts only their assigned execution
 units. Every row links back to the project, plan, execution, or coverage
 view that owns the data.
+
+![Arktos Drumlin home dashboard](shots/um29-tm-home.png)
 
 ### 19.2 Arktos Drumlin roles
 
@@ -2453,6 +2464,8 @@ unless deliberately included. The directory also summarizes membership,
 test content, visible active plans and latest execution activity; plan
 counts and activity still respect per-plan access restrictions.
 
+![Arktos Drumlin project directory](shots/um29-tm-projects.png)
+
 On desktop widths the directory uses a balanced fixed-column table: the
 project identity receives the widest column, statistics stay compact and
 centered with correct singular/plural labels, and timestamps break only at
@@ -2468,6 +2481,8 @@ Open a project to use its header and tab bar. Project settings include:
 - keywords, platforms, custom fields, test-environment inventory, and
   requirement/import defaults;
 - project membership and per-project role assignments.
+
+![Arktos Drumlin project overview](shots/um29-tm-project-overview.png)
 
 Feature switches hide or show areas only. They never delete existing
 data. Turning an option back on reveals the previously stored records.
@@ -2492,12 +2507,6 @@ deep-linkable URLs, so a filtered selection can be bookmarked or sent
 to a colleague.
 
 ![Arktos Drumlin test-case tree and detail pane](shots/um29-tm-specification.png)
-
-*The captured frame is historical: it still shows the former
-**Specification** label and the old secondary project tabs. The current
-tab row contains Overview, Requirements, Test Plans, and Test Cases,
-plus Settings for roles with project-configuration work; the tree/detail
-workflow itself is unchanged.*
 
 Typical test-case work:
 
@@ -2560,6 +2569,9 @@ new plans.
 
 When requirements are enabled for a project, **Requirements** uses the
 same two-pane tree/detail composition as the test-case area.
+
+![Requirement tree and coverage detail](shots/um29-tm-requirements.png)
+
 Requirement specifications contain groups and requirements. A group can
 contain further groups, while requirements carry status, importance,
 text, attachments, and typed relations to other requirements.
@@ -2592,6 +2604,8 @@ entries can be added individually, by suite, or from filtered search
 results. Entries keep their ordering, assignment, urgency and optional
 pinned case version. Completed and archived plans are read-only.
 
+![Test-plan detail with entries, builds, milestones, and progress](shots/um29-tm-plan-detail.png)
+
 The add-cases picker lists only cases that can still be added. Suite rows
 show how many filtered cases remain addable and how many are already in the
 plan; a suite with nothing left to add is disabled with the reason. An empty
@@ -2600,6 +2614,8 @@ nothing, everything matching is already planned, or matching cases are
 currently ineligible, and offers filter clearing where applicable. The
 filter controls use a normal GET form, so pressing Enter in the text search
 applies the filter.
+
+![Add-cases picker for a test plan](shots/um29-tm-plan-add-cases.png)
 
 Plans contain **builds**. A build represents the product iteration being
 tested. New executions normally belong to the current build; empty-shell
@@ -2692,10 +2708,14 @@ Private non-member projects and plans hidden by selected-plan access
 never contribute to the page or its exports. Each project row links to
 that project's report chooser.
 
+![Workspace-level cross-project Reports overview](shots/um29-tm-workspace-reports.png)
+
 Inside a project, the **Reports** area provides fixed and configurable
 reports over cases, requirements, coverage, plans, executions, testers,
 platforms, keywords, and issue links. Report output follows the viewer's
 project scope and role; sharing a report cannot widen access.
+
+![Project report chooser](shots/um29-tm-project-reports.png)
 
 Chart pages use the same permission-scoped data as the tables. Where a
 chart is unavailable, the table remains authoritative. Exports include
@@ -2744,6 +2764,8 @@ An Arktos Drumlin project can be linked to an Arktos Firn automation
 project. The link configuration maps automation inventory items to manual cases and
 selects the result-precedence rule. Imported or pushed automation
 results then appear as automated evidence beside manual executions.
+
+![Automation link configuration and health](shots/um29-tm-automation-link.png)
 
 When the project link explicitly allows automated triggering and the plan is
 linked to an Arktos Firn test plan, the Drumlin plan page shows an
@@ -2906,6 +2928,8 @@ automatically when a build closes or a plan completes. Baselines cannot
 be edited. Versions contained in a baseline count as locked. Deleting
 one is administrator-only and requires an audited reason.
 
+![Baseline list for a project](shots/um29-tm-baselines.png)
+
 Compare two baselines of the same type, or a baseline with the current
 state, from **Compare baselines**. The comparison reports added and removed
 objects, field/version/status changes, result changes and coverage changes,
@@ -2922,6 +2946,8 @@ regenerated by the target project's rules and internal links are mapped to
 the regenerated identifiers. Project-scoped mapping profiles can adapt
 restricted foreign XML shapes without executing arbitrary XPath. CSV and
 JSON exchange remain available unchanged.
+
+![XML exchange page](shots/um29-tm-xml-exchange.png)
 
 ### Audited reasons and confirmation steps
 
@@ -2952,6 +2978,8 @@ bulk result submission or one confirmed import. If the identity provider
 cannot force or prove a fresh login, the action is refused rather than
 performed unsigned. The signature comment is optional and limited to 2,000
 characters.
+
+![Project electronic-signature settings](shots/um29-tm-settings-signatures.png)
 
 The immutable signature evidence stores the signer snapshot, UTC signing
 time, fixed meaning, comment, exact object type/id/version and a SHA-256
@@ -2987,7 +3015,9 @@ review coverage gaps. Entries created by the reviewer remain visible but are
 not covered by that same reviewer's sign-off; another authorised reviewer must
 cover them.
 
-The same workspace shows audit-chain and operational-log integrity panels.
+![Audit review workspace](shots/um29-tm-audit-reviews.png)
+
+The same workspace shows audit-chain and operational log integrity panels.
 **Run verification in background** starts the check without blocking ordinary
 work, and the latest completed result is shown as verified or with the exact
 first failing sequence. This capability does not open the administrator-only

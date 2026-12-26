@@ -1,0 +1,161 @@
+{
+  "captured_at": "2026-12-26T06:38:40Z",
+  "base": "disposable seeded documentation instance",
+  "provenance": {
+    "head": "ab8f67e886020ffa4ffd58e7412e463b551fb3de",
+    "dirty": true
+  },
+  "viewport": "1366x850",
+  "theme": "light",
+  "frame_count": 21,
+  "frames": [
+    {
+      "file": "um29-tm-home.png",
+      "screen": "tm-home",
+      "url": "/tm/home",
+      "status": 200,
+      "sha256": "2d5e5a412f35d9730348040515617ea3a40588f7af0c4377cdcfecf342285f1d"
+    },
+    {
+      "file": "um29-tm-projects.png",
+      "screen": "tm-projects",
+      "url": "/tm/projects",
+      "status": 200,
+      "sha256": "52b98a3ff46c4ecf9d8563f0a23f5f688834c4735df4f4cf40bde04b0b492c50"
+    },
+    {
+      "file": "um29-tm-project-overview.png",
+      "screen": "tm-project-overview",
+      "url": "/tm/projects/a082fe93669c458389fb6a0560a0a471",
+      "status": 200,
+      "sha256": "951a95582d40c76ed30d35dfac297f013537e87cd980e1a324bfd9dca3be1150"
+    },
+    {
+      "file": "um29-tm-specification.png",
+      "screen": "tm-specification",
+      "url": "/tm/projects/a082fe93669c458389fb6a0560a0a471/spec",
+      "status": 200,
+      "sha256": "43438b92eb3aefa86b32de403de4d313b45ffd39e5085e84e05f94b52035ddcb"
+    },
+    {
+      "file": "um29-tm-requirements.png",
+      "screen": "tm-requirements",
+      "url": "/tm/projects/a082fe93669c458389fb6a0560a0a471/requirements",
+      "status": 200,
+      "sha256": "1a6e05a49bd4a94d71db29bceead280f743265cd28882817ab607cbdd3967758"
+    },
+    {
+      "file": "um29-tm-plan-detail.png",
+      "screen": "tm-plan-detail",
+      "url": "/tm/projects/a082fe93669c458389fb6a0560a0a471/plans/9a924fb3c3b241c8a9662b41943c4bc8",
+      "status": 200,
+      "sha256": "d2c86bda1ca0a50fbf7bf9c4c9c625e170696921000dd45400fbb608fe3441b0"
+    },
+    {
+      "file": "um29-tm-plan-add-cases.png",
+      "screen": "tm-plan-add-cases",
+      "url": "/tm/projects/a082fe93669c458389fb6a0560a0a471/plans/9a924fb3c3b241c8a9662b41943c4bc8/entries/add",
+      "status": 200,
+      "sha256": "388654472e5ba73e72e369774dd9705e0f88108702c6c795834c55c13b740fda"
+    },
+    {
+      "file": "um29-tm-execution.png",
+      "screen": "tm-execution",
+      "url": "/tm/projects/a082fe93669c458389fb6a0560a0a471/plans/9a924fb3c3b241c8a9662b41943c4bc8/execute",
+      "status": 200,
+      "sha256": "232ee0b14d9059b5b930c1c52acf78d8054191ec1b99c2d6c75c1db4f9e74a29"
+    },
+    {
+      "file": "um29-tm-workspace-reports.png",
+      "screen": "tm-workspace-reports",
+      "url": "/tm/reports",
+      "status": 200,
+      "sha256": "edbaefa743605c9c67bafe04fd2f68da63cab7e9e6c38897561dffe714b3d476"
+    },
+    {
+      "file": "um29-tm-project-reports.png",
+      "screen": "tm-project-reports",
+      "url": "/tm/projects/a082fe93669c458389fb6a0560a0a471/reports",
+      "status": 200,
+      "sha256": "24382f8f06c1cb792c8bb04e8739bdf9af9a104ff5b4b0d67293704b575755f9"
+    },
+    {
+      "file": "um29-tm-settings-signatures.png",
+      "screen": "tm-settings-signatures",
+      "url": "/tm/projects/a082fe93669c458389fb6a0560a0a471/settings/signatures",
+      "status": 200,
+      "sha256": "5aa17188817c35027d2144b6b3c9e977a3a6e4ef39c67b7816c2b3179ade55de"
+    },
+    {
+      "file": "um29-tm-audit-reviews.png",
+      "screen": "tm-audit-reviews",
+      "url": "/tm/audit-reviews",
+      "status": 200,
+      "sha256": "3f9a6ab2b65f7fbc05576e72380f9690dbe9f323f98c8517e810881d4b298046"
+    },
+    {
+      "file": "um29-tm-baselines.png",
+      "screen": "tm-baselines",
+      "url": "/tm/projects/a082fe93669c458389fb6a0560a0a471/baselines",
+      "status": 200,
+      "sha256": "f4921f6dac046f082f8a5bb3b8392c95b0680eb1f1b61e058ec580d59090a558"
+    },
+    {
+      "file": "um29-tm-xml-exchange.png",
+      "screen": "tm-xml-exchange",
+      "url": "/tm/projects/a082fe93669c458389fb6a0560a0a471/xml-exchange",
+      "status": 200,
+      "sha256": "13c9ad1beb2b9826de00ad51040a621585c6edbf920f6e426db52ab3b93ce56a"
+    },
+    {
+      "file": "um29-tm-automation-link.png",
+      "screen": "tm-automation-link",
+      "url": "/tm/projects/a082fe93669c458389fb6a0560a0a471/links",
+      "status": 200,
+      "sha256": "c02b22747ae6b7aba263e1a78c188e049179c392edad47a157de6283a2c9ae80"
+    },
+    {
+      "file": "ad29-settings-groups.png",
+      "screen": "settings-groups",
+      "url": "/system/settings",
+      "status": 200,
+      "sha256": "9e8e5012eae1036faa9a901c8e537b8cd29c856189acaed8f4f884ceebece0f9"
+    },
+    {
+      "file": "ad29-tm-module-settings.png",
+      "screen": "tm-module-settings",
+      "url": "/tm/settings/project-options",
+      "status": 200,
+      "sha256": "2bda943d637988dcfda31fc8656db3830ee9a4e478a2f24cdc04bd46497f2059"
+    },
+    {
+      "file": "ad29-tm-storage-settings.png",
+      "screen": "tm-storage-settings",
+      "url": "/tm/settings/storage",
+      "status": 200,
+      "sha256": "1979077f4c3535b5470dd2dd427e3d830f9b754a949e90229e790d47cbb69acc"
+    },
+    {
+      "file": "ad29-tm-audit-review-settings.png",
+      "screen": "tm-audit-review-settings",
+      "url": "/tm/settings/audit-review",
+      "status": 200,
+      "sha256": "7b07fba97e2298faa5795014f33afde63e592223838d02443353647ba70461dd"
+    },
+    {
+      "file": "ad29-operational-logs.png",
+      "screen": "operational-logs",
+      "url": "/system/logs",
+      "status": 200,
+      "sha256": "a2664e35787dd32e5fbcb0eaf1b831cff7212b99b7e8c69a34b40b27f15f5f4b"
+    },
+    {
+      "file": "ad29-validation.png",
+      "screen": "validation",
+      "url": "/system/validation",
+      "status": 200,
+      "sha256": "409178e52c1f3001519d5619c04ef895f3009e3ab07d507bcdaced0f2e5294c1"
+    }
+  ],
+  "failures": []
+}

@@ -790,7 +790,9 @@
 - The User and Administrator Manuals are now 2.9.0 manuals covering the
   Arktos Drumlin workspace, rollout order, permission boundaries, copy
   jobs, storage migration, REST API tokens, tracker and requirement-source integrations,
-  baselines, XML exchange, watching, templates and extensions.
+  baselines, XML exchange, watching, templates and extensions. Their
+  embedded Drumlin and administration frames were refreshed from a seeded
+  documentation instance and the printable manual editions regenerated.
 - Delta acceptance evidence for release review (role/theme screenshot set,
   large-tree timing measurement, acceptance matrices) is versioned under
   `evidence/acceptance-2.9.0/` and `docs/tm/`; the acceptance matrix traces

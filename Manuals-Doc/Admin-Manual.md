@@ -3781,6 +3781,8 @@ and a module section disappears while that module is switched off. Settings
 pages show the same scope in their breadcrumb. The Drumlin home dashboard is
 operational and does not duplicate the administration link list.
 
+![Administration settings grouped by General, Drumlin, and Firn](shots/ad29-settings-groups.png)
+
 | Settings page | What it controls | Operational note |
 |---|---|---|
 | **Project options and priority** | Result precedence for manual vs automated evidence, defaults for new-project feature switches, and priority-class thresholds. | Changing priority thresholds recalculates displayed classes without rewriting stored importance/urgency. |
@@ -3798,6 +3800,10 @@ operational and does not duplicate the administration link list.
 | **Requirement source connections** | Jira, GitHub Issues, GitLab Issues, Redmine and generic REST source definitions. | One-way synchronization starts previewed; inspect the durable run log before enabling unattended operation. |
 | **Extensions** | Discovery, compatibility, enablement, configuration and failure threshold for server-installed extension packages. | Extensions run in-process and are trusted administrator-installed code. Unsigned packages are labelled; repeated faults can auto-disable them. |
 
+![Arktos Drumlin module project-option settings](shots/ad29-tm-module-settings.png)
+
+![Audit-review settings](shots/ad29-tm-audit-review-settings.png)
+
 Project-level settings then adapt these global defaults: lifecycle,
 feature switches, keywords, platforms, custom fields, inventory,
 membership, automation-link mapping, and issue-tracker selection. A
@@ -3809,6 +3815,8 @@ The default destination is the product data directory. Object-storage
 artifact stores configured in the existing core storage screens can also
 serve Arktos Drumlin attachments and generated documents after a successful
 connection test.
+
+![Arktos Drumlin storage settings](shots/ad29-tm-storage-settings.png)
 
 Important semantics:
 
@@ -4030,7 +4038,9 @@ build. A linked project may override the module default.
 
 Automation remains owned by Arktos Firn. Arktos Drumlin imports and
 displays evidence; it does not license KRE, execute automation itself, or
-stop remote automation processes. In particular, resolving an automated
+stop remote automation processes. The KRE licensing mode remains an
+Arktos Firn runtime concern (§24); Drumlin evidence links neither activate
+nor bypass automation licensing. In particular, resolving an automated
 `UNKNOWN` result is only a record correction.
 
 ### 33.12 Backup, restore, upgrade, and monitoring additions
@@ -4049,7 +4059,13 @@ normal runbook rather than creating a separate procedure:
 Monitor copy/export worker jobs, storage migration state, generated
 document disk use, evidence pruning, tracker/requirement-source
 synchronization, watched-feed retention sweeps, extension faults, and storage
-health. Copy/export jobs are visible in the module; storage migration reports
+health.
+
+![Operational-log administration and structured-log review](shots/ad29-operational-logs.png)
+
+![Validation support and validation pack controls](shots/ad29-validation.png)
+
+Copy/export jobs are visible in the module; storage migration reports
 show counts and per-object errors. A worker outage does not lose queued
 job intent, but users will see jobs remain queued until processing resumes.
 

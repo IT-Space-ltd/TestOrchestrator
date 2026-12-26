@@ -4,6 +4,41 @@ The capture provenance below is historical: frames made before the 2.9.0
 product rename were captured on TestOrchestrator-branded installations,
 and their original version/revision statements are intentionally retained.
 
+## 2.9.0 Test Management manual frames
+
+Captured with `Manuals-Doc/capture/capture_tm_manual.py` from a disposable
+seeded documentation instance using only synthetic users, projects, results,
+audit entries, operational-log events, baselines, and automation links. The
+capture used Chromium/Playwright at 1366×850 in the light theme; no real
+credential, organization directory, customer project, tracker, repository,
+or object-storage secret appears in any frame. Capture manifest:
+`shots/tm-manual-capture-manifest.json`. Git provenance recorded by the
+capture: `ab8f67e886020ffa4ffd58e7412e463b551fb3de` (dirty working tree).
+
+| File | Shows | SHA-256 |
+|---|---|---|
+| `shots/um29-tm-home.png` | Arktos Drumlin module-home dashboard with project health, assignments, progress, recent executions, and watched-change summaries | `2d5e5a412f35d9730348040515617ea3a40588f7af0c4377cdcfecf342285f1d` |
+| `shots/um29-tm-projects.png` | Project directory with permission-scoped status, membership, content, plan, and activity columns | `52b98a3ff46c4ecf9d8563f0a23f5f688834c4735df4f4cf40bde04b0b492c50` |
+| `shots/um29-tm-project-overview.png` | Project overview with navigation context, lifecycle, content, plan, and execution summaries | `951a95582d40c76ed30d35dfac297f013537e87cd980e1a324bfd9dca3be1150` |
+| `shots/um29-tm-specification.png` | Test-case suite tree and detail pane | `43438b92eb3aefa86b32de403de4d313b45ffd39e5085e84e05f94b52035ddcb` |
+| `shots/um29-tm-requirements.png` | Requirement tree and detail/coverage area | `1a6e05a49bd4a94d71db29bceead280f743265cd28882817ab607cbdd3967758` |
+| `shots/um29-tm-plan-detail.png` | Test-plan detail with entries, pinned versions, builds, milestone state, assignments, and proportional progress | `d2c86bda1ca0a50fbf7bf9c4c9c625e170696921000dd45400fbb608fe3441b0` |
+| `shots/um29-tm-plan-add-cases.png` | Add-cases picker with suite/case filtering and already-planned eligibility feedback | `388654472e5ba73e72e369774dd9705e0f88108702c6c795834c55c13b740fda` |
+| `shots/um29-tm-execution.png` | Manual execution workspace with run tree, filters, effective-result counters, and result panel | `232ee0b14d9059b5b930c1c52acf78d8054191ec1b99c2d6c75c1db4f9e74a29` |
+| `shots/um29-tm-workspace-reports.png` | Workspace-level project-independent Reports overview across visible projects | `edbaefa743605c9c67bafe04fd2f68da63cab7e9e6c38897561dffe714b3d476` |
+| `shots/um29-tm-project-reports.png` | Project report chooser linking fixed and configurable report families | `24382f8f06c1cb792c8bb04e8739bdf9af9a104ff5b4b0d67293704b575755f9` |
+| `shots/um29-tm-settings-signatures.png` | Project electronic-signature settings and always-required signature operations | `5aa17188817c35027d2144b6b3c9e977a3a6e4ef39c67b7816c2b3179ade55de` |
+| `shots/um29-tm-audit-reviews.png` | Audit review workspace with scoped reviews, exceptions, coverage, integrity, and export panels | `3f9a6ab2b65f7fbc05576e72380f9690dbe9f323f98c8517e810881d4b298046` |
+| `shots/um29-tm-baselines.png` | Immutable project baseline list and comparison actions | `f4921f6dac046f082f8a5bb3b8392c95b0680eb1f1b61e058ec580d59090a558` |
+| `shots/um29-tm-xml-exchange.png` | Schema-versioned XML export/import exchange controls | `13c9ad1beb2b9826de00ad51040a621585c6edbf920f6e426db52ab3b93ce56a` |
+| `shots/um29-tm-automation-link.png` | Arktos Firn automation project link, object mapping, health, and history | `c02b22747ae6b7aba263e1a78c188e049179c392edad47a157de6283a2c9ae80` |
+| `shots/ad29-settings-groups.png` | Administration settings grouped into General, Drumlin, and Firn areas | `9e8e5012eae1036faa9a901c8e537b8cd29c856189acaed8f4f884ceebece0f9` |
+| `shots/ad29-tm-module-settings.png` | Drumlin project-option defaults and result-precedence administration | `2bda943d637988dcfda31fc8656db3830ee9a4e478a2f24cdc04bd46497f2059` |
+| `shots/ad29-tm-storage-settings.png` | Drumlin attachment, document, and baseline storage destination administration | `1979077f4c3535b5470dd2dd427e3d830f9b754a949e90229e790d47cbb69acc` |
+| `shots/ad29-tm-audit-review-settings.png` | Drumlin audit-review procedure, aging alarm, and critical-filter settings | `7b07fba97e2298faa5795014f33afde63e592223838d02443353647ba70461dd` |
+| `shots/ad29-operational-logs.png` | Operational-log structured events, filters, integrity status, retention, and export controls | `a2664e35787dd32e5fbcb0eaf1b831cff7212b99b7e8c69a34b40b27f15f5f4b` |
+| `shots/ad29-validation.png` | Validation-support page with installation verification, configuration baselines, periodic review, restore evidence, and validation pack download | `409178e52c1f3001519d5619c04ef895f3009e3ab07d507bcdaced0f2e5294c1` |
+
 ## 2.8.0 final-build additions
 
 Captured on the verified final Linux installation reporting version `2.8.0`,
@@ -31,7 +66,13 @@ disposable CA, and an isolated SeaweedFS 4.55 simulation on loopback. Viewport:
 | `shots/ad28-storage-s3-saved.png` | Saved active S3-compatible destination with validation timestamp and masked credential reference | `7af002756554b7cf9adbac62304eb8cd141d229967a442dbccf8fd35ade49c88` |
 
 Older frames below are retained only where the visible workflow remains
-unchanged; their original provenance is preserved for auditability.
+unchanged; their original provenance is preserved for auditability. For
+2.9.0 they are workflow/content references rather than current navigation
+chrome references: the product rename, workspace switcher, project nesting,
+grouped Settings menu, user-menu contents and canonical About placement all
+changed the surrounding shell. Frames whose primary subject was itself
+superseded are annotated inline below; use the 2.9.0 manual frame set above
+for current Drumlin and administration-settings chrome.
 
 
 - **Provenance (2.6.0 recapture):** essentially the full set was
@@ -114,21 +155,21 @@ unchanged; their original provenance is preserved for auditability.
 | `release-list.png` | Project Releases tab: release list + Create release disclosure (2.6.0) |
 | `schedule-new.png` | New schedule form: target selector, kind, UTC first run, interval, profile/browser/runner/runtime/overlap |
 | `schedules.png` | Schedules list: next run, enabled toggle, run-now, edit |
-| `about.png` | About page |
+| `about.png` | Historical About page; superseded as current chrome by canonical Administration → About with module naming explanations and enabled/disabled module states |
 
 ## admin/ — system pages
 
 | File | Shows |
 |---|---|
-| `settings.png` | Settings landing: task-oriented configuration areas |
+| `settings.png` | Historical settings landing: task-oriented configuration areas; superseded as current chrome by the grouped General/Drumlin/Firn settings frame `shots/ad29-settings-groups.png` |
 | `health.png` | Health & services status |
 | `network.png` | Network & certificates configuration |
 | `users.png` | User administration: roles, temp-password reset, deactivate, create |
 | `infrastructure.png` | Execution targets table (local / Buildbot worker / Agentless SSH incl. pinned host-key fingerprint) + test-runtime groups per target (2.6.0) |
 | `secrets.png` | Credentials: named secret references, system-managed coordinator credential — values never shown |
 | `integrations.png` | Integrations configuration |
-| `logs.png` | Operational logs |
-| `audit.png` | Audit events |
+| `logs.png` | Historical operational logs frame; superseded for the 2.9.0 integrity, retention and export controls by `shots/ad29-operational-logs.png` |
+| `audit.png` | Historical audit-events frame; 2.9.0 audit-chain verification, export and review controls are documented in the current manual text rather than represented as current chrome |
 | `changelog.png` | Changelog view |
 | `runner-new.png` | Add execution target form: name, type radios (This host / Buildbot worker / Agentless Linux SSH), OS/arch (2.6.0) |
 | `runner-new-ssh.png` | Add-target form with *Agentless Linux SSH* selected — SSH host/port/user/workdir/secret fields revealed (2.6.0; previously dead under CSP) |
