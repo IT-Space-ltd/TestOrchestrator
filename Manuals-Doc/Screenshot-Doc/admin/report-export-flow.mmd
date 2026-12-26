@@ -1,0 +1,52 @@
+flowchart TD
+    USER["Browser or API client<br/>project report / specification document<br/>workspace report export"]
+    WSREP["workspace cross-project reports<br/>/tm/reports sight-gated overview"]
+    PLANREP["Project reports + test specification<br/>+ requirement specification"]
+    SETTINGS["Document settings<br/>company / copyright / confidentiality<br/>keep generated files<br/>document background threshold"]
+    DECIDE{"estimated_rows above<br/>document background threshold?"}
+    SYNC["Synchronous generation<br/>inside the request"]
+    QUEUE["Queue row<br/>status queued"]
+    DOCS[("tm_generated_documents<br/>queued jobs + retained generated files<br/>kind / title / format / status<br/>filename / checksum_sha256<br/>storage_path / storage_destination<br/>keep_file / file_deleted")]
+    WORKER["Background document worker<br/>atomic queued → running claim<br/>revalidates owner/project access<br/>and report-plan visibility"]
+    BUILD["Document builders<br/>compute report/specification content<br/>in the user's captured time zone"]
+    FORMATS["HTML / PDF / CSV / XLSX / DOCX / mailable HTML"]
+    STORE["Storage service<br/>non-guessable object key<br/>local or configured durable destination"]
+    AUDIT[("audit_events<br/>tm.document.queued / generated<br/>tm.document.exported / downloaded<br/>tm.object_exported (workspace report)")]
+    SAFE["safe download response<br/>as_attachment + nosniff + no-store<br/>HTML CSP default-src none"]
+    GENDL["generated-document download route<br/>project/plan visibility revalidated<br/>stored bytes read for this authorized response"]
+    CLEAN["One-shot default retention<br/>successful download removes bytes<br/>metadata + checksum remain"]
+    OUT["Downloaded document<br/>or generated-document detail page"]
+
+    USER --> WSREP
+    USER --> PLANREP
+    WSREP -->|"workspace export audit"| AUDIT
+    WSREP --> BUILD
+    PLANREP --> DECIDE
+    SETTINGS --> DECIDE
+    DECIDE -->|"no / small export"| SYNC
+    DECIDE -->|"yes"| QUEUE
+    QUEUE --> DOCS
+    QUEUE --> WORKER
+    WORKER --> BUILD
+    SYNC --> BUILD
+    BUILD --> FORMATS
+    FORMATS -->|"background or retained project bytes"| STORE
+    FORMATS -->|"immediate non-retained export"| SAFE
+    STORE --> DOCS
+    DOCS -->|"completed generated document"| GENDL
+    GENDL --> SAFE
+    QUEUE --> AUDIT
+    WORKER --> AUDIT
+    SYNC --> AUDIT
+    GENDL --> AUDIT
+    GENDL --> CLEAN
+    SAFE --> OUT
+
+    classDef actor fill:#dbeafe,stroke:#1e40af,color:#0f172a
+    classDef proc fill:#f1f5f9,stroke:#334155,color:#0f172a
+    classDef store fill:#fef9c3,stroke:#a16207,color:#0f172a
+    classDef guard fill:#dcfce7,stroke:#166534,color:#0f172a
+    class USER actor
+    class WSREP,PLANREP,SETTINGS,DECIDE,SYNC,QUEUE,WORKER,BUILD,FORMATS,GENDL,CLEAN,OUT proc
+    class DOCS,AUDIT store
+    class STORE,SAFE guard

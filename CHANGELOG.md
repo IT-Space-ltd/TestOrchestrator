@@ -80,6 +80,11 @@
   each project's reports. The same permission-scoped rows can be printed or
   exported through the document formats used by project reports, and exports
   are audited.
+- **Administrator data-flow diagrams.** The Administrator Manual's data-flow
+  diagrams now cover Drumlin manual execution, linked Firn
+  triggering, cross-module result intake, audit-chain and signature
+  evidence, and report/export generation. The editable Mermaid sources, rendered
+  PNG assets and provenance index are versioned together.
 - **Drumlin-triggered automated runs.** When explicitly enabled on a project
   link, a linked Drumlin test plan can start its linked Firn test plan through
   the unchanged orchestration queue. The action requires execution permission

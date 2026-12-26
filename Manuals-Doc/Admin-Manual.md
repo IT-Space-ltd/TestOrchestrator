@@ -176,7 +176,8 @@ units only — start the processes manually with the same config files.
 
 ### Data flow
 
-**Live execution** — numbered flows ①–⑲ trace a dispatch end to end:
+**End-to-end flow** — numbered flows ①–㉗ trace dispatch, Drumlin manual execution,
+linked automation, result intake, and reporting end to end:
 
 ```mermaid
 flowchart LR
@@ -206,6 +207,7 @@ flowchart LR
             GEN["generated reports/"]
             KEY["licence.json - certs/<br/>secret.key - buildbot creds"]
         end
+        TMSTORE[("core Arktos Drumlin tables<br/>in data/testorchestrator.db<br/>tm_projects / tm_suites / tm_test_cases<br/>tm_requirements<br/>tm_plans / tm_builds / tm_plan_entries<br/>links: tm_project_links / tm_object_links<br/>tm_link_events<br/>results: tm_executions / tm_execution_steps<br/>intake: tm_result_intake_runs / tm_result_intake_items<br/>documents/files: tm_generated_documents<br/>tm_attachments / tm_baselines")]
     end
 
     subgraph WH["Remote worker host"]
@@ -249,6 +251,10 @@ flowchart LR
     U -.->|"㉒ SSO login redirect<br/>(OIDC / SAML 2.0)"| IDP
     APP -.->|"㉒ LDAP/LDAPS bind +<br/>group-role mapping -<br/>assertion/token validation"| IDP
     APP -->|"㉓ durable artifact upload<br/>+ retrieval (TLS, optional)"| S3
+    U -->|"㉔ manual execution<br/>enter/correct result"| APP
+    U -->|"㉕ Drumlin plan automation trigger"| APP
+    APP -->|"㉕ unchanged orchestration queue<br/>extra_snapshot tm_trigger provenance"| BBM
+    APP -->|"㉔/㉖/㉗ Drumlin execution + link rows;<br/>signed interactive or automatic intake/projection;<br/>queued/retained document metadata"| TMSTORE
     APP --> KEY
     KRE --> WWS
     NODE --> WWS
@@ -257,10 +263,12 @@ flowchart LR
     classDef proc fill:#f1f5f9,stroke:#334155,color:#0f172a
     classDef store fill:#fef9c3,stroke:#a16207,color:#0f172a
     classDef worker fill:#dcfce7,stroke:#166534,color:#0f172a
+    classDef tm fill:#ede9fe,stroke:#6d28d9,color:#0f172a
     class U,GIT,KLS,SSHH,CI,IDP,S3 actor
     class CHR,APP,BBM,BBL,BBS,RLAB proc
     class DB,EV,WS,STG,GEN,KEY store
     class WKR,KRE,NODE,ROB,BRW,OUT,WWS worker
+    class TMSTORE tm
 ```
 
 ![Data-flow diagram — rendered copy](Screenshot-Doc/admin/dataflow-diagram.png)
@@ -294,8 +302,268 @@ browser-mediated redirects, while LDAP/Active Directory uses an
 app-side LDAPS bind with group-to-role mapping. ㉓ artifacts may
 optionally be uploaded to the durable S3-compatible object store
 after evidence collection and are retrieved from it when the local
-staging copy is gone.
+staging copy is gone. ㉔ Drumlin manual execution records results in
+`tm_executions` / `tm_execution_steps`. Correction of the executor's own
+unsigned latest manual row inside the grace window updates that row in one
+audited transaction; otherwise correction creates a superseding row.
+Ordering is fixed by ingestion time and sequence. ㉕ the Drumlin automation
+trigger resolves the single linked Firn plan through the project/object
+link rows, requires execution permission on both sides, and enters the
+unchanged orchestration queue with `tm_trigger` provenance. ㉖ the
+reversible bridge itself lives in `tm_project_links`, `tm_object_links`,
+and append-only `tm_link_events`. ㉗ terminal Firn results are projected
+into Drumlin executions through signed interactive publication or, where
+unsigned automatic intake is allowed, the worker sweep. Both paths write
+the durable `tm_result_intake_runs` / `tm_result_intake_items` ledger.
+Queued and retained generated-document metadata is recorded in
+`tm_generated_documents`; persisted bytes use the configured document
+storage destination, while non-retained synchronous exports are returned
+directly.
 
+
+### Drumlin integrity, signature, intake, and reporting flows
+
+#### Audit-chain formation and verification
+
+Business mutations and their audit records commit or roll back in the
+same transaction; standalone security and system events are audited as
+their own actions. Each chain row carries a gap-free sequence number and
+links `previous_hash` to the prior `record_hash`; seals and verification
+runs are separate immutable evidence tables.
+
+```mermaid
+flowchart LR
+    ACT["User or system action<br/>business mutation"]
+    WRITE["write_audit_record<br/>inside the same transaction"]
+    START[("audit.chain_started<br/>first chain sequence<br/>ZERO_HASH previous_hash<br/>legacy-range content hash")]
+    SEQ[("audit_sequence_state<br/>atomic gap-free sequence_no")]
+    AE[("audit_events<br/>sequence_no - event_code<br/>object / outcome / reason<br/>changes_json - content_hash<br/>previous_hash - record_hash")]
+    AV[("audit_event_values<br/>oversize old/new values<br/>hash-linked")]
+    AI[("audit_actor_identities<br/>display snapshot<br/>presentation-only erasure pseudonymisation")]
+    SEAL["Migration, daily or on-demand seal<br/>covers chain tip"]
+    AS[("audit_seals<br/>last_sequence - last_hash<br/>record_count - seal_hash<br/>external_status")]
+    EXT[/"external anchor<br/>append-only canonical seal JSON<br/>optional separate file"/]
+    VERIFY["Manual / scheduled verification<br/>recompute every record_hash<br/>compare previous_hash links + seals"]
+    AIR[("audit_integrity_runs<br/>verified / failed / error<br/>first_failing_sequence<br/>checked_count - last_hash")]
+    ARCH["Verified archive reconstruction<br/>transaction-local delete permit"]
+    TRIG["Database triggers<br/>block ordinary UPDATE / DELETE"]
+
+    ACT -->|"① business change + audit<br/>commit or roll back together"| WRITE
+    WRITE -->|"② allocate next sequence_no"| SEQ
+    WRITE -->|"③ first write creates chain genesis"| START
+    START -.->|"genesis record_hash precedes<br/>the first ordinary row"| AE
+    WRITE -->|"④ append row:<br/>previous_hash = prior record_hash;<br/>record_hash = canonical row hash"| AE
+    WRITE --> AV
+    WRITE --> AI
+    SEAL -->|"⑤ seal exact tip"| AS
+    AS -->|"⑥ duplicate canonical seal<br/>when configured"| EXT
+    AE -->|"⑦ rows in sequence order"| VERIFY
+    AS -->|"database seals"| VERIFY
+    EXT -->|"⑧ external anchor copies<br/>when configured"| VERIFY
+    VERIFY -->|"⑨ immutable verification report"| AIR
+    ARCH -->|"⑩ narrow verified-archive exception"| AE
+    TRIG -.->|"blocks tampering outside<br/>the archive procedure"| AE
+
+    classDef actor fill:#dbeafe,stroke:#1e40af,color:#0f172a
+    classDef proc fill:#f1f5f9,stroke:#334155,color:#0f172a
+    classDef store fill:#fef9c3,stroke:#a16207,color:#0f172a
+    classDef guard fill:#fee2e2,stroke:#b91c1c,color:#0f172a
+    class ACT actor
+    class WRITE,SEAL,VERIFY,ARCH proc
+    class START,SEQ,AE,AV,AI,AS,AIR store
+    class EXT,TRIG guard
+```
+
+![Audit-chain formation and verification flow — rendered copy](Screenshot-Doc/admin/audit-integrity-flow.png)
+*(rendered from the mermaid source `Screenshot-Doc/admin/audit-integrity-flow.mmd` —
+in the web/GitHub view the interactive diagram renders in place of this image)*
+
+#### Electronic-signature ceremony
+
+Signature-required actions refuse stale or failed authentication
+before mutation. A successful ceremony binds the exact object version
+and canonical `content_hash` in one transaction with the protected
+business change.
+
+```mermaid
+flowchart TD
+    USER["User starts a protected action<br/>case / requirement approval<br/>plan activation or completion<br/>build closure - baseline creation<br/>result recording or correction<br/>audit review / exception resolution<br/>validation periodic review"]
+    CHECK{"Project or governance rule<br/>signature required?"}
+    UNSIGNED["No ceremony configured<br/>action proceeds under normal permissions"]
+    AUTH["Fresh re-authentication<br/>local password / LDAP bind /<br/>OIDC or SAML provider proof<br/>not older than five minutes"]
+    FAIL["Refusal before mutation<br/>shared login lockout counts the attempt"]
+    FAILAUDIT[("audit.signature_failed<br/>standalone audit_events row<br/>no business object changes")]
+    HASH["Canonical signed-object payload<br/>exact object id + version + content<br/>SHA-256 content_hash"]
+    TX["one transaction<br/>business mutation<br/>+ electronic_signatures row<br/>+ audit.signature_applied audit_events row"]
+    SIG[("electronic_signatures<br/>signer identity snapshot<br/>meaning / action / comment<br/>object coordinates<br/>content_hash / auth_method")]
+    AUDIT[("audit_events<br/>hash-chained evidence<br/>signature id + content hash")]
+    COMMIT["Commit: signed action is visible<br/>Rollback: mutation, signature and audit row<br/>vanish together"]
+
+    USER --> CHECK
+    CHECK -->|"no"| UNSIGNED
+    CHECK -->|"yes"| AUTH
+    AUTH -->|"authentication refused<br/>or stale proof"| FAIL
+    FAIL --> FAILAUDIT
+    AUTH -->|"authentication accepted"| HASH
+    HASH --> TX
+    TX --> SIG
+    TX --> AUDIT
+    SIG --> COMMIT
+    AUDIT --> COMMIT
+
+    classDef actor fill:#dbeafe,stroke:#1e40af,color:#0f172a
+    classDef proc fill:#f1f5f9,stroke:#334155,color:#0f172a
+    classDef store fill:#fef9c3,stroke:#a16207,color:#0f172a
+    classDef danger fill:#fee2e2,stroke:#b91c1c,color:#0f172a
+    class USER actor
+    class CHECK,AUTH,HASH,TX,UNSIGNED,COMMIT proc
+    class SIG,AUDIT store
+    class FAIL,FAILAUDIT danger
+```
+
+![Electronic-signature ceremony flow — rendered copy](Screenshot-Doc/admin/signature-flow.png)
+*(rendered from the mermaid source `Screenshot-Doc/admin/signature-flow.mmd` —
+in the web/GitHub view the interactive diagram renders in place of this image)*
+
+#### Automated result intake and propagation
+
+Arktos Firn remains authoritative for automated execution evidence.
+Publication projects terminal results through the active project bridge
+into Drumlin execution records keyed for idempotent republication:
+unsigned projections update in place, signed projections gain correction
+successors, and explicit durable rows record projected, updated, skipped,
+unmapped, and error outcomes.
+
+```mermaid
+flowchart TD
+    FIRN["Arktos Firn terminal execution<br/>authoritative TestResult rows<br/>reports + artifacts stay in Firn"]
+    MANUAL["Manual publish picker<br/>preview + confirmation"]
+    SWEEP["Worker sweep<br/>process_automatic_result_intake"]
+    VALID["Validate active tm_project_links<br/>modules + execution links enabled<br/>terminal execution / plan in pair<br/>open active Drumlin build"]
+    SIGN{"Result recording signature<br/>required by project?"}
+    CEREMONY["signed interactive publication<br/>fresh signing ceremony before mutation"]
+    REFUSE["Automatic mode fails closed<br/>interactive signature impossible"]
+    MAP["Resolve result identity<br/>source item / token match<br/>active tm_object_links case bridge"]
+    UNMAPPED["No active case automation link<br/>explicit unmapped outcome"]
+    CREATE["Create intake run row<br/>status running"]
+    COMPLETE["Finish intake run<br/>status completed / failed<br/>rollup counts"]
+    ITEMS[("tm_result_intake_items<br/>singleton result-link row<br/>updated on republication<br/>projected / updated / skipped /<br/>unmapped / error")]
+    RUNS[("tm_result_intake_runs<br/>manual or automatic run<br/>projected / updated / skipped /<br/>unmapped / error counts")]
+    KEY["Stable automation_key<br/>TO execution + logical result key<br/>attempt suffix only in every-attempt mode"]
+    UPSERT["Create or update projection<br/>unsigned rows update in place<br/>signed rows gain correction successors"]
+    EXEC[("tm_executions<br/>origin automated<br/>recorded_at + sequence<br/>automation_key + provenance JSON")]
+    ATTACH["Optional key-artifact copies<br/>checksum-verified TM attachments<br/>deep links back to authoritative Firn evidence"]
+    PREC["Current-result resolution<br/>latest wins ordering by default:<br/>recorded_at then sequence;<br/>project-link precedence can select manual,<br/>automated, latest or worst"]
+    NOTIFY["After commit:<br/>extension after_result observers<br/>for created projection rows;<br/>manual publication writes result.imported audit<br/>and emits an operational-log summary"]
+
+    FIRN --> MANUAL
+    FIRN --> SWEEP
+    MANUAL --> VALID
+    SWEEP --> VALID
+    VALID -->|"valid target"| SIGN
+    VALID -->|"automatic validation failure"| RUNS
+    SIGN -->|"yes + manual"| CEREMONY
+    SIGN -->|"yes + automatic"| REFUSE
+    REFUSE -->|"automatic failure evidence"| RUNS
+    SIGN -->|"no"| CREATE
+    CEREMONY --> CREATE
+    CREATE --> MAP
+    CREATE -.-> RUNS
+    MAP -->|"no linked case"| UNMAPPED
+    MAP -->|"linked case in target plan"| KEY
+    UNMAPPED --> ITEMS
+    KEY --> UPSERT
+    UPSERT --> EXEC
+    UPSERT --> ATTACH
+    UPSERT --> ITEMS
+    EXEC --> PREC
+    ITEMS --> COMPLETE
+    COMPLETE --> RUNS
+    RUNS --> NOTIFY
+
+    classDef actor fill:#dbeafe,stroke:#1e40af,color:#0f172a
+    classDef proc fill:#f1f5f9,stroke:#334155,color:#0f172a
+    classDef store fill:#fef9c3,stroke:#a16207,color:#0f172a
+    classDef warn fill:#fee2e2,stroke:#b91c1c,color:#0f172a
+    class FIRN actor
+    class MANUAL,SWEEP,VALID,CREATE,SIGN,CEREMONY,MAP,KEY,UPSERT,ATTACH,PREC,COMPLETE,NOTIFY proc
+    class ITEMS,RUNS,EXEC store
+    class UNMAPPED,REFUSE warn
+```
+
+![Automated result intake and propagation flow — rendered copy](Screenshot-Doc/admin/result-intake-flow.png)
+*(rendered from the mermaid source `Screenshot-Doc/admin/result-intake-flow.mmd` —
+in the web/GitHub view the interactive diagram renders in place of this image)*
+
+#### Report and export generation
+
+Workspace cross-project exports and baseline-comparison exports are
+generated synchronously; comparison exports are never persisted. Project
+report and specification exports at or below the document background
+threshold are also synchronous; larger requests are queued and processed
+by the document worker. For readability the diagram follows the main
+report/specification pipeline; baseline comparisons use only the
+synchronous non-persisted branch. Downloads are always attachment
+responses with content-type, cache, and HTML content-security protections.
+
+```mermaid
+flowchart TD
+    USER["Browser or API client<br/>project report / specification document<br/>workspace report export"]
+    WSREP["workspace cross-project reports<br/>/tm/reports sight-gated overview"]
+    PLANREP["Project reports + test specification<br/>+ requirement specification"]
+    SETTINGS["Document settings<br/>company / copyright / confidentiality<br/>keep generated files<br/>document background threshold"]
+    DECIDE{"estimated_rows above<br/>document background threshold?"}
+    SYNC["Synchronous generation<br/>inside the request"]
+    QUEUE["Queue row<br/>status queued"]
+    DOCS[("tm_generated_documents<br/>queued jobs + retained generated files<br/>kind / title / format / status<br/>filename / checksum_sha256<br/>storage_path / storage_destination<br/>keep_file / file_deleted")]
+    WORKER["Background document worker<br/>atomic queued → running claim<br/>revalidates owner/project access<br/>and report-plan visibility"]
+    BUILD["Document builders<br/>compute report/specification content<br/>in the user's captured time zone"]
+    FORMATS["HTML / PDF / CSV / XLSX / DOCX / mailable HTML"]
+    STORE["Storage service<br/>non-guessable object key<br/>local or configured durable destination"]
+    AUDIT[("audit_events<br/>tm.document.queued / generated<br/>tm.document.exported / downloaded<br/>tm.object_exported (workspace report)")]
+    SAFE["safe download response<br/>as_attachment + nosniff + no-store<br/>HTML CSP default-src none"]
+    GENDL["generated-document download route<br/>project/plan visibility revalidated<br/>stored bytes read for this authorized response"]
+    CLEAN["One-shot default retention<br/>successful download removes bytes<br/>metadata + checksum remain"]
+    OUT["Downloaded document<br/>or generated-document detail page"]
+
+    USER --> WSREP
+    USER --> PLANREP
+    WSREP -->|"workspace export audit"| AUDIT
+    WSREP --> BUILD
+    PLANREP --> DECIDE
+    SETTINGS --> DECIDE
+    DECIDE -->|"no / small export"| SYNC
+    DECIDE -->|"yes"| QUEUE
+    QUEUE --> DOCS
+    QUEUE --> WORKER
+    WORKER --> BUILD
+    SYNC --> BUILD
+    BUILD --> FORMATS
+    FORMATS -->|"background or retained project bytes"| STORE
+    FORMATS -->|"immediate non-retained export"| SAFE
+    STORE --> DOCS
+    DOCS -->|"completed generated document"| GENDL
+    GENDL --> SAFE
+    QUEUE --> AUDIT
+    WORKER --> AUDIT
+    SYNC --> AUDIT
+    GENDL --> AUDIT
+    GENDL --> CLEAN
+    SAFE --> OUT
+
+    classDef actor fill:#dbeafe,stroke:#1e40af,color:#0f172a
+    classDef proc fill:#f1f5f9,stroke:#334155,color:#0f172a
+    classDef store fill:#fef9c3,stroke:#a16207,color:#0f172a
+    classDef guard fill:#dcfce7,stroke:#166534,color:#0f172a
+    class USER actor
+    class WSREP,PLANREP,SETTINGS,DECIDE,SYNC,QUEUE,WORKER,BUILD,FORMATS,GENDL,CLEAN,OUT proc
+    class DOCS,AUDIT store
+    class STORE,SAFE guard
+```
+
+![Report and export generation flow — rendered copy](Screenshot-Doc/admin/report-export-flow.png)
+*(rendered from the mermaid source `Screenshot-Doc/admin/report-export-flow.mmd` —
+in the web/GitHub view the interactive diagram renders in place of this image)*
 
 **Historical-result import** follows the same storage path minus the
 worker: preview classifies repo results → confirm writes executions,

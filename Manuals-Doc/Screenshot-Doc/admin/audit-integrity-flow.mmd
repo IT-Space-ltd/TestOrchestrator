@@ -1,0 +1,40 @@
+flowchart LR
+    ACT["User or system action<br/>business mutation"]
+    WRITE["write_audit_record<br/>inside the same transaction"]
+    START[("audit.chain_started<br/>first chain sequence<br/>ZERO_HASH previous_hash<br/>legacy-range content hash")]
+    SEQ[("audit_sequence_state<br/>atomic gap-free sequence_no")]
+    AE[("audit_events<br/>sequence_no - event_code<br/>object / outcome / reason<br/>changes_json - content_hash<br/>previous_hash - record_hash")]
+    AV[("audit_event_values<br/>oversize old/new values<br/>hash-linked")]
+    AI[("audit_actor_identities<br/>display snapshot<br/>presentation-only erasure pseudonymisation")]
+    SEAL["Migration, daily or on-demand seal<br/>covers chain tip"]
+    AS[("audit_seals<br/>last_sequence - last_hash<br/>record_count - seal_hash<br/>external_status")]
+    EXT[/"external anchor<br/>append-only canonical seal JSON<br/>optional separate file"/]
+    VERIFY["Manual / scheduled verification<br/>recompute every record_hash<br/>compare previous_hash links + seals"]
+    AIR[("audit_integrity_runs<br/>verified / failed / error<br/>first_failing_sequence<br/>checked_count - last_hash")]
+    ARCH["Verified archive reconstruction<br/>transaction-local delete permit"]
+    TRIG["Database triggers<br/>block ordinary UPDATE / DELETE"]
+
+    ACT -->|"① business change + audit<br/>commit or roll back together"| WRITE
+    WRITE -->|"② allocate next sequence_no"| SEQ
+    WRITE -->|"③ first write creates chain genesis"| START
+    START -.->|"genesis record_hash precedes<br/>the first ordinary row"| AE
+    WRITE -->|"④ append row:<br/>previous_hash = prior record_hash;<br/>record_hash = canonical row hash"| AE
+    WRITE --> AV
+    WRITE --> AI
+    SEAL -->|"⑤ seal exact tip"| AS
+    AS -->|"⑥ duplicate canonical seal<br/>when configured"| EXT
+    AE -->|"⑦ rows in sequence order"| VERIFY
+    AS -->|"database seals"| VERIFY
+    EXT -->|"⑧ external anchor copies<br/>when configured"| VERIFY
+    VERIFY -->|"⑨ immutable verification report"| AIR
+    ARCH -->|"⑩ narrow verified-archive exception"| AE
+    TRIG -.->|"blocks tampering outside<br/>the archive procedure"| AE
+
+    classDef actor fill:#dbeafe,stroke:#1e40af,color:#0f172a
+    classDef proc fill:#f1f5f9,stroke:#334155,color:#0f172a
+    classDef store fill:#fef9c3,stroke:#a16207,color:#0f172a
+    classDef guard fill:#fee2e2,stroke:#b91c1c,color:#0f172a
+    class ACT actor
+    class WRITE,SEAL,VERIFY,ARCH proc
+    class START,SEQ,AE,AV,AI,AS,AIR store
+    class EXT,TRIG guard

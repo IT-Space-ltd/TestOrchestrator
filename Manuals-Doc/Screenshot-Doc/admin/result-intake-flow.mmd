@@ -1,0 +1,54 @@
+flowchart TD
+    FIRN["Arktos Firn terminal execution<br/>authoritative TestResult rows<br/>reports + artifacts stay in Firn"]
+    MANUAL["Manual publish picker<br/>preview + confirmation"]
+    SWEEP["Worker sweep<br/>process_automatic_result_intake"]
+    VALID["Validate active tm_project_links<br/>modules + execution links enabled<br/>terminal execution / plan in pair<br/>open active Drumlin build"]
+    SIGN{"Result recording signature<br/>required by project?"}
+    CEREMONY["signed interactive publication<br/>fresh signing ceremony before mutation"]
+    REFUSE["Automatic mode fails closed<br/>interactive signature impossible"]
+    MAP["Resolve result identity<br/>source item / token match<br/>active tm_object_links case bridge"]
+    UNMAPPED["No active case automation link<br/>explicit unmapped outcome"]
+    CREATE["Create intake run row<br/>status running"]
+    COMPLETE["Finish intake run<br/>status completed / failed<br/>rollup counts"]
+    ITEMS[("tm_result_intake_items<br/>singleton result-link row<br/>updated on republication<br/>projected / updated / skipped /<br/>unmapped / error")]
+    RUNS[("tm_result_intake_runs<br/>manual or automatic run<br/>projected / updated / skipped /<br/>unmapped / error counts")]
+    KEY["Stable automation_key<br/>TO execution + logical result key<br/>attempt suffix only in every-attempt mode"]
+    UPSERT["Create or update projection<br/>unsigned rows update in place<br/>signed rows gain correction successors"]
+    EXEC[("tm_executions<br/>origin automated<br/>recorded_at + sequence<br/>automation_key + provenance JSON")]
+    ATTACH["Optional key-artifact copies<br/>checksum-verified TM attachments<br/>deep links back to authoritative Firn evidence"]
+    PREC["Current-result resolution<br/>latest wins ordering by default:<br/>recorded_at then sequence;<br/>project-link precedence can select manual,<br/>automated, latest or worst"]
+    NOTIFY["After commit:<br/>extension after_result observers<br/>for created projection rows;<br/>manual publication writes result.imported audit<br/>and emits an operational-log summary"]
+
+    FIRN --> MANUAL
+    FIRN --> SWEEP
+    MANUAL --> VALID
+    SWEEP --> VALID
+    VALID -->|"valid target"| SIGN
+    VALID -->|"automatic validation failure"| RUNS
+    SIGN -->|"yes + manual"| CEREMONY
+    SIGN -->|"yes + automatic"| REFUSE
+    REFUSE -->|"automatic failure evidence"| RUNS
+    SIGN -->|"no"| CREATE
+    CEREMONY --> CREATE
+    CREATE --> MAP
+    CREATE -.-> RUNS
+    MAP -->|"no linked case"| UNMAPPED
+    MAP -->|"linked case in target plan"| KEY
+    UNMAPPED --> ITEMS
+    KEY --> UPSERT
+    UPSERT --> EXEC
+    UPSERT --> ATTACH
+    UPSERT --> ITEMS
+    EXEC --> PREC
+    ITEMS --> COMPLETE
+    COMPLETE --> RUNS
+    RUNS --> NOTIFY
+
+    classDef actor fill:#dbeafe,stroke:#1e40af,color:#0f172a
+    classDef proc fill:#f1f5f9,stroke:#334155,color:#0f172a
+    classDef store fill:#fef9c3,stroke:#a16207,color:#0f172a
+    classDef warn fill:#fee2e2,stroke:#b91c1c,color:#0f172a
+    class FIRN actor
+    class MANUAL,SWEEP,VALID,CREATE,SIGN,CEREMONY,MAP,KEY,UPSERT,ATTACH,PREC,COMPLETE,NOTIFY proc
+    class ITEMS,RUNS,EXEC store
+    class UNMAPPED,REFUSE warn

@@ -12,7 +12,7 @@ flowchart LR
     subgraph PH["Portal host"]
         direction TB
         CHR["Cheroot (in-process)<br/>TLS :443 / HTTP :8080 redirect"]
-        APP["TestOrchestrator app<br/>Waitress + Flask :18080<br/>owns schedules, run IDs,<br/>status, reports, evidence"]
+        APP["Arktos Cryosphere app<br/>Waitress + Flask :18080<br/>owns schedules, run IDs,<br/>status, reports, evidence"]
         DB[("SQLite database<br/>data/testorchestrator.db")]
         BBM["buildbot master<br/>REST :8010 loopback only<br/>PB :9989"]
         BBL["to-local worker"]
@@ -25,6 +25,7 @@ flowchart LR
             GEN["generated reports/"]
             KEY["licence.json - certs/<br/>secret.key - buildbot creds"]
         end
+        TMSTORE[("core Arktos Drumlin tables<br/>in data/testorchestrator.db<br/>tm_projects / tm_suites / tm_test_cases<br/>tm_requirements<br/>tm_plans / tm_builds / tm_plan_entries<br/>links: tm_project_links / tm_object_links<br/>tm_link_events<br/>results: tm_executions / tm_execution_steps<br/>intake: tm_result_intake_runs / tm_result_intake_items<br/>documents/files: tm_generated_documents<br/>tm_attachments / tm_baselines")]
     end
 
     subgraph WH["Remote worker host"]
@@ -68,6 +69,10 @@ flowchart LR
     U -.->|"㉒ SSO login redirect<br/>(OIDC / SAML 2.0)"| IDP
     APP -.->|"㉒ LDAP/LDAPS bind +<br/>group-role mapping -<br/>assertion/token validation"| IDP
     APP -->|"㉓ durable artifact upload<br/>+ retrieval (TLS, optional)"| S3
+    U -->|"㉔ manual execution<br/>enter/correct result"| APP
+    U -->|"㉕ Drumlin plan automation trigger"| APP
+    APP -->|"㉕ unchanged orchestration queue<br/>extra_snapshot tm_trigger provenance"| BBM
+    APP -->|"㉔/㉖/㉗ Drumlin execution + link rows;<br/>signed interactive or automatic intake/projection;<br/>queued/retained document metadata"| TMSTORE
     APP --> KEY
     KRE --> WWS
     NODE --> WWS
@@ -76,7 +81,9 @@ flowchart LR
     classDef proc fill:#f1f5f9,stroke:#334155,color:#0f172a
     classDef store fill:#fef9c3,stroke:#a16207,color:#0f172a
     classDef worker fill:#dcfce7,stroke:#166534,color:#0f172a
+    classDef tm fill:#ede9fe,stroke:#6d28d9,color:#0f172a
     class U,GIT,KLS,SSHH,CI,IDP,S3 actor
     class CHR,APP,BBM,BBL,BBS,RLAB proc
     class DB,EV,WS,STG,GEN,KEY store
     class WKR,KRE,NODE,ROB,BRW,OUT,WWS worker
+    class TMSTORE tm

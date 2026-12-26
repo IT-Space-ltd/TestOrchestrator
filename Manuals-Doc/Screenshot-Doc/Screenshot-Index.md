@@ -15,6 +15,14 @@ or object-storage secret appears in any frame. Capture manifest:
 `shots/tm-manual-capture-manifest.json`. Git provenance recorded by the
 capture: `ab8f67e886020ffa4ffd58e7412e463b551fb3de` (dirty working tree).
 
+The architecture and data-flow PNGs below are generated documentation
+assets, not UI captures. They were rendered locally from the committed
+`.mmd` sources with the Mermaid 10.9.5 browser bundle and headless
+Chromium/Playwright at device scale 2. The renderer uses the base theme,
+white cluster backgrounds, HTML labels, `useMaxWidth: false`, and a
+3400×1800 viewport, matching the pipeline used for the pre-existing
+diagrams.
+
 | File | Shows | SHA-256 |
 |---|---|---|
 | `shots/um29-tm-home.png` | Arktos Drumlin module-home dashboard with project health, assignments, progress, recent executions, and watched-change summaries | `2d5e5a412f35d9730348040515617ea3a40588f7af0c4377cdcfecf342285f1d` |
@@ -194,6 +202,10 @@ for current Drumlin and administration-settings chrome.
 | `dr-restored-executions.png` | DR restore proof — execution history intact on a restored copy of the instance |
 | `dr-restored-release.png` | DR restore proof — release + scope intact on the restored instance |
 | `dataflow-diagram.png` | Rendered data-flow diagram for §1 — **generated asset, not a UI capture**; source `dataflow-diagram.mmd` (also embedded as a mermaid block in the manual) |
+| `audit-integrity-flow.png` | Rendered audit-chain formation, sealing, verification and archive-control diagram for §1 — **generated asset, not a UI capture**; source `audit-integrity-flow.mmd` (also embedded as a mermaid block in the manual) |
+| `signature-flow.png` | Rendered electronic-signature ceremony and atomic evidence-transaction diagram for §1 — **generated asset, not a UI capture**; source `signature-flow.mmd` (also embedded as a mermaid block in the manual) |
+| `result-intake-flow.png` | Rendered automated result-intake, projection and precedence diagram for §1 — **generated asset, not a UI capture**; source `result-intake-flow.mmd` (also embedded as a mermaid block in the manual) |
+| `report-export-flow.png` | Rendered report/export generation, background-job, storage and safe-download diagram for §1 — **generated asset, not a UI capture**; source `report-export-flow.mmd` (also embedded as a mermaid block in the manual) |
 | `architecture-diagram.png` | Rendered component/deployment diagram for §1 — **generated asset, not a UI capture**; source `architecture-diagram.mmd` |
 
 **Not captured:** destructive-action

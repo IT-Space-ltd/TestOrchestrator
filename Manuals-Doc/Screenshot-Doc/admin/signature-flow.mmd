@@ -1,0 +1,33 @@
+flowchart TD
+    USER["User starts a protected action<br/>case / requirement approval<br/>plan activation or completion<br/>build closure - baseline creation<br/>result recording or correction<br/>audit review / exception resolution<br/>validation periodic review"]
+    CHECK{"Project or governance rule<br/>signature required?"}
+    UNSIGNED["No ceremony configured<br/>action proceeds under normal permissions"]
+    AUTH["Fresh re-authentication<br/>local password / LDAP bind /<br/>OIDC or SAML provider proof<br/>not older than five minutes"]
+    FAIL["Refusal before mutation<br/>shared login lockout counts the attempt"]
+    FAILAUDIT[("audit.signature_failed<br/>standalone audit_events row<br/>no business object changes")]
+    HASH["Canonical signed-object payload<br/>exact object id + version + content<br/>SHA-256 content_hash"]
+    TX["one transaction<br/>business mutation<br/>+ electronic_signatures row<br/>+ audit.signature_applied audit_events row"]
+    SIG[("electronic_signatures<br/>signer identity snapshot<br/>meaning / action / comment<br/>object coordinates<br/>content_hash / auth_method")]
+    AUDIT[("audit_events<br/>hash-chained evidence<br/>signature id + content hash")]
+    COMMIT["Commit: signed action is visible<br/>Rollback: mutation, signature and audit row<br/>vanish together"]
+
+    USER --> CHECK
+    CHECK -->|"no"| UNSIGNED
+    CHECK -->|"yes"| AUTH
+    AUTH -->|"authentication refused<br/>or stale proof"| FAIL
+    FAIL --> FAILAUDIT
+    AUTH -->|"authentication accepted"| HASH
+    HASH --> TX
+    TX --> SIG
+    TX --> AUDIT
+    SIG --> COMMIT
+    AUDIT --> COMMIT
+
+    classDef actor fill:#dbeafe,stroke:#1e40af,color:#0f172a
+    classDef proc fill:#f1f5f9,stroke:#334155,color:#0f172a
+    classDef store fill:#fef9c3,stroke:#a16207,color:#0f172a
+    classDef danger fill:#fee2e2,stroke:#b91c1c,color:#0f172a
+    class USER actor
+    class CHECK,AUTH,HASH,TX,UNSIGNED,COMMIT proc
+    class SIG,AUDIT store
+    class FAIL,FAILAUDIT danger

@@ -129,3 +129,49 @@ def test_manual_capture_script_drives_seeded_documentation_instance():
     assert re.search(r"PASSWORD\s*=\s*[\"']Documentation-Capture-12345![\"']", script)
     assert "os.environ" not in script.split("def _create_fixture_app", 1)[1].split("class CaptureConfig", 1)[0] or \
         "TO_INSTANCE_DIR" in script
+
+
+def test_dataflow_diagram_sources_embedded_and_pngs_indexed():
+    admin = _text(ADMIN_MANUAL)
+    index = _text(SCREENSHOT_INDEX)
+    diagrams = {
+        "dataflow-diagram": (
+            "tm_project_links", "tm_result_intake_runs", "tm_executions",
+            "manual execution", "tm_trigger"),
+        "audit-integrity-flow": (
+            "audit_events", "audit_seals", "audit_integrity_runs",
+            "previous_hash", "external anchor", "first chain sequence"),
+        "signature-flow": (
+            "electronic_signatures", "content_hash", "five minutes",
+            "audit.signature_failed", "one transaction"),
+        "result-intake-flow": (
+            "tm_result_intake_items", "automation_key", "latest wins",
+            "signed interactive publication", "unmapped",
+            "result.imported audit"),
+        "report-export-flow": (
+            "tm_generated_documents", "document background threshold",
+            "workspace cross-project reports", "safe download",
+            "tm.object_exported (workspace report)",
+            "HTML / PDF / CSV / XLSX / DOCX / mailable HTML"),
+    }
+    for stem, phrases in diagrams.items():
+        source_path = (ROOT / "Manuals-Doc" / "Screenshot-Doc" /
+                       "admin" / f"{stem}.mmd")
+        png_path = source_path.with_suffix(".png")
+        assert source_path.is_file(), stem
+        assert png_path.is_file(), stem
+        assert png_path.stat().st_size > 1000, stem
+        source = _text(source_path)
+        for phrase in phrases:
+            assert phrase in source, f"{stem}: {phrase}"
+        assert f"```mermaid\n{source}\n```" in admin, stem
+        assert f"Screenshot-Doc/admin/{stem}.png" in admin, stem
+        assert f"Screenshot-Doc/admin/{stem}.mmd" in admin, stem
+        row = next((line for line in index.splitlines()
+                    if f"`{stem}.png`" in line), "")
+        assert row, stem
+        assert "generated asset" in row, stem
+        assert f"`{stem}.mmd`" in row, stem
+    assert "Mermaid 10.9.5" in index
+    assert "Playwright" in index
+    assert "mermaid-cli" not in index
