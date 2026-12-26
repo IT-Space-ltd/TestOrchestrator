@@ -124,6 +124,8 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T113 | FIX: sidebar scroll position resets to top on every navigation — preserve the sidebar scroll offset across page loads | done | 2 | Done: sidebar scroll preservation finalized. Desktop sidebar is a viewport-sticky independent navigation scroller aligned beneath the workspace switch; shared session-scroll primitives capture throttled scroll, click and pagehide sidebar offsets and restore them immediately and after layout without touching window, fragment or print behavior, while T107 tree selection now reuses the same helper and disclosure cookies remain unchanged. CHANGELOG, user manual and tracker updated; no schema migration. External heavyweight verification PASSED 2026-12-24T16:46:01+01:00: py_compile of the two changed Python test files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1075 passed in 1097.96s with 158 warnings limited to pre-existing deprecation/test-collection categories, and memory-capped SonarLint scanned 510 files with 0 file errors, no Major-or-higher findings and no findings in changed Python files; four scan-wide gate-passing Minor/Low python:S7504 diagnostics remain in unchanged pre-existing audit/ingest/operational-log/API files. Caveats: live evidence is single-browser headless-Chromium geometry rather than pixel or multi-browser review; migration evidence is fresh SQLite although no migration was added; narrow mobile layouts intentionally keep normal whole-page scrolling because independent sidebar scrolling is desktop-only. No known in-scope functional gap. |
 | T114 | FEATURE: project-independent Reports menu in the Drumlin sidebar — cross-project reporting surface paralleling Arktos Firn's top-level Reports entry | done | 3 | Done: project-independent Drumlin Reports finalized at /tm/reports with fixed sidebar navigation, SQL-side project visibility, ACC-30 selected-plan filtering, project-directory search/lifecycle/archive filters, portfolio/content/plan/execution metrics, canonical latest-active-build current-result distribution visualization, per-project report entry points, honest empty states, print-safe layout, direct HTML/PDF/CSV/XLSX/DOCX/mailable-HTML exports and structured tm.object_exported audit. CHANGELOG, user manual and tracker updated; no schema migration. External heavyweight verification PASSED 2026-12-24T19:26:45+01:00 after the Sonar literal-duplication repair: py_compile of 7 changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1081 passed in 946.63s with 158 warnings limited to pre-existing deprecation/test-collection categories, and memory-capped SonarLint scanned 513 files with 0 file errors, no Major-or-higher findings and no findings in changed Python files; four scan-wide gate-passing Minor/Low python:S7504 diagnostics remain in unchanged pre-existing files. Caveats: evidence is server-rendered markup/static print-CSS contracts rather than browser-pixel review; migration-chain evidence is fresh SQLite although no migration was added; exports are synchronous direct downloads because the workspace overview has no owning project for the project-scoped generated-document retention/background queue. No known in-scope functional gap. |
 | T115 | FEATURE: full end-to-end integration test spanning both modules — Drumlin test management and Firn orchestration, information flow, remote execution, functions separately and together | done | 2 | Done: permanent tests/test_tm_e2e_integration.py covers the Drumlin HTTP project/suite/case/steps/requirement/plan/build/manual/signature/audit/report flow, controller-local Firn execution, real SSH/SFTP remote execution with a fake KRE runtime, cross-module project/case/plan links, the opt-in Run automated part trigger, immutable tm_trigger provenance, permission denial, signed interactive result intake, idempotent republication and latest-wins plan/build propagation. Implemented the missing LNK-50 trigger slice in project-link settings/service/routes/plan UI, dispatch extra_snapshot support and the SSH-dispatcher-capable local Buildbot stub. CHANGELOG, user manual and implementation tracker updated; no schema migration. External heavyweight verification PASSED 2026-12-24T20:46:04+01:00 before the finalize-only suite-placement coverage tightening: py_compile of seven changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1086 passed in 1000.59s with 158 warnings limited to pre-existing deprecation/test-collection categories, and memory-capped SonarLint scanned 514 files with 0 file errors, no Major-or-higher findings and no findings in changed Python files; four scan-wide gate-passing Minor/Low python:S7504 diagnostics remain in unchanged pre-existing audit/ingest/operational-log/API files. Finalize added explicit Drumlin suite creation/placement/specification-surface assertions; memory-capped focused pytest passed 5 tests in 17.79s. Caveats: cross-module result publication is signed interactive intake while automatic intake remains release-linked worker-sweep scope covered separately; migration evidence is fresh SQLite although no migration was added; browser-level/pixel automation is intentionally out of scope; the remote target is a controlled loopback in-process SSH/SFTP server rather than a separate production host. No known in-scope functional gap. |
+| T116 | DOCS: update User and Admin manuals for 2.9.0 — all new Test Management features, settings, and refreshed screenshots | pending | 0 |  |
+| T117 | DOCS: update data-flow diagrams — cross-module Drumlin/Firn flows, audit chain, signatures, reports | pending | 0 |  |
 
 ## Task details
 
@@ -2811,3 +2813,69 @@ user does, across BOTH modules:
 - Any defect discovered during this work is fixed in the row if
   small, or queued as a new row if large — never silently worked
   around in the test.
+
+### T116
+
+User directive 2026-12-23: "need to update the user manual and admin
+manual with all the new information, settings, feature, create new
+screenshots."
+
+Scope — Manuals-Doc/User-Manual.md and Admin-Manual.md must cover the
+complete 2.9.0 state, everything since the manuals were written:
+
+- The entire Test Management module (Drumlin): workspaces, projects,
+  specification tree with drag-and-drop ordering, test cases/steps/
+  keywords/requirements with versioning and workflow, plans/builds/
+  execution, the add-cases picker, project settings INCLUDING the
+  electronic signature settings and the signing ceremony, audit
+  trail/review/exception handling, operational log, alarms, the
+  validation pack, progress charts, and the cross-project workspace
+  Reports surface (T114) with its exports.
+- UI facts that changed along the way: settings grouping
+  (General/Drumlin/Firn), sidebar structure with project nesting and
+  Settings tab, confirmation-step reason inputs, user menu contents,
+  About with module naming descriptions.
+- Admin manual: TM-relevant administration — licensing modes,
+  permissions/roles, retention/audit storage/forwarding config,
+  backup implications of the new tables.
+
+Screenshots: use the existing capture infrastructure
+(Manuals-Doc/capture/) against a seeded documentation instance —
+extend or add capture scripts for the new TM surfaces rather than
+hand-editing images. Every new frame must use the fixture accounts
+and contain no real secrets, following the existing provenance
+conventions. Update Screenshot-Doc/Screenshot-Index.md with
+captions/provenance for all new frames and retire or annotate
+frames showing superseded UI. Regenerate the print HTML / PDFs
+through build_manual_pdfs.py if the toolchain permits, and record
+what was regenerated in the commit body.
+
+Honesty rules: document what the software actually does — verify
+against the running application, not the spec alone. No marketing
+copy, no documenting disabled modules as active.
+
+### T117
+
+User directive 2026-12-23: "Also update the data flow diagrams."
+
+The Admin manual renders a data-flow diagram from mermaid sources
+(Screenshot-Doc/admin/dataflow-diagram.mmd → png). That diagram
+predates the Test Management module. Required:
+
+- Update the existing data-flow diagram to include Drumlin: TM data
+  stores, the cross-module trigger flow (LNK-50: Drumlin plan/build
+  triggering Firn execution, results flowing back through signed
+  intake), and the manual-execution path.
+- Assess which additional flows merit their own diagram and add them
+  where they genuinely aid understanding — candidates: audit chain
+  formation and integrity verification, electronic signature
+  ceremony and binding, result ingestion/propagation (latest-wins),
+  reporting/export generation. Do not proliferate diagrams for their
+  own sake; each must earn its place.
+- Follow the existing convention: mermaid .mmd source versioned in
+  Screenshot-Doc, rendered PNG committed alongside, manual embeds
+  the PNG with provenance caption. Re-render with the same tooling
+  the existing diagram used (check how dataflow-diagram.png was
+  produced and reuse it).
+- Diagrams must match the implemented reality — verify entity and
+  flow names against the actual models and routes.
