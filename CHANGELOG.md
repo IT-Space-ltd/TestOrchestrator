@@ -3,75 +3,70 @@
 ## [2.9.0] — unreleased
 
 ### Added
-- **Application security review hardening.** Git evidence checkouts reject
-  malicious tree-entry paths, Buildbot artifact copying refuses symlinks
-  escaping the artifact root, LDAP sign-in is rate-limited like local
-  sign-in, newly created API/CI/Buildbot credentials are shown once without
-  passing through browser session storage, case-selection output is HTML
-  encoded, and spreadsheet-formula cells are neutralised in case CSV
-  exports. The review record and dependency-scan outcome are documented in
-  `docs/security-review-2.9.0.md`.
-- **Python dependency security maintenance.** Exact-pinned runtime wheels
-  were refreshed for urllib3 security fixes and compatible AWS/S3, IDNA and
-  date-parsing bug fixes, together with the worker-bootstrap pip patch.
-  The complete runtime dependency closure is now pinned explicitly, the
-  unused six compatibility package is no longer bundled, and offline wheel,
-  licence and audit evidence was refreshed.
-- **Resource lifecycle hardening.** Large result reports now parse in
-  isolated memory-limited helper processes, evidence downloads stream
-  through bounded temporary files, and report hashing is streamed.
-  Structured-log retry buffering has a visible configurable cap.
-  Background maintenance, retention sweeps, duplicate detection,
-  scheduler backlogs, and storage migration/integrity work now use
-  bounded batches, indexed hot queues, and streamed queries, preventing
-  transient control data and in-process registries from growing or being
-  rescanned indefinitely.
-- **Product rename tier 1 — user-visible display names.** The product now
-  presents the suite/application as **Arktos Cryosphere**, the test
-  management module as **Arktos Drumlin**, and the automation module as
-  **Arktos Firn** across page titles, navigation, administration screens,
-  flash/API messages and report covers. Internal module keys (`tm`/`to`),
-  the legacy licence product identifier, the Test Manager role label,
-  Python package, URL paths, service/installer names, database/config paths
-  and export file names are unchanged; the migration and packaging tiers
-  follow separately.
-- **Licence/display product-name separation.** User-visible suite branding
-  is centralized separately from licence verification across pages and
-  generated report, CI, backup and document text. Existing
-  `TestOrchestrator`-signed TO1 licences remain valid, a transition alias
-  for the renamed Arktos Cryosphere identity is also accepted, and
-  unrelated product payloads remain rejected.
-- **Product rename tier 2 — services, install paths, and backup names.**
-  Linux services, the service account, default install/data/config paths,
-  and Windows scheduled tasks now use Arktos Cryosphere names. Upgrades
-  stop and unregister legacy services, move the default Linux directories
-  with compatibility links, and register the renamed services. Backup
-  downloads use the new file prefix while restore continues to accept
-  legacy filenames; `TO_*` environment variables remain stable, and the
-  internal `testorchestrator.db` filename is kept to avoid moving the live
-  database outside the already-migrated instance directory and to preserve
-  downgrade/recovery tooling.
-- **Product rename tier 3 — installers, packaging, and documentation.**
-  Release artifacts and installer identities carry the Arktos Cryosphere
-  name: `arktos-cryosphere-<ver>-linux-x86_64.tar.gz`/`.run`,
-  `arktos-cryosphere-<ver>-windows-amd64-setup-UNSIGNED.exe`,
-  `Arktos-Cryosphere-Buildbot-Worker-Setup-<ver>-UNSIGNED.exe`,
-  `Arktos-Cryosphere-Buildbot-Worker-<ver>-linux-x86_64.tar.gz` and
-  `Arktos-Cryosphere-Buildbot-Sources-<ver>.tar.gz`. The Windows installers
-  use `Arktos Cryosphere` install and `%ProgramData%` directories, register
-  `ArktosCryosphere*` uninstall keys, shortcuts and firewall rules, and
-  upgrades clear the legacy `TestOrchestrator` shortcuts, registry keys,
-  scheduled tasks and payload directories. The Python package, licence
-  identity, database filename, `TO_*` environment variables and git
-  evidence-export roots intentionally remain unchanged. README, the
-  build/packaging documentation and the user/administrator manuals now use
-  the new artifact, service and path names; dated acceptance records keep
-  their historical names. Release-time rebuild requirement: the 2.9.0
-  packages must be produced end-to-end with the updated pipelines
-  (`build-scripts/build_linux.py`, `build-scripts/build_windows.py`) so the
-  restaged payloads inside the installers carry the renamed worker setup —
-  the NSIS scripts were compile-verified but no full package rebuild was
-  run in the development environment.
+- **Arktos Drumlin test-management module.** Manual and hybrid test
+  management is a second product module with its own workspace, switching
+  through a persistent workspace switch.
+  - **Projects, specification and requirement data.**
+    - Projects with membership, visibility, lifecycle, immutable short codes
+      and a fixed role/permission matrix (Test Manager, Test Designer, Tester,
+      Viewer). Per-project feature switches (requirements, prioritization,
+      automation support, platforms, custom fields, assignments, issue
+      tracker, inventory) hide areas without deleting data.
+    - Specification: nestable suite tree with unlimited depth; test cases
+      with immutable identifiers, ordered steps, preconditions/postconditions
+      and immutable versioning; a configurable review workflow (Draft →
+      review → Approved/Rework, with obsolete-guarded planning); bulk
+      operations on selected cases; portable-Markdown rich text with
+      server-side sanitised rendering.
+    - Requirements organized in document-like requirement specifications
+      with nested groups, typed relations and revisioned coverage links.
+    - Keywords with rename/merge, platforms with execution-unit semantics,
+      custom fields in ten types with validation and visibility rules
+      (including execution-time editing), and a test-environment inventory.
+  - **Planning and manual execution.**
+    - Planning: test plans with lifecycle; builds with open/closed state, an
+      independent active flag and result carry-forward; milestones with
+      computed reached/on-track/at-risk/missed states; importance×urgency
+      prioritization with configurable class limits; per-plan access
+      restriction and role overrides.
+    - Manual execution: build/platform-scoped execution view with suite
+      rollups and counter bars, a keyboard-operable run panel with rich
+      actual-result editing and direct multi-file execution or step evidence
+      upload, immutable result records with corrections and
+      grace periods, bulk result entry, and assignments with due dates and
+      workload overview.
+    - Execution progress summaries use server-rendered proportional status
+      charts with complete color, count and percentage legends on plan,
+      execution and report pages, remaining accessible and print-safe
+      without client-side charting.
+  - **Reports, content exchange and programmatic access.**
+    - Reports: the built-in report set (plan status, case overview, requirements
+      coverage, traceability matrix, time summary, milestones, grouped and
+      configurable query metrics with saved filter sets, automation coverage,
+      release readiness, issue links) with CSV export and print support; a
+      charts report with server-rendered PNG downloads; optional Home-page
+      tester and plan widgets.
+    - Copying: a copy engine for cases, suites, requirements and plans within
+      and across projects — mandatory dry-run preview, origin references,
+      dependency matching, three plan-content modes, background jobs with
+      cancellation, copy reports and searchable copy history.
+    - Attachments on suites, cases, steps, requirements, plans, builds and
+      executions with type/size validation and evidence retention; storage on
+      local, mounted or S3-compatible destinations with resumable
+      checksum-verified migration, outage-safe deletion and health-panel
+      visibility.
+    - Document generation: specification documents and branded report
+      exports in the full output formats (browser, Office, PDF, mailable),
+      with worker-backed generation of large artifacts.
+    - Import/export: CSV round-trip with preview-confirm and atomic apply,
+      doubling as the downloadable spreadsheet template.
+    - Search: global case search with the full combinable criterion set —
+      text, status, importance, type, owner, keywords, requirement, relations,
+      custom-field values and copy origin — plus personal and project-shared
+      saved filters.
+    - REST API with self-service expiring tokens, stable external result
+      intake, generated OpenAPI documentation and mandatory-dry-run copying.
+
 - **Cross-project Arktos Drumlin reports.** The Drumlin sidebar now has a
   project-independent **Reports** entry. Its cross-project overview combines
   only projects and plans visible to the signed-in user, with search,
@@ -80,520 +75,108 @@
   each project's reports. The same permission-scoped rows can be printed or
   exported through the document formats used by project reports, and exports
   are audited.
-- **Administrator data-flow diagrams.** The Administrator Manual's data-flow
-  diagrams now cover Drumlin manual execution, linked Firn
-  triggering, cross-module result intake, audit-chain and signature
-  evidence, and report/export generation. The editable Mermaid sources, rendered
-  PNG assets and provenance index are versioned together.
-- **Drumlin-triggered automated runs.** When explicitly enabled on a project
-  link, a linked Drumlin test plan can start its linked Firn test plan through
-  the unchanged orchestration queue. The action requires execution permission
-  on both sides, records cross-module provenance and audit/link history, and
-  automated results return through the configured result-intake path.
-  Permanent integration coverage now exercises Drumlin manual evidence,
-  controller-local and SSH-mediated Firn execution, and the cross-module
-  trigger/result round trip.
-- **Arktos Drumlin test-management module — the major feature of 2.9.0.**
-  Manual and hybrid test management as a second product module with its own workspace,
-  switching through a persistent workspace switch:
-  - Projects with membership, visibility, lifecycle, immutable short codes
-    and a fixed role/permission matrix (Test Manager, Test Designer, Tester,
-    Viewer). Per-project feature switches (requirements, prioritization,
-    automation support, platforms, custom fields, assignments, issue
-    tracker, inventory) hide areas without deleting data.
-  - Specification: nestable suite tree with unlimited depth; test cases
-    with immutable identifiers, ordered steps, preconditions/postconditions
-    and immutable versioning; a configurable review workflow (Draft →
-    review → Approved/Rework, with obsolete-guarded planning); bulk
-    operations on selected cases; portable-Markdown rich text with
-    server-side sanitised rendering.
-  - Requirements organized in document-like requirement specifications
-    with nested groups, typed relations and revisioned coverage links.
-  - Keywords with rename/merge, platforms with execution-unit semantics,
-    custom fields in ten types with validation and visibility rules
-    (including execution-time editing), and a test-environment inventory.
-  - Planning: test plans with lifecycle; builds with open/closed state, an
-    independent active flag and result carry-forward; milestones with
-    computed reached/on-track/at-risk/missed states; importance×urgency
-    prioritization with configurable class limits; per-plan access
-    restriction and role overrides.
-  - Manual execution: build/platform-scoped execution view with suite
-    rollups and counter bars, a keyboard-operable run panel with rich
-    actual-result editing and direct multi-file execution or step evidence
-    upload, immutable result records with corrections and
-    grace periods, bulk result entry, and assignments with due dates and
-    workload overview.
-  - Execution progress summaries use server-rendered proportional status
-    charts with complete color, count and percentage legends on plan,
-    execution and report pages, remaining accessible and print-safe
-    without client-side charting.
-  - Reports: the REP report set (plan status, case overview, requirements
-    coverage, traceability matrix, time summary, milestones, grouped and
-    configurable query metrics with saved filter sets, automation coverage,
-    release readiness, issue links) with CSV export and print support; a
-    charts report with server-rendered PNG downloads; optional Home-page
-    tester and plan widgets.
-  - Copying: a copy engine for cases, suites, requirements and plans within
-    and across projects — mandatory dry-run preview, origin references,
-    dependency matching, three plan-content modes, background jobs with
-    cancellation, copy reports and searchable copy history.
-  - Attachments on suites, cases, steps, requirements, plans, builds and
-    executions with type/size validation and evidence retention; storage on
-    local, mounted or S3-compatible destinations with resumable
-    checksum-verified migration, outage-safe deletion and health-panel
-    visibility.
-  - Document generation: specification documents and branded report
-    exports in the full output formats (browser, Office, PDF, mailable),
-    with worker-backed generation of large artifacts.
-  - Import/export: CSV round-trip with preview-confirm and atomic apply,
-    doubling as the downloadable spreadsheet template.
-  - Search: global case search with the full combinable criterion set —
-    text, status, importance, type, owner, keywords, requirement, relations,
-    custom-field values and copy origin — plus personal and project-shared
-    saved filters.
-  - REST API with self-service expiring tokens, stable external result
-    intake, generated OpenAPI documentation and mandatory-dry-run copying.
-- **Structured installation audit records.** Audit entries now carry a
-  gap-free sequence number, stable actor identity snapshot, fixed event
-  catalogue code, object/project correlation, outcome, source and request,
-  session or API-token identifiers. Changed-field old/new values are retained
-  without truncation, with oversize values linked by hash and secret-shaped
-  values redacted. Object mutations made through older audit entry points are
-  correlated with their stable object identity, project lineage and scalar
-  old/new changes from the same database transaction; compare-and-set
-  execution/schedule transitions and composite case, requirement, membership,
-  report, ingestion, runtime-credential, cancellation, execution-queueing,
-  network-configuration, database-target and storage/evidence-cleanup writes
-  keep their audit rows atomic with the business change. Deletions,
-  corrections, workflow transitions, membership,
-  module and configuration changes, retention actions, baseline deletion and
-  administrator overrides now require a reason of at least ten characters;
-  administrators can extend but never reduce that mandatory list in Audit
-  settings. Pre-upgrade entries remain unchanged and are visibly marked
-  "legacy, pre-chain" in the audit page and exports. Administrator audit
-  reads, the event catalogue, reason policies and lawful-erasure
-  pseudonymisation are also available through the REST API and OpenAPI
-  document. Legacy automation API and ingestion audit rows record the token
-  id and, for user-owned tokens, the owning individual; the administrator
-  manual documents the stable catalogue codes and fixed reason baseline.
-- **Tamper-evident audit integrity chain.** Every new audit record is
-  hash-chained with SHA-256 over its canonical content plus the previous
-  record's hash, starting from a documented chain-start record that seals
-  the complete pre-upgrade legacy range with its own content hash. Seals
-  capturing the last chained sequence, hash, timestamp and record count are
-  written daily and on demand into the database and, when an administrator
-  configures one, an external file anchor; the health page honestly reports
-  when external anchoring is not configured. Database triggers reject updates
-  and direct deletion of audit rows on both SQLite and PostgreSQL; the sole
-  removal route is the verified archive retention procedure. A
-  verification engine recomputes the chain and checks seals on a daily
-  schedule, on demand, and automatically after every restore or upgrade —
-  always in the background without blocking the interface — and reports
-  either a verified chain or the exact first failing sequence with the
-  failure nature, raising a critical operational-log alarm on failure.
-  Restores continue the chain with a restore event followed by automatic
-  verification, the audit clock never moves backwards (anomalies are
-  recorded as audit events), and every audit export records its own file
-  hash plus the current integrity status in the trail. Administrators can
-  configure anchoring, trigger seals and verifications, and inspect chain
-  health from Audit settings and the health page; identical integrity
-  status, seal and verification endpoints with the same permissions are
-  exposed through the REST API and OpenAPI document.
-- **UTC clock discipline and drift monitoring.** Event timestamps remain
-  stored in UTC from the server clock; result intake exposes the immutable
-  server-assigned ingestion time separately from any preserved source
-  execution timestamp. Screens and printouts now pair local time, numeric
-  offset and zone name with the same instant in UTC, while CSV/JSON log,
-  report and generated-document exports carry canonical UTC plus localized
-  time-zone fields. The health page can compare the server clock with an
-  administrator-configured NTP source using an adjustable threshold
-  (5 seconds by default), honestly reports “time not monitored” when no
-  source exists, supports periodic and on-demand checks, and raises a
-  critical operational-log entry when drift first crosses the threshold.
-  Equivalent status, history, configuration and check-now endpoints are
-  exposed through the REST API and OpenAPI document.
-- **System alarm centre.** Audit-write, integrity, seal and external-anchor
-  failures, clock drift or anomalies, nearly full log storage, failing external
-  log output, archive/retention failures and aging unreviewed audit entries now
-  raise installation alarms. Administrators see them on the health page and in
-  a product-wide banner; raises write critical operational-log entries and can
-  be delivered through configured webhooks. Acknowledgement requires an
-  audited comment, and persistent conditions re-raise after a configurable
-  acknowledgement period. Equivalent alarm state, acknowledgement, settings
-  and evaluation endpoints are available through the REST API and OpenAPI
-  document.
-- **Tamper-evident operational evidence log.** Operational entries now carry
-  stable sequence-backed event ids, product instance/version identity, fixed
-  event codes, outcome, actor and request correlation, and bounded messages
-  with truncation markers and full-text hashes. Authentication, configuration,
-  storage, audit-system and critical entries form per-category SHA-256 chains
-  beginning with documented starting records that seal pre-upgrade legacy rows.
-  Background verification reconstructs live and verified archived rows, rejects
-  undocumented zero-linked heads, validates seals and external anchors, and
-  reports the exact first failing sequence; equivalent administrator UI,
-  REST API and OpenAPI surfaces are available.
-- **Operational and audit retention, archives, legal hold and delivery buffering.**
-  New installations default operational retention to 365 days, security
-  categories enforce audited floors, upgrades require administrator review,
-  and the audit trail remains indefinite unless explicitly configured. Removal
-  is archive-first into open JSON-lines files with manifests and checksums,
-  legal hold blocks removal, and failures preserve the original rows. Optional
-  JSON/stdout forwarding carries sequence numbers through a database-backed
-  store-and-forward buffer with at-least-once delivery and health visibility.
-- **Electronic signatures.** Test-case and requirement approval, plan
-  activation and completion, build closure, baseline creation and result
-  recording or correction can require fresh re-authentication through
-  per-project options. A dedicated project settings page presents one clearly
-  labelled switch per signable action, requires an audited reason for every
-  change and has equivalent project-settings REST/OpenAPI coverage. Password
-  and directory accounts re-enter their current
-  secret; browser SSO signing uses a forced fresh identity-provider login with
-  five-minute proof, and actions are refused unsigned when that proof is
-  unavailable. Immutable signer, UTC time, meaning, comment and content-hash
-  evidence is bound to the exact record version, shown on records, version and
-  execution histories, printouts, exports and the REST API, and protected
-  against direct database alteration. Failed ceremonies are audited with the
-  attempted object context and count toward login lockout. Signed plan and build content is immutable
-  outside lifecycle transitions, signed objects cannot be hard-deleted, and
-  automatic baselines are signed atomically with the completion or closure
-  that creates them. XML result imports and interactive automated-result
-  publication use the same ceremony; signature-required automatic projection
-  without a user ceremony is refused. Signed results cannot be edited or
-  deleted, so corrections and changed automated republications create
-  successor records while the original and its signature remain visible.
-- **Project settings navigation.** Project-scoped pages now expose a
-  permission-aware **Settings** tab in both the project header tab bar and
-  the nested sidebar project navigation. The entry opens the project
-  settings overview and remains active across settings sub-pages.
-- **Periodic audit review with signed completion.** Test managers and
-  administrators can define audit reviews over a date range optionally
-  narrowed by project, plan, build, event category or a configurable
-  critical-events filter. Reviewers work through the in-scope entries,
-  flag exceptions with mandatory comments and complete the review with a
-  three-valued outcome signed by electronic signature; completed reviews
-  are immutable. Entries the reviewer wrote themselves stay open for
-  another reviewer. A coverage page shows unreviewed periods and scopes
-  with the age of the oldest unreviewed entry, feeding the existing
-  installation alarm when the configurable limit (35 days by default) is
-  exceeded. Review settings — procedure reference, alarm limit and saved
-  critical filters — are audited with a mandatory reason. Plans and
-  builds display their unreviewed-entry counts using the same object
-  graph as review scopes and record history, including linked evidence,
-  and an off-by-default project option can require completed review
-  coverage before a build may be closed.
-- **Audit exceptions register.** Flagged exceptions form a register with
-  status, owner and resolution workflow; resolution requires a comment
-  and is signed and audited.
-- **History of this record.** Test cases, requirements, plans, builds
-  and results now link to a unified history view showing the object's own
-  audit entries plus its children's entries in time order with filters,
-  visible to project members with view rights. History matching follows
-  stable object identity, so canonical and legacy object-type spellings
-  cannot hide entries that plan or build badges count.
-- **Audit search and export formats.** The audit trail page gains
-  sorting and filtering across actor, event, object, project, outcome,
-  source, request id and date. Audit exports are available as CSV, JSON or
-  PDF through the existing background export mechanism; JSON and PDF carry
-  metadata describing filter criteria, generation time and row count,
-  and the PDF includes a canonical SHA-256 file-hash footer for offline
-  integrity verification. Operational-log exports are available as CSV or
-  open JSON Lines with the same bounded snapshot, owner-scoped background
-  jobs and loud row-cap failures. Administrators and Test Managers can run
-  audit and operational-log integrity verification and use the governed
-  export panels from the audit-review workspace without opening the
-  administrator-only live-log screens. Equivalent review, exception,
-  coverage, settings, record-history, export and verification endpoints are
-  exposed through the REST API and OpenAPI document.
-- **Audit scale hardening and release evidence.** Filtered audit searches
-  use covering indexes so large installations avoid whole-table page scans,
-  including searches over pre-upgrade actor identities. Installation and
-  upgrade paths warn administrators to plan the evidence-chain migration as
-  a maintenance window before schema migration begins. The validation pack
-  now includes a final acceptance matrix and machine-readable performance
-  evidence for million-row chain verification, five-million-row audit
-  search and a complete five-million-row pre-upgrade migration rehearsal.
-- **Version-scoped keyword data hardening.** Obsolete case-level keyword
-  assignments left by pre-versioned data or external seed scripts are copied
-  onto each case's current version during upgrade, after which their invisible
-  legacy storage is retired. Global case search is audited end to end across
-  text, metadata, keyword match modes, requirements, relations, custom fields
-  and copy origins, including saved-filter round-trips; choosing a custom
-  field without a value no longer masquerades as an active unfiltered search.
-- **Rich requirement authoring:** requirement and requirement-specification
-  forms now use aligned sectioned layouts and a vendored offline rich Markdown
-  editor with formatting, lists, tables, links, compact template insertion and
-  permission-checked attached-image embedding. Markdown remains the portable
-  stored format and is sanitised during server-side rendering; the plain
-  textarea remains available without JavaScript. Requirement specifications
-  also gain optional acceptance criteria shown in detail, tree and printable
-  document views and carried through the REST API, copying, baselines, XML
-  exchange and requirement-copy filtering. External requirement-source forms
-  use the same aligned form layout.
-- **Rich test-case authoring:** test-case create/edit forms now use a wide
-  grouped layout with browser-based rich editors for the objective,
-  preconditions, postconditions and every step, storing portable Markdown
-  with formatting, links, tables and attached images. Step action and
-  expected-result editors sit side by side with add, remove, reorder and
-  duplicate controls, while bulk paste remains available in a separate
-  collapsible panel. Validation errors preserve submitted content, reordered
-  draft steps keep their attachment ownership, and step attachments embedded
-  in copied immutable versions are duplicated onto the new steps so executed
-  history remains unchanged.
-- **Unified rich editing across test management:** execution-step actual
-  results, project and plan descriptions, suite details, build and milestone
-  descriptions, quick case creation and reusable text templates now use the
-  same offline rich editor as case and requirement authoring. Existing
-  Markdown content needs no migration; execution screenshots chosen in the
-  editor are attached as step evidence and embedded through permission-checked
-  attachment references, while multi-file evidence upload remains available.
-  The last-result CSV now preserves per-step actual results in portable
-  Markdown.
-- **Link Bridge:** reversible links between Arktos Drumlin and Arktos
-  Firn projects with typed object links, permission-aware panels,
-  link health, automated result intake with precedence rules and evidence
-  provenance, and automation coverage plus release readiness
-  reporting.
-- **Issue tracker integration:** administrator-managed reusable tracker
-  connections for link-only/generic REST trackers and native Jira Cloud/Data
-  Center, GitHub Issues, GitLab Issues, Redmine, MantisBT, Bugzilla and
-  YouTrack adapters. Adapter capabilities are disclosed and unsupported
-  operations degrade to link-only behavior. Projects can map tracker project,
-  issue type and custom fields with a pre-save test call; issue creation from
-  failed/blocked executions pre-fills execution evidence, status
-  synchronization uses the worker scheduler with caching, backoff and
-  rate-limit handling, and outbound calls use credential-store references,
-  TLS verification, timeouts and private-target refusal by default.
-- **Integration binding empty states:** project issue-tracker mapping,
-  external requirement-source binding and repository binding pages now
-  distinguish missing reusable connections from inactive or already-bound
-  connections. Instead of dead required selectors, they explain the next
-  step; administrators receive direct links to the relevant Drumlin
-  administration page, while other project managers are told to ask an
-  administrator. XML exchange continues to offer canonical imports without
-  requiring a foreign mapping profile.
-- **Aligned project create/edit forms:** Drumlin project creation and
-  editing now use a wide grouped form with clear identity, description,
-  scheduling, integration and project-option sections. Validation errors
-  preserve the submitted values and appear beside the affected fields with
-  theme-aware contrast, while visibility and tracker controls have
-  deliberate widths instead of clipping long choices.
-- **UI overhaul:** wide two-pane test-case and requirements trees
-  (verified against 5,000-case projects), unified project navigation with
-  compact single-row project tab bars (horizontal scrolling on narrow
-  widths) reduced to Overview, Requirements, Test Plans and Test Cases;
-  Keywords, Platforms, Inventory and Members live in project settings
-  without breaking their deep links. The module home is a wide dashboard
-  composing member-project health, assignments, plan progress, watched
-  changes, recent executions and uncovered-requirement highlights within
-  the existing project/plan visibility rules. User-facing wording
-  consistently labels former specification artifacts as test cases while
-  preserving existing URLs and API identifiers. Wide project-area list
-  and report pages plus a sidebar project group, project dashboards,
-  keyboard-operable execution with logically grouped and aligned filter
-  controls plus visually separated print/export actions,
-  keyboard-accessible Actions dropdowns consolidating secondary
-  test-case and plan operations, sectioned two-column create/edit
-  test-plan forms with full-width Markdown
-  descriptions and grouped platform/options controls, matching sectioned
-  issue-tracker connection and project-mapping forms with deliberate
-  identity, credential, URL-pattern and field-mapping groups, a responsive
-  side-by-side action/expected-result step layout, semantic
-  execution-result actions and status chips combining
-  text, symbols and contrast-checked colour in light/dark themes, and a
-  template conformance lint enforcing the design system in regression
-  tests.
-- **Consistent full-width working pages:** Drumlin list, tree, detail,
-  report, execution, settings and object create/edit pages now use the
-  uncapped content width, including requirement and test-plan forms. Firn
-  list, table, detail and complex editor pages use the same layout, small
-  handoff/status screens remain deliberately narrow, and document-generation
-  options use a two-column layout instead of stretching into one long column.
-- **Specification tree drag-and-drop moves:** test cases, including a
-  checkbox-selected group, can be dragged by the tree row between suites or
-  back to the specification root, and suites can be dragged by their rows to
-  reparent their whole subtree with server-side cycle protection and audited
-  move history. The separate arrow drag handle is gone; the row remains the
-  drag source even when the gesture starts over link text, while ordinary
-  clicks on links, checkboxes and expand buttons keep their normal behavior.
-  While dragging, an accent-coloured insertion line marks the real landing
-  position, with distinct styling for invalid targets. Dropping above or
-  below a case or suite reorders it at that position; dropping on a suite
-  container or the specification root appends at the honest end position
-  for that object type. Dropping onto an existing case or empty row space
-  inside an expanded suite targets that containing suite rather than
-  silently doing nothing. Keyboard-accessible move dialogs provide the
-  same operations without a mouse, failures are surfaced in the tree panel,
-  and the create-suite action now sits directly beneath the tree filter
-  guidance.
-- **Tree selection keeps its scroll position.** Selecting a suite, test
-  case, requirement group or requirement in the two-pane trees restores the
-  window and tree-pane scroll position after the server-rendered navigation
-  instead of returning to the top. The enhancement is scoped to those tree
-  selection links and leaves direct navigation, printing and no-JavaScript
-  behavior unchanged.
-- **Sidebar navigation keeps its scroll position.** On desktop widths the
-  application sidebar remains viewport-height while long navigation menus
-  scroll independently, and that position is restored after server-rendered
-  navigation. Main-content scrolling, fragment navigation, print output and
-  no-JavaScript behavior remain unchanged.
-- **Add-cases-to-plan picker feedback:** the plan-building page now puts
-  case results first, explains distinctly when filters match nothing and
-  when every matching case is already in the plan, offers filter clearing,
-  and annotates suites with remaining addable and already-planned counts
-  while disabling suites with nothing left to add. The filter form has
-  explicit GET submission so Enter in the search box applies it.
-- **Execution links in dashboard summaries:** latest/recent execution
-  tables on the project dashboard and Arktos Drumlin home link the case
-  title to the execution view in its exact plan, build, platform and case
-  context, with visible design-system link and keyboard-focus styling.
-- **Workspace sidebar project context:** Drumlin and Firn module labels use
-  readable sidebar theme tokens in light, dark and system themes. Project-scoped
-  pages in both workspaces show the current project directly beneath the
-  module name in the sidebar header, linked to the project overview. In
-  Drumlin, the collapsible project navigation group is nested directly under
-  the working Projects link and is labeled by the project name and code rather
-  than a generic caption. Its project areas keep their order and active-state
-  behavior, no empty project artifact appears outside project pages, and the
-  primary module entries keep fixed content and order across workspace,
-  project and settings pages.
-- **Settings hub redesign:** System settings are grouped into General,
-  Arktos Drumlin and Arktos Firn sections on the same wide layout as the
-  other system pages. Suite-wide controls include modules, network/security,
-  database, backup, licence, users, SSO, credentials and health; Drumlin
-  administration destinations are proper settings cards rather than a bare
-  link list, and Firn automation runtime, integration and reporting settings
-  are grouped separately. Module sections disappear while the corresponding
-  module is switched off, and the Drumlin home dashboard no longer duplicates
-  the administration link list.
-- **Project settings layout:** Drumlin project settings now use the wide
-  workspace layout with grouped Areas and integrations and Administration
-  sections. Destination and lifecycle actions render as uniform responsive
-  card grids with concise descriptions and permission/lifecycle-aware
-  visibility instead of wrapping button rows.
-- **Search page redesign:** global test-case search now uses the wide
-  workspace layout with grouped, responsive criteria sections and aligned
-  controls. Keyword text and match-mode controls stay paired, concise help
-  text is consistently placed, saved filters use full-width rows with a
-  clear empty state, and results render in a wide table with a case type
-  chip and token-based light/dark styling.
-- **Test environment inventory redesign:** inventory items now use dedicated
-  sectioned create/edit pages, a wide fixed-column table with state badges,
-  concise notes previews and token-based empty states. Item detail pages
-  preserve full multiline notes and show permission-filtered execution
-  references with result, case, plan, build, executor and time while the
-  existing deactivate/delete rules remain unchanged.
-- **Projects directory redesign:** the Drumlin projects list now uses the
-  wide layout with one quick search covering project names and short codes,
-  lifecycle and archived filters, design-system badges, sortable columns and
-  server-side pagination. Rows include member, test-case, requirement,
-  visible active-plan and latest-execution facts without weakening project
-  or plan visibility rules, and empty states keep the prominent New project
-  action. The directory table uses balanced fixed columns that fit the
-  desktop workspace, compact centered counts with correct singular/plural
-  labels, inline lifecycle/visibility badges and controlled timestamp lines.
-- **Drumlin administration form redesign:** the fifteen Arktos Drumlin
-  administration destinations now use the same wide settings layout as the
-  system settings hub. Attachment, storage, workflow, project-option, copy,
-  document, home-widget, watching, custom-field, tracker, repository,
-  requirement-source, template, API and extension forms use grouped
-  two-column design-system grids with full-width editors and one action row;
-  repeated connection/template/field editors open in full-width table rows
-  instead of compressed action-cell panels.
-- **Modules settings design conformance:** System → Modules now uses the
-  wide branded system header, standard data-table semantics and the shared
-  design-system buttons and state badges, including the confirmation-dialog
-  controls.
-- **User access workspace naming:** the suite-wide workspace access and
-  defaults section on the user-access page is labeled Arktos Cryosphere,
-  while its individual access and role controls continue to distinguish
-  Arktos Drumlin from Arktos Firn.
-- **Plain-English audit trail details:** newly recorded audit events now
-  store sentence-form details — administration page views, user and project
-  membership changes, and test-management object actions name the actor and
-  meaningful object instead of exposing raw routes or terse machine fragments.
-  The machine event key remains available for filtering, CSV export carries
-  the same plain-English detail. This is a record-time behavior change only:
-  no database migration or backfill is required, and historical audit rows
-  are intentionally not rewritten.
-- **Plain-English Drumlin copy without specification IDs:** internal
-  requirement identifiers no longer appear in test-management administration
-  and help text, validation and flash/error messages, report names and
-  exports, or generated REST API operation summaries. The affected wording
-  now explains the behavior directly, and regression linting rejects those
-  identifiers in rendered templates and user-facing Python strings.
-- **Static-analysis release gate:** Python source and regression tests are
-  covered by a versioned SonarLint language-server batch scan in external
-  task verification. New Major-or-higher diagnostics in changed Python files
-  fail the gate; only explicitly justified minor/low findings may be recorded
-  in the versioned baseline.
-- **Whole-codebase static-analysis cleanup:** the Python production and
-  regression-test tree now analyzes cleanly under the standing SonarLint
-  gate. Remaining minor maintainability findings in audit retention, audit
-  review, system administration, REST API and validation reporting were
-  removed through behavior-preserving exception-handling and comprehension
-  cleanup; the justified-finding baseline remains empty.
-- **Version integrity hardening:** executed test-case versions and exactly
-  coverage-linked requirement versions are content-locked. Editing locked
-  content creates an audited copy version with a mandatory change note,
-  version numbers are never reused, and eligible newest versions can be
-  deleted in the browser UI or REST API. Keywords, attachments, custom-field
-  values, review comments and workflow status remain independently editable
-  and audited.
-- **One shared execution-result definition:** execution records carry an
-  immutable ingestion timestamp and strictly increasing sequence number.
-  Current, latest-overall and history semantics now use the same recorded-
-  time-then-sequence ordering across execution screens, plans, dashboards,
-  reports, exports, the REST API and Link Bridge figures. Reports label the
-  counting definition they use, imported results retain their source
-  execution timestamp without jumping ahead of later-ingested records, and
-  administrator-only result deletion is audited and immediately recalculates
-  all figures.
-- **Build semantics:** reports include inactive builds unless the
-  new filter-out control is selected, execution pickers hide inactive
-  builds, and automated-intake target pickers offer only active open builds.
-  “Latest build” consistently means the most recently created active build
-  across plans, dashboards, widgets, milestones, requirement coverage and
-  reports. Plan build tables explain Open/Closed separately from
-  Active/Inactive, and browser or REST flag changes are audited with
-  before/after values.
-- **Review workflow completion:** test-case workflow transitions
-  now follow the exact WFL state/actor table in browser, bulk and REST API
-  paths. Projects can require review before planning and can prevent authors
-  from approving their own version; approved-version edits then copy to a
-  new Draft even without results. Transitions carry optional version-attached
-  comments and audit entries, Obsolete cases revive as new Draft versions,
-  and plan addition/API result intake enforce the same state eligibility.
-- **Version comparison:** case and requirement history pages provide
-  read-only comparisons for any two versions with word-level inline
-  highlights. Case comparisons cover the versioned fields, keywords,
-  visible custom-field values and change notes, and match steps as added,
-  removed, changed or moved; requirement comparisons cover their versioned
-  fields. The two-column view switches to a unified view in one click, plan
-  entries link pinned versions to the newest version, and the same comparison
-  is exposed through the REST API and OpenAPI document.
-- **Plan version adoption:** plans, plan lists and execution screens
-  now flag entries whose pinned case version has a newer eligible successor,
-  including a per-plan count and a plan-health list for obsolete pins. Users
-  with the new adoption permission can update one entry, a selection, a suite
-  or all outdated entries through a mandatory preview that links every
-  old/new version comparison before confirmation. Adoption preserves
-  assignments and immutable results, keeps closed builds frozen, marks
-  open-build results recorded against earlier pins as needing re-test in
-  release-readiness figures, and writes one audited operation per run. The
-  audit operation references a durable adoption-run record that lists every
-  changed entry regardless of plan size. Plans can also opt into automatic
-  adoption of newly approved versions, off by default; the same indicators,
-  preview/confirm adoption operation and plan option are exposed through the
-  REST API and OpenAPI document.
-- **Keywords per version:** test-case keywords now belong to the
-  exact case version. New versions inherit their source version's keywords,
-  upgrades copy every existing case-level assignment onto every existing
-  version so keyword reports do not change, and specification/search,
-  plan/execution filters, reports, document exports, version comparison,
-  CSV round-trips, copying and the REST API all use the pinned or newest
-  version appropriate to the surface. Keyword retagging remains allowed on
-  content-locked versions and is audited; the REST API also exposes exact
-  version keyword replacement.
+
+- **Rich test-management authoring.** Requirement, test-case and execution text entry
+  uses one portable-Markdown editing system.
+  - **Rich requirement authoring:** requirement and requirement-specification
+    forms now use aligned sectioned layouts and a vendored offline rich Markdown
+    editor with formatting, lists, tables, links, compact template insertion and
+    permission-checked attached-image embedding. Markdown remains the portable
+    stored format and is sanitised during server-side rendering; the plain
+    textarea remains available without JavaScript. Requirement specifications
+    also gain optional acceptance criteria shown in detail, tree and printable
+    document views and carried through the REST API, copying, baselines, XML
+    exchange and requirement-copy filtering. External requirement-source forms
+    use the same aligned form layout.
+  - **Rich test-case authoring:** test-case create/edit forms now use a wide
+    grouped layout with browser-based rich editors for the objective,
+    preconditions, postconditions and every step, storing portable Markdown
+    with formatting, links, tables and attached images. Step action and
+    expected-result editors sit side by side with add, remove, reorder and
+    duplicate controls, while bulk paste remains available in a separate
+    collapsible panel. Validation errors preserve submitted content, reordered
+    draft steps keep their attachment ownership, and step attachments embedded
+    in copied immutable versions are duplicated onto the new steps so executed
+    history remains unchanged.
+  - **Unified rich editing across test management:** execution-step actual
+    results, project and plan descriptions, suite details, build and milestone
+    descriptions, quick case creation and reusable text templates now use the
+    same offline rich editor as case and requirement authoring. Existing
+    Markdown content needs no migration; execution screenshots chosen in the
+    editor are attached as step evidence and embedded through permission-checked
+    attachment references, while multi-file evidence upload remains available.
+    The last-result CSV now preserves per-step actual results in portable
+    Markdown.
+
+- **Versioned test content and lifecycle control.** Version integrity, workflow,
+  comparison, adoption and keyword semantics are consistent across browser and API
+  surfaces.
+  - **Version integrity hardening:** executed test-case versions and exactly
+    coverage-linked requirement versions are content-locked. Editing locked
+    content creates an audited copy version with a mandatory change note,
+    version numbers are never reused, and eligible newest versions can be
+    deleted in the browser UI or REST API. Keywords, attachments, custom-field
+    values, review comments and workflow status remain independently editable
+    and audited.
+  - **Review workflow completion:** test-case workflow transitions
+    now follow the documented workflow state/actor table in browser, bulk and REST API
+    paths. Projects can require review before planning and can prevent authors
+    from approving their own version; approved-version edits then copy to a
+    new Draft even without results. Transitions carry optional version-attached
+    comments and audit entries, Obsolete cases revive as new Draft versions,
+    and plan addition/API result intake enforce the same state eligibility.
+  - **Version comparison:** case and requirement history pages provide
+    read-only comparisons for any two versions with word-level inline
+    highlights. Case comparisons cover the versioned fields, keywords,
+    visible custom-field values and change notes, and match steps as added,
+    removed, changed or moved; requirement comparisons cover their versioned
+    fields. The two-column view switches to a unified view in one click, plan
+    entries link pinned versions to the newest version, and the same comparison
+    is exposed through the REST API and OpenAPI document.
+  - **Plan version adoption:** plans, plan lists and execution screens
+    now flag entries whose pinned case version has a newer eligible successor,
+    including a per-plan count and a plan-health list for obsolete pins. Users
+    with the new adoption permission can update one entry, a selection, a suite
+    or all outdated entries through a mandatory preview that links every
+    old/new version comparison before confirmation. Adoption preserves
+    assignments and immutable results, keeps closed builds frozen, marks
+    open-build results recorded against earlier pins as needing re-test in
+    release-readiness figures, and writes one audited operation per run. The
+    audit operation references a durable adoption-run record that lists every
+    changed entry regardless of plan size. Plans can also opt into automatic
+    adoption of newly approved versions, off by default; the same indicators,
+    preview/confirm adoption operation and plan option are exposed through the
+    REST API and OpenAPI document.
+  - **Keywords per version:** test-case keywords now belong to the
+    exact case version. New versions inherit their source version's keywords,
+    upgrades copy every existing case-level assignment onto every existing
+    version so keyword reports do not change, and specification/search,
+    plan/execution filters, reports, document exports, version comparison,
+    CSV round-trips, copying and the REST API all use the pinned or newest
+    version appropriate to the surface. Keyword retagging remains allowed on
+    content-locked versions and is audited; the REST API also exposes exact
+    version keyword replacement.
+
+- **Execution and build semantics.** Result ordering and build activity have one
+  documented meaning across execution, planning and reporting surfaces.
+  - **One shared execution-result definition:** execution records carry an
+    immutable ingestion timestamp and strictly increasing sequence number.
+    Current, latest-overall and history semantics now use the same recorded-
+    time-then-sequence ordering across execution screens, plans, dashboards,
+    reports, exports, the REST API and Link Bridge figures. Reports label the
+    counting definition they use, imported results retain their source
+    execution timestamp without jumping ahead of later-ingested records, and
+    administrator-only result deletion is audited and immediately recalculates
+    all figures.
+  - **Build semantics:** reports include inactive builds unless the
+    new filter-out control is selected, execution pickers hide inactive
+    builds, and automated-intake target pickers offer only active open builds.
+    “Latest build” consistently means the most recently created active build
+    across plans, dashboards, widgets, milestones, requirement coverage and
+    reports. Plan build tables explain Open/Closed separately from
+    Active/Inactive, and browser or REST flag changes are audited with
+    before/after values.
+
 - **Test case relations:** cases can be linked in either direction
   as related-to, depends-on/required-by, blocks/blocked-by or
   duplicate-of/has-duplicate, with same-project, duplicate and dependency
@@ -603,56 +186,86 @@
   override comment. Plan addition offers dependencies for individual
   selection; copying, CSV import/export, search and the REST API carry or
   filter the relation graph, and deleting a case removes its relations.
-- **In-app watching:** users with view rights can watch test cases,
-  requirements and requirement specifications from their detail pages.
-  New versions, workflow/status changes, traceability link and coverage
-  changes, review comments, case relations and removals produce a personal
-  in-app feed — never outbound mail — with newest-first filtering, unread
-  counts in navigation and on the Arktos Drumlin home page, and individual/bulk
-  read marks. An off-by-default account preference automatically watches created
-  or owned objects; feed visibility follows current project rights, entries
-  have configurable 90-day default retention cleaned by the worker, each
-  user is capped at 1,000 watches, and the watch/feed/preference/retention
-  surface is available through the REST API and OpenAPI document.
-- **Text templates:** reusable rich-text templates cover the nine
-  case, step, requirement, plan, build and execution-note target fields in
-  global, project and personal scopes. One default per field and scope owner
-  is enforced, personal defaults override project defaults and project
-  defaults override global defaults; new-object fields are pre-filled and
-  editors gain a keyboard-operable insert-at-cursor or confirmed-replace
-  control. Project code, date, user and existing-object identifier
-  placeholders resolve server-side on insertion, content is sanitised like
-  other rich text, later template edits never rewrite inserted text, project
-  templates can be copied with copy preview/report reuse semantics, and the
-  scoped template surface is available through the REST API and OpenAPI
-  document.
-- **Code repository links:** administrators define reusable GitHub,
-  GitLab, Bitbucket and generic Git-web repository connections that can
-  reuse existing Arktos Firn repository bindings and their credential-store
-  references without ever exposing secret material; test managers bind
-  connections to projects. Test-case versions carry script links
-  (connection, path, branch/tag/commit) that are rendered as repository
-  file URLs on the case page, support an on-demand existence check using
-  the shared credential, TLS and private-target rules, and automated cases can
-  reference Firn-discovered items through the link layer. Script links are
-  copied to new versions — including locked-version copy-on-edit with
-  change notes — carried through CSV import/export, project copying with
-  automation-link reconnection, and the REST API and OpenAPI document.
-- **External requirement sources:** administrators define reusable
-  Jira, GitHub Issues, GitLab Issues, Redmine and generic HTTP/JSON
-  requirement-source connections using credential-store references and
-  the shared TLS and private-target rules; test managers bind them to requirement
-  specifications with queries and field mappings. One-way synchronization
-  starts with a mandatory preview/confirm step before unattended operation,
-  logs per-item create/change/obsolete/unchanged/error outcomes, applies
-  confirmed changes atomically, invalidates stale previews after
-  source-configuration changes, fails oversize truncated result sets safely
-  and can run through the worker scheduler. Changed remote items create
-  requirement versions with automatic change notes while links, keywords,
-  custom fields and ownership stay local; closed or removed items become
-  Obsolete and are never deleted. Imported requirements are
-  source-mastered: local content edits and deletion are blocked, external
-  source links are visible in the UI and API, and operations are audited.
+
+- **Watching and reusable text templates.** Users can follow object changes and reuse
+  governed rich-text content.
+  - **In-app watching:** users with view rights can watch test cases,
+    requirements and requirement specifications from their detail pages.
+    New versions, workflow/status changes, traceability link and coverage
+    changes, review comments, case relations and removals produce a personal
+    in-app feed — never outbound mail — with newest-first filtering, unread
+    counts in navigation and on the Arktos Drumlin home page, and individual/bulk
+    read marks. An off-by-default account preference automatically watches created
+    or owned objects; feed visibility follows current project rights, entries
+    have configurable 90-day default retention cleaned by the worker, each
+    user is capped at 1,000 watches, and the watch/feed/preference/retention
+    surface is available through the REST API and OpenAPI document.
+  - **Text templates:** reusable rich-text templates cover the nine
+    case, step, requirement, plan, build and execution-note target fields in
+    global, project and personal scopes. One default per field and scope owner
+    is enforced, personal defaults override project defaults and project
+    defaults override global defaults; new-object fields are pre-filled and
+    editors gain a keyboard-operable insert-at-cursor or confirmed-replace
+    control. Project code, date, user and existing-object identifier
+    placeholders resolve server-side on insertion, content is sanitised like
+    other rich text, later template edits never rewrite inserted text, project
+    templates can be copied with copy preview/report reuse semantics, and the
+    scoped template surface is available through the REST API and OpenAPI
+    document.
+
+- **Automation and external integrations.** Drumlin connects manual and automated
+  execution with external issue, repository and requirement systems.
+  - **Drumlin-triggered automated runs.** When explicitly enabled on a project
+    link, a linked Drumlin test plan can start its linked Firn test plan through
+    the unchanged orchestration queue. The action requires execution permission
+    on both sides, records cross-module provenance and audit/link history, and
+    automated results return through the configured result-intake path.
+    Permanent integration coverage now exercises Drumlin manual evidence,
+    controller-local and SSH-mediated Firn execution, and the cross-module
+    trigger/result round trip.
+  - **Link Bridge:** reversible links between Arktos Drumlin and Arktos
+    Firn projects with typed object links, permission-aware panels,
+    link health, automated result intake with precedence rules and evidence
+    provenance, and automation coverage plus release readiness
+    reporting.
+  - **Issue tracker integration:** administrator-managed reusable tracker
+    connections for link-only/generic REST trackers and native Jira Cloud/Data
+    Center, GitHub Issues, GitLab Issues, Redmine, MantisBT, Bugzilla and
+    YouTrack adapters. Adapter capabilities are disclosed and unsupported
+    operations degrade to link-only behavior. Projects can map tracker project,
+    issue type and custom fields with a pre-save test call; issue creation from
+    failed/blocked executions pre-fills execution evidence, status
+    synchronization uses the worker scheduler with caching, backoff and
+    rate-limit handling, and outbound calls use credential-store references,
+    TLS verification, timeouts and private-target refusal by default.
+  - **Code repository links:** administrators define reusable GitHub,
+    GitLab, Bitbucket and generic Git-web repository connections that can
+    reuse existing Arktos Firn repository bindings and their credential-store
+    references without ever exposing secret material; test managers bind
+    connections to projects. Test-case versions carry script links
+    (connection, path, branch/tag/commit) that are rendered as repository
+    file URLs on the case page, support an on-demand existence check using
+    the shared credential, TLS and private-target rules, and automated cases can
+    reference Firn-discovered items through the link layer. Script links are
+    copied to new versions — including locked-version copy-on-edit with
+    change notes — carried through CSV import/export, project copying with
+    automation-link reconnection, and the REST API and OpenAPI document.
+  - **External requirement sources:** administrators define reusable
+    Jira, GitHub Issues, GitLab Issues, Redmine and generic HTTP/JSON
+    requirement-source connections using credential-store references and
+    the shared TLS and private-target rules; test managers bind them to requirement
+    specifications with queries and field mappings. One-way synchronization
+    starts with a mandatory preview/confirm step before unattended operation,
+    logs per-item create/change/obsolete/unchanged/error outcomes, applies
+    confirmed changes atomically, invalidates stale previews after
+    source-configuration changes, fails oversize truncated result sets safely
+    and can run through the worker scheduler. Changed remote items create
+    requirement versions with automatic change notes while links, keywords,
+    custom fields and ownership stay local; closed or removed items become
+    Obsolete and are never deleted. Imported requirements are
+    source-mastered: local content edits and deletion are blocked, external
+    source links are visible in the UI and API, and operations are audited.
+
 - **Immutable baselines:** specification and test-plan snapshots
   capture the complete frozen state (case/requirement versions with steps
   and links, plan entries with pinned versions, platforms, builds, results,
@@ -668,6 +281,7 @@
   backends (database or object destinations, migration included), while
   baseline management and structured comparisons are available through
   the REST API with OpenAPI documentation.
+
 - **XML exchange:** projects can be exported as schema-versioned
   XML for specification, requirements, plans, results or complete project
   content, including versions, per-version keywords, relations, script
@@ -696,133 +310,562 @@
   extension assets are served from the package at the product origin without
   inline script, unsigned packages are labelled, and a minimal installable
   example ships under `examples/`.
-- **Validation support package.** A documentation validation pack ships
-  with the release covering intended use, a pre-filled risk assessment
-  for the audit, signature and log functions, operational verification
-  procedures with expected results, a requirements traceability matrix,
-  release-notes impact classification, known issues, third-party
-  components, a supplier statement and a one-page ALCOA+ data-integrity
-  mapping. The pack is downloadable as a zip archive from the system
-  validation area together with the generated audit event catalogue and
-  the automated test traceability listing.
-- **System information and installation verification.** A system
-  information page records the application version and build, database
-  type and version, runtime version, enabled modules and a hash of the
-  configuration baseline. Release bundles now carry an
-  installation manifest with per-file SHA-256 checksums. The supported
-  Linux installers and the Windows controller installer copy the
-  complete manifest-covered payload — including validation documents,
-  manuals, packaging download assets and automated validation regression
-  evidence — so installed-system verification and the downloadable
-  validation pack operate on the same file set.
-  Administrators can verify the installed files against the manifest at
-  any time; every verification run with its pass/fail outcome is written
-  to the audit trail and kept as immutable evidence.
-- **Configuration baselines and periodic review reports.**
-  Administrators can export a configuration baseline snapshot and
-  compare it against the current configuration — for example after an
-  upgrade — with every difference listed and the comparison audited.
-  A printable periodic review report summarises users, roles and their
-  changes, configuration changes, backup and restore activity,
-  signature counts, audit-review coverage, audit and operational-log
-  integrity history, alarms with acknowledgement/resolution detail and
-  open exceptions for a chosen period. Its evidence lists are not
-  silently truncated, and the report can be completed with an electronic
-  signature using the same fresh password, directory or browser
-  identity-provider ceremony as controlled test-management actions.
-  Restore operations now
-  produce a restore evidence report capturing the backup identity,
-  restored sections and the post-restore verification outcome, which is
-  attached automatically when the background integrity verification
-  runs. Validation evidence is protected against direct database
-  alteration: restore facts are fixed when created while only the
-  automatic verification state may complete asynchronously. Equivalent
-  endpoints are exposed through the REST API with OpenAPI documentation.
 
-- **Grouped administration settings.** The settings overview and the
-  Administration → Settings sidebar now use one shared inventory grouped as
-  General, Arktos Drumlin and Arktos Firn. The sidebar presents the same
-  scope grouping in persisted nested disclosures, module sections disappear
-  while the corresponding module is switched off, and settings pages show
-  their group in a breadcrumb. The inventory includes audit, alarm,
-  operational-log retention, audit-review and reconciliation configuration
-  alongside the existing suite and module destinations.
-- **Administration About entry.** The Administration sidebar now includes
-  About directly after Licence, opening product and release information in
-  a full page. The user menu no longer duplicates that entry; `/about`
-  remains directly available to every signed-in role.
+- **Structured audit and operational evidence.** Audit and operational records are
+  structured, tamper-evident, retained under explicit policy and written in plain
+  language.
+  - **Structured installation audit records.** Audit entries now carry a
+    gap-free sequence number, stable actor identity snapshot, fixed event
+    catalogue code, object/project correlation, outcome, source and request,
+    session or API-token identifiers. Changed-field old/new values are retained
+    without truncation, with oversize values linked by hash and secret-shaped
+    values redacted. Object mutations made through older audit entry points are
+    correlated with their stable object identity, project lineage and scalar
+    old/new changes from the same database transaction; compare-and-set
+    execution/schedule transitions and composite case, requirement, membership,
+    report, ingestion, runtime-credential, cancellation, execution-queueing,
+    network-configuration, database-target and storage/evidence-cleanup writes
+    keep their audit rows atomic with the business change. Deletions,
+    corrections, workflow transitions, membership,
+    module and configuration changes, retention actions, baseline deletion and
+    administrator overrides now require a reason of at least ten characters;
+    administrators can extend but never reduce that mandatory list in Audit
+    settings. Pre-upgrade entries remain unchanged and are visibly marked
+    "legacy, pre-chain" in the audit page and exports. Administrator audit
+    reads, the event catalogue, reason policies and lawful-erasure
+    pseudonymisation are also available through the REST API and OpenAPI
+    document. Legacy automation API and ingestion audit rows record the token
+    id and, for user-owned tokens, the owning individual; the administrator
+    manual documents the stable catalogue codes and fixed reason baseline.
+  - **Tamper-evident audit integrity chain.** Every new audit record is
+    hash-chained with SHA-256 over its canonical content plus the previous
+    record's hash, starting from a documented chain-start record that seals
+    the complete pre-upgrade legacy range with its own content hash. Seals
+    capturing the last chained sequence, hash, timestamp and record count are
+    written daily and on demand into the database and, when an administrator
+    configures one, an external file anchor; the health page honestly reports
+    when external anchoring is not configured. Database triggers reject updates
+    and direct deletion of audit rows on both SQLite and PostgreSQL; the sole
+    removal route is the verified archive retention procedure. A
+    verification engine recomputes the chain and checks seals on a daily
+    schedule, on demand, and automatically after every restore or upgrade —
+    always in the background without blocking the interface — and reports
+    either a verified chain or the exact first failing sequence with the
+    failure nature, raising a critical operational-log alarm on failure.
+    Restores continue the chain with a restore event followed by automatic
+    verification, the audit clock never moves backwards (anomalies are
+    recorded as audit events), and every audit export records its own file
+    hash plus the current integrity status in the trail. Administrators can
+    configure anchoring, trigger seals and verifications, and inspect chain
+    health from Audit settings and the health page; identical integrity
+    status, seal and verification endpoints with the same permissions are
+    exposed through the REST API and OpenAPI document.
+  - **Tamper-evident operational evidence log.** Operational entries now carry
+    stable sequence-backed event ids, product instance/version identity, fixed
+    event codes, outcome, actor and request correlation, and bounded messages
+    with truncation markers and full-text hashes. Authentication, configuration,
+    storage, audit-system and critical entries form per-category SHA-256 chains
+    beginning with documented starting records that seal pre-upgrade legacy rows.
+    Background verification reconstructs live and verified archived rows, rejects
+    undocumented zero-linked heads, validates seals and external anchors, and
+    reports the exact first failing sequence; equivalent administrator UI,
+    REST API and OpenAPI surfaces are available.
+  - **Operational and audit retention, archives, legal hold and delivery buffering.**
+    New installations default operational retention to 365 days, security
+    categories enforce audited floors, upgrades require administrator review,
+    and the audit trail remains indefinite unless explicitly configured. Removal
+    is archive-first into open JSON-lines files with manifests and checksums,
+    legal hold blocks removal, and failures preserve the original rows. Optional
+    JSON/stdout forwarding carries sequence numbers through a database-backed
+    store-and-forward buffer with at-least-once delivery and health visibility.
+  - **Plain-English audit trail details:** newly recorded audit events now
+    store sentence-form details — administration page views, user and project
+    membership changes, and test-management object actions name the actor and
+    meaningful object instead of exposing raw routes or terse machine fragments.
+    The machine event key remains available for filtering, CSV export carries
+    the same plain-English detail. This is a record-time behavior change only:
+    no database migration or backfill is required, and historical audit rows
+    are intentionally not rewritten.
+
+- **Electronic signatures.** Test-case and requirement approval, plan
+  activation and completion, build closure, baseline creation and result
+  recording or correction can require fresh re-authentication through
+  per-project options. A dedicated project settings page presents one clearly
+  labelled switch per signable action, requires an audited reason for every
+  change and has equivalent project-settings REST/OpenAPI coverage. Password
+  and directory accounts re-enter their current
+  secret; browser SSO signing uses a forced fresh identity-provider login with
+  five-minute proof, and actions are refused unsigned when that proof is
+  unavailable. Immutable signer, UTC time, meaning, comment and content-hash
+  evidence is bound to the exact record version, shown on records, version and
+  execution histories, printouts, exports and the REST API, and protected
+  against direct database alteration. Failed ceremonies are audited with the
+  attempted object context and count toward login lockout. Signed plan and
+  build content is immutable outside lifecycle transitions, signed objects cannot be hard-deleted, and
+  automatic baselines are signed atomically with the completion or closure
+  that creates them. XML result imports and interactive automated-result
+  publication use the same ceremony; signature-required automatic projection
+  without a user ceremony is refused. Signed results cannot be edited or
+  deleted, so corrections and changed automated republications create
+  successor records while the original and its signature remain visible.
+
+- **Audit review, history and governed exports.** Periodic review, exception handling,
+  object history, search, export and scale evidence share one audit-governance surface.
+  - **Periodic audit review with signed completion.** Test managers and
+    administrators can define audit reviews over a date range optionally
+    narrowed by project, plan, build, event category or a configurable
+    critical-events filter. Reviewers work through the in-scope entries,
+    flag exceptions with mandatory comments and complete the review with a
+    three-valued outcome signed by electronic signature; completed reviews
+    are immutable. Entries the reviewer wrote themselves stay open for
+    another reviewer. A coverage page shows unreviewed periods and scopes
+    with the age of the oldest unreviewed entry, feeding the existing
+    installation alarm when the configurable limit (35 days by default) is
+    exceeded. Review settings — procedure reference, alarm limit and saved
+    critical filters — are audited with a mandatory reason. Plans and
+    builds display their unreviewed-entry counts using the same object
+    graph as review scopes and record history, including linked evidence,
+    and an off-by-default project option can require completed review
+    coverage before a build may be closed.
+  - **Audit exceptions register.** Flagged exceptions form a register with
+    status, owner and resolution workflow; resolution requires a comment
+    and is signed and audited.
+  - **History of this record.** Test cases, requirements, plans, builds
+    and results now link to a unified history view showing the object's own
+    audit entries plus its children's entries in time order with filters,
+    visible to project members with view rights. History matching follows
+    stable object identity, so canonical and legacy object-type spellings
+    cannot hide entries that plan or build badges count.
+  - **Audit search and export formats.** The audit trail page gains
+    sorting and filtering across actor, event, object, project, outcome,
+    source, request id and date. Audit exports are available as CSV, JSON or
+    PDF through the existing background export mechanism; JSON and PDF carry
+    metadata describing filter criteria, generation time and row count,
+    and the PDF includes a canonical SHA-256 file-hash footer for offline
+    integrity verification. Operational-log exports are available as CSV or
+    open JSON Lines with the same bounded snapshot, owner-scoped background
+    jobs and loud row-cap failures. Administrators and Test Managers can run
+    audit and operational-log integrity verification and use the governed
+    export panels from the audit-review workspace without opening the
+    administrator-only live-log screens. Equivalent review, exception,
+    coverage, settings, record-history, export and verification endpoints are
+    exposed through the REST API and OpenAPI document.
+  - **Audit scale hardening and release evidence.** Filtered audit searches
+    use covering indexes so large installations avoid whole-table page scans,
+    including searches over pre-upgrade actor identities. Installation and
+    upgrade paths warn administrators to plan the evidence-chain migration as
+    a maintenance window before schema migration begins. The validation pack
+    now includes a final acceptance matrix and machine-readable performance
+    evidence for million-row chain verification, five-million-row audit
+    search and a complete five-million-row pre-upgrade migration rehearsal.
+
+- **Clock discipline and installation alarms.** Time-source monitoring and
+  evidence-backed alarms make integrity-impacting conditions visible to administrators.
+  - **UTC clock discipline and drift monitoring.** Event timestamps remain
+    stored in UTC from the server clock; result intake exposes the immutable
+    server-assigned ingestion time separately from any preserved source
+    execution timestamp. Screens and printouts now pair local time, numeric
+    offset and zone name with the same instant in UTC, while CSV/JSON log,
+    report and generated-document exports carry canonical UTC plus localized
+    time-zone fields. The health page can compare the server clock with an
+    administrator-configured NTP source using an adjustable threshold
+    (5 seconds by default), honestly reports “time not monitored” when no
+    source exists, supports periodic and on-demand checks, and raises a
+    critical operational-log entry when drift first crosses the threshold.
+    Equivalent status, history, configuration and check-now endpoints are
+    exposed through the REST API and OpenAPI document.
+  - **System alarm centre.** Audit-write, integrity, seal and external-anchor
+    failures, clock drift or anomalies, nearly full log storage, failing external
+    log output, archive/retention failures and aging unreviewed audit entries now
+    raise installation alarms. Administrators see them on the health page and in
+    a product-wide banner; raises write critical operational-log entries and can
+    be delivered through configured webhooks. Acknowledgement requires an
+    audited comment, and persistent conditions re-raise after a configurable
+    acknowledgement period. Equivalent alarm state, acknowledgement, settings
+    and evaluation endpoints are available through the REST API and OpenAPI
+    document.
+
+- **Validation and installation evidence.** The release includes validation
+  documentation, installation verification and configuration review evidence.
+  - **Validation support package.** A documentation validation pack ships
+    with the release covering intended use, a pre-filled risk assessment
+    for the audit, signature and log functions, operational verification
+    procedures with expected results, a requirements traceability matrix,
+    release-notes impact classification, known issues, third-party
+    components, a supplier statement and a one-page ALCOA+ data-integrity
+    mapping. The pack is downloadable as a zip archive from the system
+    validation area together with the generated audit event catalogue and
+    the automated test traceability listing.
+  - **System information and installation verification.** A system
+    information page records the application version and build, database
+    type and version, runtime version, enabled modules and a hash of the
+    configuration baseline. Release bundles now carry an
+    installation manifest with per-file SHA-256 checksums. The supported
+    Linux installers and the Windows controller installer copy the
+    complete manifest-covered payload — including validation documents,
+    manuals, packaging download assets and automated validation regression
+    evidence — so installed-system verification and the downloadable
+    validation pack operate on the same file set.
+    Administrators can verify the installed files against the manifest at
+    any time; every verification run with its pass/fail outcome is written
+    to the audit trail and kept as immutable evidence.
+  - **Configuration baselines and periodic review reports.**
+    Administrators can export a configuration baseline snapshot and
+    compare it against the current configuration — for example after an
+    upgrade — with every difference listed and the comparison audited.
+    A printable periodic review report summarises users, roles and their
+    changes, configuration changes, backup and restore activity,
+    signature counts, audit-review coverage, audit and operational-log
+    integrity history, alarms with acknowledgement/resolution detail and
+    open exceptions for a chosen period. Its evidence lists are not
+    silently truncated, and the report can be completed with an electronic
+    signature using the same fresh password, directory or browser
+    identity-provider ceremony as controlled test-management actions.
+    Restore operations now
+    produce a restore evidence report capturing the backup identity,
+    restored sections and the post-restore verification outcome, which is
+    attached automatically when the background integrity verification
+    runs. Validation evidence is protected against direct database
+    alteration: restore facts are fixed when created while only the
+    automatic verification state may complete asynchronously. Equivalent
+    endpoints are exposed through the REST API with OpenAPI documentation.
+
+### Changed
+- **Arktos Cryosphere product rename.** The suite, modules, services, install locations,
+  backup downloads, release artifacts, installers and documentation use the new product
+  identity while stable internal identifiers remain deliberately unchanged.
+  - **User-visible display names.** The product now
+    presents the suite/application as **Arktos Cryosphere**, the test
+    management module as **Arktos Drumlin**, and the automation module as
+    **Arktos Firn** across page titles, navigation, administration screens,
+    flash/API messages and report covers. Internal module keys (`tm`/`to`),
+    the legacy licence product identifier, the Test Manager role label,
+    Python package, URL paths and export file names remain unchanged.
+  - **Licence/display product-name separation.** User-visible suite branding
+    is centralized separately from licence verification across pages and
+    generated report, CI, backup and document text. Existing
+    `TestOrchestrator`-signed TO1 licences remain valid, a transition alias
+    for the renamed Arktos Cryosphere identity is also accepted, and
+    unrelated product payloads remain rejected.
+  - **Services, install paths, and backup names.**
+    Linux services, the service account, default install/data/config paths,
+    and Windows scheduled tasks now use Arktos Cryosphere names. Upgrades
+    stop and unregister legacy services, move the default Linux directories
+    with compatibility links, and register the renamed services. Backup
+    downloads use the new file prefix while restore continues to accept
+    legacy filenames; `TO_*` environment variables remain stable, and the
+    internal `testorchestrator.db` filename is kept to avoid moving the live
+    database outside the already-migrated instance directory and to preserve
+    downgrade/recovery tooling.
+  - **Installers, packaging, and documentation.**
+    Release artifacts and installer identities carry the Arktos Cryosphere
+    name: `arktos-cryosphere-<ver>-linux-x86_64.tar.gz`/`.run`,
+    `arktos-cryosphere-<ver>-windows-amd64-setup-UNSIGNED.exe`,
+    `Arktos-Cryosphere-Buildbot-Worker-Setup-<ver>-UNSIGNED.exe`,
+    `Arktos-Cryosphere-Buildbot-Worker-<ver>-linux-x86_64.tar.gz` and
+    `Arktos-Cryosphere-Buildbot-Sources-<ver>.tar.gz`. The Windows installers
+    use `Arktos Cryosphere` install and `%ProgramData%` directories, register
+    `ArktosCryosphere*` uninstall keys, shortcuts and firewall rules, and
+    upgrades clear the legacy `TestOrchestrator` shortcuts, registry keys,
+    scheduled tasks and payload directories. The Python package, licence
+    identity, database filename, `TO_*` environment variables and git
+    evidence-export roots intentionally remain unchanged. README, the
+    build/packaging documentation and the user/administrator manuals now use
+    the new artifact, service and path names; dated acceptance records keep
+    their historical names. Release-time rebuild requirement: the 2.9.0
+    packages must be produced end-to-end with the updated pipelines
+    (`build-scripts/build_linux.py`, `build-scripts/build_windows.py`) so the
+    restaged payloads inside the installers carry the renamed worker setup —
+    the NSIS scripts were compile-verified but no full package rebuild was
+    run in the development environment.
+  - **User access workspace naming:** the suite-wide workspace access and
+    defaults section on the user-access page is labeled Arktos Cryosphere,
+    while its individual access and role controls continue to distinguish
+    Arktos Drumlin from Arktos Firn.
+  - **Automated evidence actor naming.** Newly projected automated evidence uses
+    the current **Arktos Firn** product name as its system actor/uploader rather
+    than the pre-rename legacy label; historical records are not rewritten.
+
+- **User workspace access upgrade.** Users gain Arktos Drumlin access and
+  role fields; existing administrators and Test Managers map to the Drumlin
+  Test Manager role, Arktos Firn access defaults to enabled for existing users, and both can
+  be managed per user in administration.
+
+- **Drumlin workspace and project-interface overhaul.** Project navigation, trees,
+  dashboards, forms, lists and search use the shared design system consistently.
+  - **Project settings navigation.** Project-scoped pages now expose a
+    permission-aware **Settings** tab in both the project header tab bar and
+    the nested sidebar project navigation. The entry opens the project
+    settings overview and remains active across settings sub-pages.
+  - **Integration binding empty states:** project issue-tracker mapping,
+    external requirement-source binding and repository binding pages now
+    distinguish missing reusable connections from inactive or already-bound
+    connections. Instead of dead required selectors, they explain the next
+    step; administrators receive direct links to the relevant Drumlin
+    administration page, while other project managers are told to ask an
+    administrator. XML exchange continues to offer canonical imports without
+    requiring a foreign mapping profile.
+  - **Aligned project create/edit forms:** Drumlin project creation and
+    editing now use a wide grouped form with clear identity, description,
+    scheduling, integration and project-option sections. Validation errors
+    preserve the submitted values and appear beside the affected fields with
+    theme-aware contrast, while visibility and tracker controls have
+    deliberate widths instead of clipping long choices.
+  - **UI overhaul:** wide two-pane test-case and requirements trees
+    (verified against 5,000-case projects), unified project navigation with
+    compact single-row project tab bars (horizontal scrolling on narrow
+    widths) reduced to Overview, Requirements, Test Plans and Test Cases;
+    Keywords, Platforms, Inventory and Members live in project settings
+    without breaking their deep links. The module home is a wide dashboard
+    composing member-project health, assignments, plan progress, watched
+    changes, recent executions and uncovered-requirement highlights within
+    the existing project/plan visibility rules. User-facing wording
+    consistently labels former specification artifacts as test cases while
+    preserving existing URLs and API identifiers. Wide project-area list
+    and report pages plus a sidebar project group, project dashboards,
+    keyboard-operable execution with logically grouped and aligned filter
+    controls plus visually separated print/export actions,
+    keyboard-accessible Actions dropdowns consolidating secondary
+    test-case and plan operations, sectioned two-column create/edit
+    test-plan forms with full-width Markdown
+    descriptions and grouped platform/options controls, matching sectioned
+    issue-tracker connection and project-mapping forms with deliberate
+    identity, credential, URL-pattern and field-mapping groups, a responsive
+    side-by-side action/expected-result step layout, semantic
+    execution-result actions and status chips combining
+    text, symbols and contrast-checked colour in light/dark themes, and a
+    template conformance lint enforcing the design system in regression
+    tests.
+  - **Consistent full-width working pages:** Drumlin list, tree, detail,
+    report, execution, settings and object create/edit pages now use the
+    uncapped content width, including requirement and test-plan forms. Firn
+    list, table, detail and complex editor pages use the same layout, small
+    handoff/status screens remain deliberately narrow, and document-generation
+    options use a two-column layout instead of stretching into one long column.
+  - **Workspace sidebar project context:** Drumlin and Firn module labels use
+    readable sidebar theme tokens in light, dark and system themes. Project-scoped
+    pages in both workspaces show the current project directly beneath the
+    module name in the sidebar header, linked to the project overview. In
+    Drumlin, the collapsible project navigation group is nested directly under
+    the working Projects link and is labeled by the project name and code rather
+    than a generic caption. Its project areas keep their order and active-state
+    behavior, no empty project artifact appears outside project pages, and the
+    primary module entries keep fixed content and order across workspace,
+    project and settings pages.
+  - **Project settings layout:** Drumlin project settings now use the wide
+    workspace layout with grouped Areas and integrations and Administration
+    sections. Destination and lifecycle actions render as uniform responsive
+    card grids with concise descriptions and permission/lifecycle-aware
+    visibility instead of wrapping button rows.
+  - **Search page redesign:** global test-case search now uses the wide
+    workspace layout with grouped, responsive criteria sections and aligned
+    controls. Keyword text and match-mode controls stay paired, concise help
+    text is consistently placed, saved filters use full-width rows with a
+    clear empty state, and results render in a wide table with a case type
+    chip and token-based light/dark styling.
+  - **Test environment inventory redesign:** inventory items now use dedicated
+    sectioned create/edit pages, a wide fixed-column table with state badges,
+    concise notes previews and token-based empty states. Item detail pages
+    preserve full multiline notes and show permission-filtered execution
+    references with result, case, plan, build, executor and time while the
+    existing deactivate/delete rules remain unchanged.
+  - **Projects directory redesign:** the Drumlin projects list now uses the
+    wide layout with one quick search covering project names and short codes,
+    lifecycle and archived filters, design-system badges, sortable columns and
+    server-side pagination. Rows include member, test-case, requirement,
+    visible active-plan and latest-execution facts without weakening project
+    or plan visibility rules, and empty states keep the prominent New project
+    action. The directory table uses balanced fixed columns that fit the
+    desktop workspace, compact centered counts with correct singular/plural
+    labels, inline lifecycle/visibility badges and controlled timestamp lines.
+  - **Plain-English Drumlin copy without specification IDs:** internal
+    requirement identifiers no longer appear in test-management administration
+    and help text, validation and flash/error messages, report names and
+    exports, or generated REST API operation summaries. The affected wording
+    now explains the behavior directly, and regression linting rejects those
+    identifiers in rendered templates and user-facing Python strings.
+
+- **Workflow interaction improvements.** Tree movement, scrolling, plan building,
+  execution links, confirmations and version history are easier to operate.
+  - **Specification tree drag-and-drop moves:** test cases, including a
+    checkbox-selected group, can be dragged by the tree row between suites or
+    back to the specification root, and suites can be dragged by their rows to
+    reparent their whole subtree with server-side cycle protection and audited
+    move history. The separate arrow drag handle is gone; the row remains the
+    drag source even when the gesture starts over link text, while ordinary
+    clicks on links, checkboxes and expand buttons keep their normal behavior.
+    While dragging, an accent-coloured insertion line marks the real landing
+    position, with distinct styling for invalid targets. Dropping above or
+    below a case or suite reorders it at that position; dropping on a suite
+    container or the specification root appends at the honest end position
+    for that object type. Dropping onto an existing case or empty row space
+    inside an expanded suite targets that containing suite rather than
+    silently doing nothing. Keyboard-accessible move dialogs provide the
+    same operations without a mouse, failures are surfaced in the tree panel,
+    and the create-suite action now sits directly beneath the tree filter
+    guidance.
+  - **Tree selection keeps its scroll position.** Selecting a suite, test
+    case, requirement group or requirement in the two-pane trees restores the
+    window and tree-pane scroll position after the server-rendered navigation
+    instead of returning to the top. The enhancement is scoped to those tree
+    selection links and leaves direct navigation, printing and no-JavaScript
+    behavior unchanged.
+  - **Sidebar navigation keeps its scroll position.** On desktop widths the
+    application sidebar remains viewport-height while long navigation menus
+    scroll independently, and that position is restored after server-rendered
+    navigation. Main-content scrolling, fragment navigation, print output and
+    no-JavaScript behavior remain unchanged.
+  - **Add-cases-to-plan picker feedback:** the plan-building page now puts
+    case results first, explains distinctly when filters match nothing and
+    when every matching case is already in the plan, offers filter clearing,
+    and annotates suites with remaining addable and already-planned counts
+    while disabling suites with nothing left to add. The filter form has
+    explicit GET submission so Enter in the search box applies it.
+  - **Execution links in dashboard summaries:** latest/recent execution
+    tables on the project dashboard and Arktos Drumlin home link the case
+    title to the execution view in its exact plan, build, platform and case
+    context, with visible design-system link and keyboard-focus styling.
+  - **Audited-reason confirmation step.** Actions that require a mandatory
+    audited reason or action-specific comment — deletions, corrections, workflow
+    transitions, membership, acknowledgement and configuration changes across
+    the suite — no longer show bare inputs crammed next to their buttons.
+    Instead each action opens a shared confirmation step explaining the
+    consequences and collecting the reason or comment plus any signature and
+    action-specific confirmation fields in one accessible dialog with keyboard
+    focus handling and Escape-to-cancel. The dialog is a progressive
+    enhancement: without JavaScript a no-script inline form of the same fields remains
+    available, and server-side validation remains authoritative either way.
+  - **Version-history presentation.** Test-case and requirement version
+    histories now use wide, clearly aligned tables with compact state badges,
+    keyword or title context, single-column timestamps, readable change
+    notes and explanatory action labels. Users in a UTC-equivalent timezone no
+    longer see the same instant duplicated; other users continue to see
+    one local time and one UTC time.
+
+- **Administration and settings interface overhaul.** System and Drumlin administration
+  destinations share grouped wide layouts, consistent tables and clearer
+  product-information navigation.
+  - **Settings hub redesign:** System settings are grouped into General,
+    Arktos Drumlin and Arktos Firn sections on the same wide layout as the
+    other system pages. Suite-wide controls include modules, network/security,
+    database, backup, licence, users, SSO, credentials and health; Drumlin
+    administration destinations are proper settings cards rather than a bare
+    link list, and Firn automation runtime, integration and reporting settings
+    are grouped separately. Module sections disappear while the corresponding
+    module is switched off, and the Drumlin home dashboard no longer duplicates
+    the administration link list.
+  - **Drumlin administration form redesign:** the fifteen Arktos Drumlin
+    administration destinations now use the same wide settings layout as the
+    system settings hub. Attachment, storage, workflow, project-option, copy,
+    document, home-widget, watching, custom-field, tracker, repository,
+    requirement-source, template, API and extension forms use grouped
+    two-column design-system grids with full-width editors and one action row;
+    repeated connection/template/field editors open in full-width table rows
+    instead of compressed action-cell panels.
+  - **Modules settings design conformance:** System → Modules now uses the
+    wide branded system header, standard data-table semantics and the shared
+    design-system buttons and state badges, including the confirmation-dialog
+    controls.
+  - **Grouped administration settings.** The settings overview and the
+    Administration → Settings sidebar now use one shared inventory grouped as
+    General, Arktos Drumlin and Arktos Firn. The sidebar presents the same
+    scope grouping in persisted nested disclosures, module sections disappear
+    while the corresponding module is switched off, and settings pages show
+    their group in a breadcrumb. The inventory includes audit, alarm,
+    operational-log retention, audit-review and reconciliation configuration
+    alongside the existing suite and module destinations.
+  - **Administration About entry.** The Administration sidebar now includes
+    About directly after Licence, opening product and release information in
+    a full page. `/about` remains directly available to every signed-in role.
+  - **About naming explanations.** The shared About page now explains the
+    Arktos Cryosphere suite name and the meaning of the Drumlin and Firn
+    module names. Drumlin is identified as the manual and
+    hybrid test-management module and Firn as the automated test-orchestration
+    module, with the current module on/off state shown so disabled
+    functionality is not presented as active. The naming copy is centralized
+    with the product branding.
+  - **System user directory redesign.** Administration → Users now uses the
+    full-width design-system layout with one consolidated user-administration
+    toolbar. The directory table has balanced fixed columns for identity,
+    role, status, time zone, project access and actions; password reset opens
+    in an aligned row panel, while destructive account actions are grouped in
+    a compact Manage disclosure and continue to use the shared audited
+    confirmation step.
+
+- **Resource lifecycle hardening.** Large result reports now parse in
+  isolated memory-limited helper processes, evidence downloads stream
+  through bounded temporary files, and report hashing is streamed.
+  Structured-log retry buffering has a visible configurable cap.
+  Background maintenance, retention sweeps, duplicate detection,
+  scheduler backlogs, and storage migration/integrity work now use
+  bounded batches, indexed hot queues, and streamed queries, preventing
+  transient control data and in-process registries from growing or being
+  rescanned indefinitely.
+
+- **Static-analysis release control.** Python production and regression-test source is
+  kept clean by a versioned batch-analysis gate.
+  - **Static-analysis release gate:** Python source and regression tests are
+    covered by a versioned SonarLint language-server batch scan in external
+    task verification. New Major-or-higher diagnostics in changed Python files
+    fail the gate; only explicitly justified minor/low findings may be recorded
+    in the versioned baseline.
+  - **Whole-codebase static-analysis cleanup:** the Python production and
+    regression-test tree now analyzes cleanly under the standing SonarLint
+    gate. Remaining minor maintainability findings in audit retention, audit
+    review, system administration, REST API and validation reporting were
+    removed through behavior-preserving exception-handling and comprehension
+    cleanup; the justified-finding baseline remains empty.
+
+- **Documentation and release evidence.** Manuals, diagrams and acceptance evidence are
+  refreshed for the 2.9.0 product surface.
+  - **User and Administrator Manuals.** The manuals are now 2.9.0 editions covering the
+    Arktos Drumlin workspace, rollout order, permission boundaries, copy
+    jobs, storage migration, REST API tokens, tracker and requirement-source
+    integrations, baselines, XML exchange, watching, templates and extensions. Their
+    embedded Drumlin and administration frames were refreshed from a seeded
+    documentation instance and the printable manual editions regenerated.
+  - **Administrator data-flow diagrams.** The Administrator Manual's data-flow
+    diagrams now cover Drumlin manual execution, linked Firn
+    triggering, cross-module result intake, audit-chain and signature
+    evidence, and report/export generation. The editable Mermaid sources, rendered
+    PNG assets and provenance index are versioned together.
+  - **Acceptance evidence.** Release-review evidence (role/theme screenshot set,
+    large-tree timing measurement, acceptance matrices) is versioned under
+    `evidence/acceptance-2.9.0/` and `docs/tm/`; the acceptance matrix traces
+    every acceptance, cross-cutting and interface rule to its release
+    evidence.
+
+### Removed
+- **Assignment e-mail notifications removed.** Arktos Drumlin assignment
+  preferences no longer offer an e-mail choice: these notifications are
+  in-app only, and legacy stored in-app-plus-e-mail preferences are presented as in-app until saved.
+
+- **Duplicate user-menu About entry removed.** The canonical About page
+  remains available through Administration and `/about` remains directly
+  available to every signed-in role.
+
 - **Duplicate Settings About destination removed.** Settings → General no
   longer offers a second About entry. The legacy `/system/about` address
   redirects administrators to the canonical shared About page instead of
   exposing a separate broken settings page.
-- **About naming explanations.** The shared About page now explains the
-  Arktos Cryosphere suite name and the meaning of the Drumlin and Firn
-  module names. Drumlin is identified as the manual and
-  hybrid test-management module and Firn as the automated test-orchestration
-  module, with the current module on/off state shown so disabled
-  functionality is not presented as active. The naming copy is centralized
-  with the product branding.
-- **Audited-reason confirmation step.** Actions that require a mandatory
-  audited reason or action-specific comment — deletions, corrections, workflow
-  transitions, membership, acknowledgement and configuration changes across
-  the suite — no longer show bare inputs crammed next to their buttons.
-  Instead each action opens a shared confirmation step explaining the
-  consequences and collecting the reason or comment plus any signature and
-  action-specific confirmation fields in one accessible dialog with keyboard
-  focus handling and Escape-to-cancel. The dialog is a progressive
-  enhancement: without JavaScript a no-script inline form of the same fields remains
-  available, and server-side validation remains authoritative either way.
-
-- **Version-history presentation.** Test-case and requirement version
-  histories now use wide, clearly aligned tables with compact state badges,
-  keyword or title context, single-column timestamps, readable change
-  notes and explanatory action labels. Users in a UTC-equivalent timezone no
-  longer see the same instant duplicated; other users continue to see
-  one local time and one UTC time.
-- **System user directory redesign.** Administration → Users now uses the
-  full-width design-system layout with one consolidated user-administration
-  toolbar. The directory table has balanced fixed columns for identity,
-  role, status, time zone, project access and actions; password reset opens
-  in an aligned row panel, while destructive account actions are grouped in
-  a compact Manage disclosure and continue to use the shared audited
-  confirmation step.
-
-### Changed
-- Users gain Arktos Drumlin access and role fields; existing
-  administrators and Test Managers map to the Drumlin Test Manager role,
-  Arktos Firn access defaults to enabled for existing users, and both can
-  be managed per user in administration.
-- The User and Administrator Manuals are now 2.9.0 manuals covering the
-  Arktos Drumlin workspace, rollout order, permission boundaries, copy
-  jobs, storage migration, REST API tokens, tracker and requirement-source integrations,
-  baselines, XML exchange, watching, templates and extensions. Their
-  embedded Drumlin and administration frames were refreshed from a seeded
-  documentation instance and the printable manual editions regenerated.
-- Delta acceptance evidence for release review (role/theme screenshot set,
-  large-tree timing measurement, acceptance matrices) is versioned under
-  `evidence/acceptance-2.9.0/` and `docs/tm/`; the acceptance matrix traces
-  every acceptance, cross-cutting and interface rule to its release
-  evidence.
-- Arktos Drumlin assignment preferences no longer offer an e-mail choice:
-  these notifications are in-app only, and legacy stored
-  in-app-plus-e-mail preferences are presented as in-app until saved.
-- Newly projected automated evidence uses the current **Arktos Firn**
-  product name as its system actor/uploader rather than the pre-rename
-  legacy label; historical records are not rewritten.
 
 ### Fixed
-- Project creation now applies the selected “Testers see only executions
-  assigned to them” project option instead of silently discarding it.
+- **Assigned-only execution project option.** Project creation now applies
+  the selected “Testers see only executions assigned to them” project option
+  instead of silently discarding it.
+
 - **Workspace-neutral administration pages no longer lose the Arktos
   Drumlin context.** Settings and other platform pages remain neutral while
   preserving the last accessible workspace as the shell return target
   instead of falling back to Arktos Firn. Deep links still open in their
   owning workspace, and stale selections are ignored when module access or
   workspace rights no longer allow them.
+
 - **Settings pages no longer hide workspace navigation.** The settings hub,
   module settings and system settings keep the same primary Drumlin or Firn
   sidebar entries the user had before entering Settings, with access-aware
   workspace continuity and disabled-module entries still hidden.
+
 - **Migrated Arktos Drumlin requirement trees and coverage pages no longer
   fail on legacy enum storage.** Existing databases normalize mixed
   uppercase, lowercase and display-format enum values across projects,
@@ -830,6 +873,31 @@
   and execution results, plus requirement priorities, to the lowercase values
   used by the schema, browser, XML and REST contracts. Unknown values remain
   untouched for operator review.
+
+- **Version-scoped keyword data hardening.** Obsolete case-level keyword
+  assignments left by pre-versioned data or external seed scripts are copied
+  onto each case's current version during upgrade, after which their invisible
+  legacy storage is retired. Global case search is audited end to end across
+  text, metadata, keyword match modes, requirements, relations, custom fields
+  and copy origins, including saved-filter round-trips; choosing a custom
+  field without a value no longer masquerades as an active unfiltered search.
+
+### Security
+- **Application security review hardening.** Git evidence checkouts reject
+  malicious tree-entry paths, Buildbot artifact copying refuses symlinks
+  escaping the artifact root, LDAP sign-in is rate-limited like local
+  sign-in, newly created API/CI/Buildbot credentials are shown once without
+  passing through browser session storage, case-selection output is HTML
+  encoded, and spreadsheet-formula cells are neutralised in case CSV
+  exports. The review record and dependency-scan outcome are documented in
+  `docs/security-review-2.9.0.md`.
+
+- **Python dependency security maintenance.** Exact-pinned runtime wheels
+  were refreshed for urllib3 security fixes and compatible AWS/S3, IDNA and
+  date-parsing bug fixes, together with the worker-bootstrap pip patch.
+  The complete runtime dependency closure is now pinned explicitly, the
+  unused six compatibility package is no longer bundled, and offline wheel,
+  licence and audit evidence was refreshed.
 
 ## [2.8.2] — 2026-12-11
 
