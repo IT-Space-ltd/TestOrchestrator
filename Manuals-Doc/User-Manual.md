@@ -1,24 +1,28 @@
 # Arktos Cryosphere 2.9.0 — User Manual
 
-Applies to **Arktos Cryosphere 2.9.0** — the Arktos Drumlin
-test-management workspace, cross-project copy, rich execution/reporting
-workflows, plus collections, SSO sign-in support, and the
-framework/discovery workflows introduced in earlier releases.
+Applies to **Arktos Cryosphere 2.9.0** — the combined Arktos Firn
+automation-orchestration workspace and the Arktos Drumlin
+test-management workspace. It covers framework projects and discovery,
+manual and automated execution, collections, reporting and evidence,
+SSO sign-in, CI result ingestion, cross-project copy, electronic
+signatures, audit review, baselines, XML exchange, and automation
+linkage.
 
-> Screenshots for new 2.8.0 workflows were captured on the verified final
-> 2.8.0 Linux installation. Older frames are retained only where the visible
-> workflow is unchanged; provenance is recorded in the Screenshot Index.
+> **2.9.0 complete manual overhaul.** Every image embedded in this
+> manual was recaptured or regenerated from the current 2.9.0 interface
+> on 2026-12-27. No pre-overhaul screen capture is intentionally reused.
+> Terminal and report renderings used as evidence are labelled as
+> generated examples; application pages are browser captures of the
+> current build. Provenance and SHA-256 digests are recorded in the
+> Screenshot Index and checked by the documentation regression tests.
 
-All screenshots were captured from a real Linux install of the
-package or a seeded documentation instance of the same codebase —
-always with safe demonstration data (see the Screenshot Index for
-each frame's provenance). Application
-screens show the **user's point of view** — captured as a
-non-administrator account (Test Manager), so the navigation and
-controls are exactly what a regular user sees; administrator-only
-pages appear only where the text describes administrator setup and
-are labelled as such. Where a fixture stood in for licensed
-software, that is stated on the screenshot caption and in the text.
+Application screens show the **user's point of view** — normally the
+synthetic non-administrator Test Manager account used by the capture
+pipeline. Administrator-only pages appear only where the surrounding
+text explicitly says that an administrator performs the step. All
+people, projects, credentials, repositories, licences, workers, and
+result data are documentation fixtures; no real secret or customer
+value appears in a frame.
 
 ---
 
@@ -29,34 +33,35 @@ software, that is stated on the screenshot caption and in the text.
 - [3. Frameworks and framework projects](#3-frameworks-and-framework-projects)
 - [4. Discovery and inventory](#4-discovery-and-inventory)
 - [5. Running tests](#5-running-tests)
-- [6. Step by step — suites, releases, and plans](#6-step-by-step-suites-releases-and-plans)
+- [6. Step by step — suites, releases, and schedules](#6-step-by-step-suites-releases-and-schedules)
 - [7. Connecting runtimes and running tests](#7-connecting-runtimes-and-running-tests)
 - [8. Historical-result import](#8-historical-result-import)
 - [9. Reports and evidence](#9-reports-and-evidence)
-- [10. Fixture-vs-licensed statement for these screenshots](#10-fixture-vs-licensed-statement-for-these-screenshots)
+- [10. Fixture and licensed-software boundary for these screenshots](#10-fixture-and-licensed-software-boundary-for-these-screenshots)
 - [11. Your first run — step by step](#11-your-first-run-step-by-step)
 - [12. Troubleshooting](#12-troubleshooting)
 - [13. Frequently asked questions](#13-frequently-asked-questions)
 - [14. Glossary](#14-glossary)
-- [15. Unified Test tab and product collections](#15-unified-test-tab-and-product-collections-280)
-- [16. Reports, sharing, schedules, and exports](#16-reports-sharing-schedules-and-exports-280)
+- [15. Unified Test tab and product collections](#15-unified-test-tab-and-product-collections)
+- [16. Reports, sharing, schedules, and exports](#16-reports-sharing-schedules-and-exports)
 - [17. Signing in with SSO](#17-signing-in-with-sso-when-configured)
-- [18. Pushing test results from CI systems](#18-pushing-test-results-from-ci-systems-280)
-- [19. Arktos Drumlin workspace](#19-arktos-drumlin-workspace-290)
+- [18. Pushing test results from CI systems](#18-pushing-test-results-from-ci-systems)
+- [19. Arktos Drumlin workspace](#19-arktos-drumlin-workspace)
 
 ## 1. Introduction
 
 ### 1.1 What Arktos Cryosphere does
 
 Arktos Cryosphere is a self-hosted portal that schedules, dispatches,
-and records automated test runs for Katalon Studio projects:
+and records automated test runs for Katalon, Python, JavaScript/browser, API, BDD, and compiled test projects:
 
-- It checks out a bound Git repository, discovers test cases, test
-  suites, and test-suite collections, and launches them through
-  **Katalon Runtime Engine (KRE)**.
+- It checks out a bound Git repository, discovers framework-specific
+  test content, and launches selected suites, collections, or source
+  items through the runtime registered for that framework.
 - Execution is delegated through **Buildbot** to registered
-  **execution targets**, so tests run next to the KRE
-  installation that owns them.
+  **execution targets**, so tests run on the machine that owns the
+  required framework runtime — KRE, Python, Node.js, an API-collection
+  runner, or a compiled-test environment.
 - Results — JUnit outcomes, logs, screenshots, and native Katalon
   reports — are collected back and stored as **evidence** attached to
   a durable **execution** record.
@@ -64,7 +69,8 @@ and records automated test runs for Katalon Studio projects:
   from the stored results.
 - Katalon results that were produced elsewhere (an older CI job, a
   teammate's machine, an archive) can be **imported** into history
-  with full provenance instead of re-run.
+  with full provenance instead of re-run. Other frameworks normally
+  arrive through live execution or the CI result-ingestion API.
 
 ### 1.2 Components and their responsibilities
 
@@ -85,8 +91,8 @@ serves the results.
 Two paths create execution records:
 
 - **Live execution** — a suite or collection is dispatched now: the
-  worker checks out the bound revision, runs KRE, and returns
-  results and evidence. Use this to *run* tests.
+  worker checks out the bound revision, runs the selected framework,
+  and returns results and evidence. Use this to *run* tests.
 - **Result import** — an existing `Reports/` tree inside the bound
   repository is scanned at a chosen revision; matching JUnit output
   becomes imported executions with provenance (source commit, run
@@ -188,21 +194,29 @@ report publication.
 
 ### 2.1 Creating a project
 
-**Projects → New project.** Give it a name and optional description.
-The project page then offers a **Git binding**: the repository that
-contains the Katalon project.
+Open **Projects**, expand **New project**, enter a name and optional
+description, and choose **Apply**. The project page then opens with the
+current project tabs: Dashboard, Analytics, Releases, Test,
+Schedules-Executions, Inventory, Git bindings, Results & Artifacts, and
+CI Integrations. Add a **Git binding** on the Git bindings tab when the
+project is backed by a repository.
 
 ### 2.2 Configuring a repository binding
 
-On the project page, add a binding with:
+On the project page open **Git bindings**, expand **Add new binding**,
+and configure:
 
 - **Name** — a label for this binding (a project can have several,
   e.g. a sources repo and a results repo).
 - **URL** — a remote Git URL (`https://…`, `git@…`) or a local path.
 - **Ref** — branch, tag, or other ref the binding tracks
   (e.g. `master`).
-- **Subdirectory** — optional path inside the repo that is the Katalon
-  project root, if the repo holds more than the project.
+- **Subdirectory** — optional path inside the repository that forms the
+  bound source scope when the repository contains more than the test
+  project.
+- **Project root (.prj)** — optional Katalon project-file path for the
+  legacy Katalon source inventory. Framework projects use their own
+  project-root field and do not require a `.prj` file.
 - **Credentials** — for private repositories, reference a credential
   stored under **Administration → Settings → Credentials** (`git` kind: an HTTPS token or
   SSH private key). Stored values are write-only — they are never
@@ -212,29 +226,49 @@ On the project page, add a binding with:
   output back to a named branch. Read access is not publish
   permission — nothing is pushed unless this is enabled.
 
-After saving, **sync** the binding. Sync clones/fetches into an
-internal worktree and resolves the revision to an exact commit SHA —
-every execution records that SHA, so runs are reproducible.
+After saving, choose **Sync** on the binding row. Sync clones/fetches
+into an internal worktree and resolves the configured ref to an exact
+commit SHA. Executions record that SHA, so a run is tied to immutable
+source content rather than to whatever the branch later becomes. Sync
+also refreshes the binding-level source inventory; framework projects
+still need their own validation as described in chapters 3–4.
 
 ![Project detail with binding and inventory](Screenshot-Doc/user/project-detail.png)
 
 ### 2.3 Discovery: what sync finds
 
-After a successful sync the binding is scanned for a Katalon
-project: exactly one `*.prj` file, `Test Cases/*.tc`,
-`Test Suites/*.ts` (split into **suites** and **collections** by their
-XML root element — not by file name), and `Profiles/*`. The
-inventory is replaced atomically per resolved SHA: a failed sync
-keeps the last good inventory marked stale rather than emptying it.
+Binding synchronization performs two different jobs that are easy to
+confuse:
 
-Typical diagnostics:
+1. it updates the controlled Git worktree and resolves the exact source
+   revision;
+2. it scans the binding scope for the legacy Katalon source inventory:
+   exactly one `*.prj` file, `Test Cases/*.tc`, `Test Suites/*.ts`
+   (split into suites and collections by XML root element), and
+   `Profiles/*` when those Katalon structures are present.
+
+That Katalon scan is not the whole framework-discovery story. pytest,
+Robot Framework, Jest, Playwright, Cypress, Behave, Postman, Bruno and
+other framework content is organized through framework projects on the
+binding. Create or edit the framework project, then validate discovery
+from its page as described in chapters 3–4. This separation is
+intentional: the binding owns source synchronization; each framework
+project owns framework-specific roots, patterns, adapter settings and
+validated executable identities.
+
+Inventory replacement is atomic per resolved SHA. A failed sync or failed
+discovery does not erase the last good inventory; it is retained and
+marked stale or failed honestly so operators can distinguish “no tests”
+from “the scan could not be trusted”.
+
+Typical Katalon-binding diagnostics:
 
 | What you see | Why it happened | What you do — example |
 |---|---|---|
-| `no Katalon .prj file found under the bound path` | The binding does not point at a Katalon project folder. | Change the subdirectory. Example: use `tests/katalon` if the `.prj` file is there. |
-| `multiple .prj files` | The binding can see more than one Katalon project, so it does not know which one you mean. | Narrow the subdirectory to one project, for example `tests/katalon/regression`. |
+| `no Katalon .prj file found under the bound path` | The binding scope does not contain a Katalon project file. This is not an error for a non-Katalon repository. | For Katalon, change the subdirectory or project-root path. For another framework, create the appropriate framework project instead. |
+| `multiple .prj files` | The binding can see more than one Katalon project, so it does not know which one you mean. | Narrow the subdirectory or enter the intended `.prj` path. |
 | `symlink escape skipped` | A link inside the repository pointed outside the checkout. Arktos Cryosphere ignored it for safety. | Put the real file inside the repository instead of linking outside it. |
-| `bound worktree/subdirectory missing` | The repository was never synced, or the local worktree was cleaned. | Press **Sync** again, then check that the subdirectory still exists. |
+| `bound worktree/subdirectory missing` | The repository was never synced, or the local worktree was cleaned. | Choose **Sync** again, then verify that the subdirectory still exists. |
 
 ![Discovered suite with run configuration](Screenshot-Doc/user/discovered-suite-run.png)
 
@@ -266,8 +300,6 @@ Step-by-step procedures for all three are in §3.
 ---
 
 ## 3. Frameworks and framework projects
-
-*New in 2.7.0.*
 
 ### 3.1 What a framework is
 
@@ -317,28 +349,63 @@ Each framework project carries:
 
 ### 3.3 Creating a framework project — step by step
 
-1. Open your project from the Projects list.
-2. Open the **Frameworks** section and choose **Add framework project**.
-3. Pick the framework in the **Framework** dropdown. The dropdown
-   lists the twelve choices from the table in §3.1.
-4. Fill in **Project root** if the tests live in a subfolder.
-   *Worked example:* your repository layout is `api/` for Postman
-   collections and `tests/` for pytest — create two framework
-   projects, one with project root `api`, one with `tests`.
-   *Common mistake:* entering an absolute path like `/home/me/repo/api`.
-   The project root is always relative to the repository, never an
-   absolute path on your computer or on the runner. A root that tries
-   to escape the repository checkout is refused with an error.
-5. Save. Arktos Cryosphere runs **static discovery** immediately (see
-   chapter 4) and shows what it found.
+A framework project belongs to one Git binding. Create it only after the
+binding has synced successfully, because discovery reads the synced
+worktree rather than files on your own computer.
 
-**Expected result:** the framework project appears in the Frameworks
-section with its discovery status and item count.
+1. Open **Projects** and select the project.
+2. Open the **Git bindings** tab. In the binding's **Framework projects**
+   column, choose **Add framework project**.
+3. Fill the top of the form:
+   - **Project display name** — the human-readable label shown in the
+     binding and inventory.
+   - **Framework / runner** — choose explicitly. The value selects the
+     discovery adapter and is never auto-detected or overwritten.
+   - **Project root** — the folder containing that framework's project,
+     relative to the binding scope. Use an empty value or `.` for the
+     scope root. Never enter an absolute machine path.
+   - **Working directory** — optional; when empty it follows the project
+     root.
+   - **Framework config file** — optional explicit file such as
+     `pytest.ini`, `playwright.config.ts`, `cypress.config.js`, or a
+     Katalon `.prj` path.
+4. Fill only the discovery-location fields your framework needs. Each
+   multi-line field accepts one repository-relative path or pattern per
+   line:
+   - **Test roots** constrain where test files are searched;
+   - **Include patterns** and **Exclude patterns** constrain matching;
+   - BDD frameworks additionally use **Feature-file roots** and
+     **Step-definition/binding roots**;
+   - **Resource/fixture/support roots** are informational hints for the
+     adapter and operators.
+   Empty fields fall back to framework configuration and then to safe
+   framework defaults.
+5. Choose **Preview discovery** when you want to inspect the static parse
+   before saving. The preview is not persisted and does not execute
+   repository code. Review **Effective settings**, warnings, granularity,
+   selectors and whether items are selectable.
+6. Choose **Save draft**. The framework project is persisted with status
+   `draft`; it is not yet validated for execution.
+7. On the saved framework-project page choose **Run discovery
+   (validate)**. Static discovery now writes the inventory atomically and
+   moves the project to `ok` when validation succeeds.
 
-**What if it doesn't work:** if discovery reports zero items, check
-the project root first — most often the tests are in a different
-folder than the one configured. Chapter 4 explains the discovery
-statuses and their meanings.
+![Framework-project form with Jest selected](shots/um-jest-01.png)
+
+**Expected result:** the framework-project page shows status `ok`, the
+validated revision, and a saved-inventory table. The same project also
+appears in the binding row on the project's **Git bindings** tab.
+
+**If validation fails:** the page keeps the previous good inventory when
+one exists, marks the state honestly, and shows the discovery error. Fix
+the root, binding synchronization, or configuration and run discovery
+again. A failed validation never silently empties the last validated
+inventory.
+
+**If some rows are candidates rather than selectable:** static inspection
+cannot prove their executable identity. Use **Discover on worker…** only
+when you need native collection; §4.2 explains the explicit approval and
+its code-execution boundary.
 
 ### 3.4 Framework settings reference
 
@@ -410,67 +477,87 @@ the framework sections in chapter 5.
 
 ## 4. Discovery and inventory
 
-*New in 2.7.0.*
-
 ### 4.1 What discovery is
 
-**Discovery** is how Arktos Cryosphere learns which tests exist in
-your repository. The result of discovery is the **inventory** — the
-list of individual tests you can select, run and schedule.
+**Discovery** is the controlled process that turns repository files into
+Arktos Firn inventory. It answers three questions: which framework adapter
+applies, which executable units exist, and which of those units have a
+selector the framework can really run. Discovery never uses files from
+your workstation; it reads the binding's synced worktree at a recorded
+revision.
 
-Discovery happens automatically when you create a framework project
-or sync the repository, and you can re-run it any time with the
-**Rediscover** action on the framework project.
+There are two related but distinct inventory sources:
+
+- the binding-level source inventory, historically used for Katalon
+  suites, cases, collections, and profiles;
+- framework-project inventory, which is framework-aware and validated
+  through the framework-project page.
+
+A normal Git sync refreshes the source checkout and binding-level source
+inventory. Saving a framework project does **not** by itself prove its
+inventory: it starts as `draft`. Choose **Run discovery (validate)** to
+persist a validated framework inventory. Editing discovery-relevant
+configuration after validation marks the project `stale` until it is
+validated again.
 
 ### 4.2 The two kinds of discovery
 
-**Static discovery** is the default and runs automatically.
-Arktos Cryosphere reads the test files and parses their structure —
-for example the JSON of a Postman collection or the names in a
-pytest module. Static discovery:
+**Static discovery** is the safe default. The adapter reads repository
+files in-process with time and memory bounds. It parses structure —
+pytest module names, Robot suites, feature files, Postman JSON, Bruno
+files, Jest configuration, and similar source facts — without importing
+or executing repository code. Static discovery:
 
-- never executes any of your repository's code,
-- never installs dependencies,
-- never sends API requests,
-- runs inside the application, bounded in time and memory.
+- never executes tests, setup hooks, framework configuration code,
+  Postman/Bruno scripts, or dependency install scripts;
+- never installs dependencies;
+- can run as a non-persisted preview before saving;
+- is what **Run discovery (validate)** uses to create the saved inventory.
 
-Scripts inside your tests (Postman pre-request scripts, Bruno
-scripts, jest setup files) are *repository code*. Static discovery
-flags their presence but never runs them.
+Static discovery is authoritative when the framework's test identity is
+visible statically. For Postman, Bruno and Katalon, native collection is
+not needed because the relevant structure is already explicit.
 
-**Native collection** is the alternative: the framework's own tool
-(`pytest --collect-only`, `jest --listTests`, …) lists the tests on
-an isolated runner. Native collection:
+**Native collection** is separate and explicit. From a validated
+framework project choose **Discover on worker…**. The page explains that
+the framework's own collector will run on an isolated worker or SSH
+target. Examples are pytest collection loading `conftest.py`, Robot
+loading suite imports, Behave parsing through Python, GoogleTest listing
+a compiled binary, or JavaScript tooling evaluating framework metadata.
+Because repository-controlled code may execute, the page requires you to:
 
-- runs only when you explicitly ask for it — never automatically,
-  never from a schedule,
-- may execute repository code, because the framework tool itself
-  loads your test modules,
-- for Jest, installs dependencies first — see the security note in
-  §4.5.
+1. choose a compatible enabled runtime;
+2. tick the approval checkbox explicitly;
+3. queue the collection as an execution.
 
-Use static discovery unless you have a reason: some frameworks only
-reveal their real test list by executing (dynamic pytest fixtures,
-jest projects with generated tests). For Postman, Bruno and Katalon
-static discovery is authoritative — native collection is refused
-for these frameworks with a message telling you to use static
-discovery, because their structure is fully visible without
-executing anything.
+No dependencies are installed by that collection page, nothing runs on
+the portal host, and the ordinary timeout/cancel pipeline applies. The
+collector writes a machine-readable collection result; the normal
+collection pipeline reconciles confirmed executable identities into the
+inventory. Items that remain unproven stay non-selectable instead of
+being guessed.
+
+A still-valid inventory whose source revision and configuration
+fingerprint match does not require a fresh approval merely to view it or
+select already validated tests. Approval is tied to executing collection
+code again, not to reading previous evidence.
 
 ### 4.3 Discovery statuses
 
-Each framework project shows one of these statuses:
+The framework-project page and the binding's framework-project column use
+these statuses:
 
-| Status | What it means, in plain words | Example of what you see | What to do |
-|---|---|---|---|
-| `ok` | the scan finished and your tests are listed | "12 tests found" in the inventory | nothing — you can select and run tests |
-| `checking` | the scan is running right now | a spinner on the framework project | wait a minute and refresh |
-| `draft` | the project was saved but not scanned yet | you just created the project | saving triggers a scan automatically; use Rediscover if needed |
-| `failed` | the scan itself went wrong (not your tests — the scan) | an error like "repository unreachable" | read the error on the framework project page, fix the cause, then Rediscover |
-| `not-checked` | no scan has run yet | a freshly imported project | use Rediscover |
+| Status | Meaning | Operator action |
+|---|---|---|
+| `draft` | Configuration is saved but no validated inventory exists. | Use **Preview discovery** to inspect statically, then **Run discovery (validate)**. |
+| `ok` | Static validation succeeded for the displayed revision and configuration fingerprint. | Use the saved inventory; native collection is needed only for unproven executable identities. |
+| `stale` | Discovery-relevant configuration changed after the last validation. | Review the edit and validate again before relying on new selections. |
+| `failed` | The last validation failed. | Read the error, correct the root/config/binding, and validate again. Previous valid inventory is not silently discarded. |
 
-A refused native collection (§4.2) is not a failure — it never
-changes the discovery status.
+Rows inside the inventory have separate state. A row can be a selectable
+unit, an informational candidate, stale relative to a newer source
+revision, or carry adapter warnings. Row state never upgrades an item to
+runnable by itself: only a validated identity can be selected.
 
 ### 4.4 The inventory — what the item list means
 
@@ -545,90 +632,138 @@ the last good list stays visible.
 
 ### 5.1 What you need before running
 
-A run needs four things in place:
+A manual run needs these things in place:
 
-1. a **framework project** with discovery status `ok` (chapter 3–4),
-2. a **runtime** — the machine the tests execute on — that is
-   execution-ready for your framework (§5.2),
-3. a **selection** — which tests to run (§5.3),
-4. optionally a **release** to record the result against.
+1. a synced Git binding when the test definition comes from a repository;
+2. a validated source item — for example a discovered suite, collection,
+   or framework item — or an app-side native suite;
+3. an enabled execution target (shown as a worker/target in the run form);
+4. a compatible runtime registered on that target;
+5. for non-KRE frameworks, positive execution readiness for the selected
+   project/runtime pair (§5.2);
+6. optionally a release to which the execution should be attributed.
+
+Your role must also permit running. Testers, Test Managers and
+administrators can launch runs; viewers/PO-style read-only roles cannot.
 
 ### 5.2 Runtimes and readiness
 
-A **runtime** is a registered execution environment — a worker
-machine with the test tools installed. Each runtime shows a readiness
-verdict per framework:
+A **runtime** is a registered framework installation on an execution
+target: a KRE executable, a Python interpreter for Robot Framework or
+pytest, Node.js/npm tooling for browser and JavaScript frameworks, or the
+API-collection command required by Postman/Bruno. Administrators register
+and probe runtimes under **Administration → Settings → Workers &
+runtimes**. Ordinary users consume the result through the Worker and
+Runtime selectors; they do not edit the runtime itself.
 
-| Verdict | What it means, in plain words | Example of what you see |
+Non-KRE runtime readiness is explicit and project-aware:
+
+| State | Meaning | What you can do |
 |---|---|---|
-| `ready-execution` | this machine proved it can really run this kind of test — a small proof test ran successfully | a green runtime you can pick for runs |
-| `ready-discovery` | the machine can list your tests but has not yet proven it can run them in your project | a freshly added runtime before its first real run |
-| `not-checked` | the machine has not been tested yet | you just registered the runtime |
-| failed probe | the check ran and failed — the details are on the runtime page | "newman not found" in the probe output |
+| `not-checked` | No probe evidence exists. | Ask an administrator to run **Check runner readiness**. |
+| `checking` | A probe is running on the target. | Wait for the probe to finish. |
+| `ready-discovery` | Toolchain evidence is positive enough for discovery/collection, but execution validation is not complete. | Ask for project validation before executing. |
+| `project-validation-required` | The toolchain exists, but validation for this project is missing or failed. | Ask an administrator to use **Validate for project**. |
+| `ready-execution` | Toolchain and project checks passed; the pair is eligible for real execution dispatch. | Select the runtime in the run form. |
+| `missing-dependency` | The probe found absent tooling. | Install the missing dependency on the target and re-check. |
+| `unsupported-version` | The installed version is outside the supported range. | Upgrade/downgrade the tool and re-check. |
+| `target-unavailable` | The target could not execute the probe. | Fix worker/SSH connectivity and re-check. |
+| `evidence-stale` | Probe-relevant configuration changed after the last check. | Re-run the readiness check. |
 
-The readiness probe checks the toolchain only (is `newman` installed?
-which version?). Execution readiness additionally needs one real
-execution in the project — the first run of a framework in a project
-stamps that evidence automatically. This is deliberate: a clean
-machine proves nothing about your actual project's needs until it has
-run them once.
+KRE runtime governance is different because Katalon licensing and
+activation are external to Arktos Cryosphere. The portal verifies what it
+can verify, but it cannot make an unlicensed KRE installation valid.
 
 ### 5.3 Selecting what to run — step by step
 
-1. Open the project and choose **Run**.
-2. Pick the **framework project**.
-3. Pick the **runtime** — only runtimes appear that are ready for
-   this framework.
-4. Select items from the inventory. You can select:
-   - the whole framework project,
-   - folders or files, where the framework supports it,
-   - individual tests, where the framework supports it (§4.4 —
-     granularity is framework-dependent and the UI only offers what
-     the runner can really select).
-5. Fill in the framework-specific run fields (§5.4).
-6. Choose **Run now** or save as a schedule (chapter 7).
+There are two normal manual-run entry points.
 
-**Expected result:** the execution appears in the Executions list,
-starting in state `queued`, then `running`, then a terminal state.
+**Run a discovered source item:**
 
-**What if it doesn't work:** if the framework project or runtime you
-expect is missing from the dropdowns, the cause is almost always
-readiness or discovery status — check both first.
+1. Open the project and go to **Test** or **Inventory**.
+2. Open the discovered suite, collection, or framework item. Its detail
+   page shows the exact source path, binding, revision and definition.
+3. In the **Run** card choose:
+   - **Profile** where applicable (primarily Katalon);
+   - an optional **Release**;
+   - **Worker** (`Auto` or a pinned target);
+   - **Runtime** (`Auto` or a pinned runtime);
+   - **Browser** only when the framework supports that selector;
+   - framework options such as Robot tags or pytest `-k`/`-m`
+     expressions;
+   - parallelism or Playwright sharding where supported;
+   - execution timeout, queue deadline, and interruption-retry policy.
+4. Submit **Run suite**, **Run collection**, or the equivalent item
+   button. The button label reflects the item kind.
 
-### 5.4 Framework-specific run fields
+![Discovered-item Run form](Screenshot-Doc/user/discovered-suite-run.png)
 
-The run form shows extra fields depending on the framework. Switching
-the framework never carries hidden values from another framework —
-foreign fields are rejected by name.
+**Run an app-side native suite:**
 
-**Jest**
+1. Open the suite from **Test → Suites**.
+2. Review the ordered entries and version/hash shown on the suite page.
+3. Use **Start execution**. The dispatch snapshot records the suite
+   version, ordered entries, source pin and run configuration. Choose an
+   optional source definition, profile, worker, runtime, browser,
+   timeouts and retry policy.
+4. Submit **Run suite**.
 
-| Field | What it does, in plain words | Example |
-|---|---|---|
-| Test path pattern | chooses test files by a Jest regex | `src/.*\.spec\.ts` runs TypeScript spec files under `src` |
-| Test name pattern | chooses tests by their full Jest names (`-t`) | `login` runs tests whose names contain “login” |
+![Native suite detail and start-execution controls](Screenshot-Doc/user/suite-detail.png)
 
-**Postman/Newman**
+`Auto` chooses the first eligible enabled target/runtime; it never turns
+an incompatible or explicitly unavailable pinned choice into a fallback.
+A pinned worker/runtime mismatch is rejected before dispatch. For non-KRE
+frameworks, dispatch also refuses a runtime/project pair that is not
+`ready-execution` and tells you to validate it instead of creating a
+half-run.
 
-| Field | What it does, in plain words | Example |
-|---|---|---|
-| Collection | chooses which Postman collection runs | `smoke` |
-| Environment | supplies values for `{{variables}}` | `postman/local.postman_environment.json` |
-| Folder | runs one folder only; the folder name must be unique in the collection | `auth` |
-| Iterations | repeats the whole collection | `3` means three passes |
+**Expected result:** a new execution appears in state `queued` and then
+progresses through the dispatch pipeline. You are taken to its detail
+page, where state, outcome, results, artifacts and provenance remain
+separate facts.
 
-**Bruno**
+### 5.4 Framework-specific controls
 
-| Field | What it does, in plain words | Example |
-|---|---|---|
-| Collection folder | chooses a folder inside the Bruno collection | `api/auth` |
-| Environment | chooses an environment defined in `environments/` | `local` |
-| Tags | includes or excludes requests by tag | `smoke` |
+Framework controls are deliberately scoped. The manual Run card on a
+discovered item currently exposes Robot and pytest filters directly;
+Jest, Postman and Bruno collection/filter fields appear in the schedule
+form when that framework is selected. Server-side validation rejects
+fields submitted for the wrong framework instead of carrying hidden
+values forward.
 
-*Common mistake (both API frameworks):* variable placeholders like
+**Manual Run card**
+
+| Framework | Field | Meaning | Example |
+|---|---|---|---|
+| Robot Framework | Test name | Robot `--test` selection | `Valid Login` |
+| Robot Framework | Include / exclude tags | comma-separated tag filters | `smoke,regression` |
+| pytest | Keyword expression | pytest `-k` expression | `test_login and not slow` |
+| pytest | Marker expression | pytest `-m` expression | `smoke and not flaky` |
+
+**Schedule form**
+
+| Framework | Field | Meaning | Example |
+|---|---|---|---|
+| Jest | Test path pattern | selects test files by pattern | `tests/api/` |
+| Jest | Test name pattern | Jest name matching (`-t`) | `login` |
+| Postman | Collection | collection file to run | `collections/api-smoke.postman_collection.json` |
+| Postman | Environment | environment file or name | `environments/staging.postman_environment.json` |
+| Postman | Folder | one collection folder | `Login` |
+| Postman | Iterations | repeat count for the collection | `1` |
+| Bruno | Collection | collection folder/root to run | `api-tests/auth` |
+| Bruno | Environment | Bruno environment name | `staging` |
+| Bruno | Tags | tag inclusion filter | `smoke` |
+
+A manual run of a discovered item already has its source selection: the
+item you opened. Do not expect a second free-text collection selector on
+that same card. Use a schedule when you need recurring framework-specific
+path, folder, environment or iteration control, and validate it with a
+small first firing.
+
+*Common mistake (both API frameworks):* variable placeholders such as
 `{{host}}` stay literal when no environment is configured — every
-request fails within milliseconds. If all requests fail instantly,
-the environment is missing or misnamed.
+request fails within milliseconds. If all requests fail instantly, the
+environment is missing, misnamed, or unreachable in the synced revision.
 
 ### 5.5 While the run executes
 
@@ -667,7 +802,7 @@ collected into the execution's artifact store automatically. An
 execution with missing artifacts is INCOMPLETE even if the tests
 themselves passed: evidence you cannot download is not evidence.
 
-## 6. Step by step — suites, releases, and plans
+## 6. Step by step — suites, releases, and schedules
 
 This section walks each authoring flow end to end. Who may do what:
 
@@ -688,7 +823,7 @@ content hash so the portal can show when the repo definition drifts.
 
 **Create:**
 
-1. Open the project → **Suites** → **New suite**.
+1. Open the project → **Test** → **Suites** → **New suite**.
 2. Fill the fields:
    - **Suite name** — required (≤128 chars). Submitting without one
      returns to the form with an error; nothing is half-created.
@@ -724,12 +859,11 @@ version and content hash, sync status, and the run controls:
    repository — only for bindings with source authoring enabled
    (§2.2).
 
-**Run:** from the suite page, **Run** opens the execution form —
-see §4.2 for every field. Submission re-checks that the pipeline is
-actually operational (a registered worker + KRE installation must
-exist *now*, not only at setup time); if something is missing the
-portal names it and sends you to setup instead of queuing a doomed
-run.
+**Run:** from the suite page, use **Start execution**. §5.3 explains
+the current fields. Submission re-checks worker/runtime compatibility
+and readiness *now*, not only at setup time. An incompatible pinned
+pair or a non-KRE runtime/project pair outside `ready-execution` is
+rejected instead of queuing a doomed run.
 
 ### 6.2 Create and manage a release
 
@@ -738,7 +872,8 @@ collections) toward a target, with its own run and roll-up status.
 
 **Create:**
 
-1. Open the project → **Releases** → **New release**.
+1. Open the project → **Releases**, expand **Create release**, and
+   choose **Apply** after filling the form.
 2. Fields:
    - **Name** — required.
    - **Description** — optional.
@@ -746,7 +881,7 @@ collections) toward a target, with its own run and roll-up status.
      the end date must be on or after the start date or the portal
      rejects it.
 3. The release page opens. It has three parts: the **scope table**,
-   the **run history** linked to the release, and **add-to-scope**
+   the **run history** linked to the release, and scope-management
    controls.
 
 ![New release form — name, description, start and target dates](Screenshot-Doc/user/release-new.png)
@@ -785,8 +920,8 @@ collections) toward a target, with its own run and roll-up status.
 **Run the release:**
 
 1. **Run** queues **one execution per in-scope item** with the run
-   form's configuration — execution profile, browser, runner, KRE
-   installation (§4.2). Every queued execution is linked to the
+   form's configuration — execution profile, browser, worker, and runtime offered by the run
+   form. Every queued execution is linked to the
    release, which is what the roll-up counts.
 2. The portal flashes how many executions were queued; watch them on
    the release page or **Executions**.
@@ -796,63 +931,74 @@ collections) toward a target, with its own run and roll-up status.
 **Roles:** creating, editing, and scope/sync actions need Admin or
 Test Manager; running needs any of Admin / Test Manager / Tester.
 
-### 6.3 Create a plan (schedule)
+### 6.3 Create and operate a schedule
 
-A schedule fires a target automatically — once at a set time or on a
-repeating interval. Targets are either a discovered repository item
-or a portal suite.
+A schedule fires automatically — once at a UTC instant or repeatedly by
+an interval. In the current interface it is created on the project's
+**Schedules-Executions** tab; there is no separate Firn “test-plan
+creation” screen. Legacy plan targets that already exist are labelled
+honestly when unsupported; new work should target validated repository
+items, selections, collections where supported, or app-side suites.
 
 **Create:**
 
 1. Open the project → **Schedules-Executions** → **Create schedule**.
-2. Fields:
+2. Fill the identity and target fields:
    - **Schedule name** — required.
-   - **Runs** (target) — pick entries via the two-panel selector:
-     discovered repository items (`suite · path` /
-     `collection · path`) or a portal suite. The selector is fed
-     from the same discovered inventory shown in the project's
-     **Test** tab tree — an entry you can see in the inventory is
-     the same entry the schedule resolves at fire time. Discovery
-     candidates the inventory marks **not selectable** are shown
-     with that badge and cannot be added: they need native
-     collection before they can execute, so the server rejects them
-     at creation/edit time instead of failing later when the
-     schedule fires. Repository items resolve to their current repo
-     path at fire time.
-   - **Kind** — `Once` (single run) or `Repeating`.
-   - **First run (UTC, `YYYY-MM-DD HH:MM`)** — required for `Once`;
-     on `Repeating` a blank means "start now".
-   - **Every N minutes** — repeat interval, minimum 5 (default 60).
-   - **Execution profile** — free-form profile tag (default
-     `default`); becomes part of the run's configuration key.
-   - **Browser** — one of the supported KRE browser modes
-     (default `Chrome (headless)`).
-   - **Remote WebDriver URL / driver type** — only for runs steered
-     at an external WebDriver grid.
-   - **Timeout (seconds)** — per-run cap, default 3600.
-   - **Runner** — `Auto` (any suitable) or a pinned worker.
-   - **KRE installation** — `Auto` or a pinned runtime connection.
-   - **Overlap** — `Allow overlap` or `Skip if previous run active`
-     (a firing is skipped while the previous execution of this
-     schedule is still running).
-3. Submit — the schedule is created **enabled**.
+   - **Target type** — the server constrains choices by framework:
+     Katalon can target suites/collections; other frameworks target a
+     discovery selection or supported plan-compatible target.
+   - **Targets** — use the inventory picker. Entries the inventory marks
+     non-selectable cannot be added; they need validated executable
+     identity first. Repository targets resolve through the recorded
+     inventory rather than through a free-text path typed at fire time.
+   - **What to schedule** — the framework. Selecting a target sets it
+     from the target when possible; unsupported foreign framework fields
+     are not silently carried over.
+3. Fill timing:
+   - **Kind** — once or repeating;
+   - **First run** — interpreted as UTC. The page explains that the
+     execution zone is UTC even though nearby display values may use
+     your preferred display zone;
+   - **Interval minutes** — for repeating schedules. `60` is hourly,
+     `1440` daily.
+4. Fill framework-specific fields only for the selected framework. The
+   form exposes pytest `-k`/`-m`, Robot test/tag filters, Jest path/name
+   patterns, Postman collection/environment/folder/iteration fields,
+   Bruno collection/environment/tag fields, Katalon profile/browser and
+   remote-WebDriver fields, and browser values for Playwright/Cypress.
+   Inline help under each field states the accepted syntax.
+5. Fill execution governance:
+   - **Runner** — `Auto` or a pinned target;
+   - **Runtime** — where exposed, `Auto` or a compatible pinned runtime;
+   - **Timeout** — running-time cap in seconds;
+   - **Dependency preparation** — Node.js-only explicit `npm ci`
+     preparation. It requires locked dependencies and can execute install
+     scripts on the target;
+   - **Overlap** — allow overlap or skip while the previous firing is
+     active.
+6. Choose **Apply**. The schedule is created enabled.
 
-![New schedule form — target selector, kind, timing, run configuration](Screenshot-Doc/user/schedule-new.png)
+![Schedule creation controls](Screenshot-Doc/user/schedule-new.png)
 
 **Operate:**
 
-- **Toggle** pauses/resumes it. Re-enabling a schedule that has no
-  next run time schedules it to fire immediately.
-- **Edit** changes name, timing, run configuration, and repository
-  targets — history is preserved; already-created executions are
-  untouched.
-- **Run now** fires it once on demand (independent of its clock).
-- **Delete** removes the schedule only — executions it created stay.
+- **Toggle** pauses/resumes the schedule. Re-enabling one with no future
+  next-run value schedules it to fire immediately.
+- **Edit** changes future firings and preserves history. Already-created
+  executions remain immutable records.
+- **Run now** creates one additional firing independent of the clock.
+- **Delete** removes only the schedule; executions it created stay in
+  history.
+- The table shows name, target badges, kind/interval, next run, enabled
+  state, and no-overlap policy. A legacy unsupported plan target is
+  labelled as such rather than silently treated as valid.
 
-![Schedules list — next run, enabled toggle, run now, edit](Screenshot-Doc/user/schedules.png)
+![Schedules list](Screenshot-Doc/user/schedules.png)
 
-Missed/blocked targets surface the same way as manual runs — check
-**Executions** for the fired runs and §4.5 for failure semantics.
+Missed, rejected, or blocked firings surface as explicit execution or
+audit evidence. Check **Executions** for the fired run and the run error
+before changing the schedule repeatedly.
 
 ---
 
@@ -860,36 +1006,32 @@ Missed/blocked targets surface the same way as manual runs — check
 
 ### 7.1 What must exist first
 
-A run needs all of the following — an administrator sets these up
+A run needs the following administrator-controlled pieces
 (**Administration → Settings → Workers & runtimes**):
 
-1. **A runner** — an execution-target destination. `remote` runners
-   are Buildbot workers or agentless SSH targets.
-2. **A registered target** — an enabled execution target in
-   coordinator, advertising labels such as `kre=<label>` (plus
-   automatic `os`/`arch` labels).
-3. **A runtime** — the registered executable *on that target*: a
-   KRE installation, a Python interpreter carrying Robot Framework
-   or pytest (`robot`/`pytest` kinds), or the `npx` binary used to
-   launch Playwright/Cypress (`playwright`/`cypress` kinds). The
-   runtime carries its workspace root and the runner binding that
-   selects the target.
+1. **An execution target** — a controller-local slot, a remote
+   Buildbot worker, or an agentless SSH target. The target carries
+   OS/architecture, capacity, enabled/draining state, connection
+   configuration, health and readiness-check evidence.
+2. **A runtime on that target** — the executable/interpreter used for
+   the framework: KRE, a Python interpreter for Robot Framework or
+   pytest, Node.js/npm tooling for browser/JavaScript frameworks, or an
+   API/compiled-test command. The runtime carries framework kind,
+   executable path, workspace root, optional credential reference,
+   detected version and readiness state.
+3. **Project execution validation** for non-KRE frameworks. Toolchain
+   discovery readiness alone is not execution readiness.
 
-![Infrastructure — execution targets and KRE registration](Screenshot-Doc/admin/infrastructure.png)
+![Workers & Test Framework Runtimes](Screenshot-Doc/admin/infrastructure.png)
 
 > **KRE licences.** Katalon Runtime Engine requires a valid Katalon
-> licence or API key *on the execution host*. Arktos Cryosphere
-> passes invocation through but cannot supply the licence —
-> `kre-exec`/`kre-smoke` verify the binary only as far as launch.
-> A run that reaches KRE activation without a licence fails with a
-> recorded activation error (see §4.5) — that is an environment
-> problem, not a portal defect, and it is never silently turned
-> green.
+> licence or API key *on the execution host*. Arktos Cryosphere invokes
+> KRE but cannot supply or bypass that licence. Activation failure is
+> environment evidence, not a passing or failing test assertion.
 >
-> In this documentation environment a **fixture** stood in for KRE
-> (a script emitting genuine Katalon-format output), so every screen
-> showing a live run is labelled accordingly. Licensed execution was
-> not validated here.
+> The manual capture uses synthetic runtime rows and results. It does
+> not claim licensed KRE execution; §10 states the exact fixture
+> boundary.
 
 ### 7.2 Starting a suite or collection
 
@@ -909,7 +1051,7 @@ implemented settings:
   project's libraries). The run form's Robot options select a suite
   file/directory, `--test`/`--suite` names and `--include`/`--exclude`
   tags. Native `output.xml`, `log.html`, `report.html` and the console
-  log appear under **Artifacts** alongside the normalized cases.
+  log appear under **Evidence** alongside the normalized cases.
   Entries tagged `[pytest]` are pytest runtimes: they launch
   `python -m pytest --junitxml Reports/junit.xml` with the configured
   Python interpreter inside the staged project **on the selected
@@ -939,7 +1081,7 @@ implemented settings:
 Confirm to queue the execution. You are taken to the execution detail
 page. Playwright/Cypress runs produce the same result view as KRE
 runs: JUnit is parsed into per-case rows, and raw JUnit, console
-logs, traces, screenshots, and videos appear under **Artifacts**
+logs, traces, screenshots, and videos appear under **Evidence**
 on the run details — including when assertions fail. A missing or
 unreadable report is shown as an environment/collection problem,
 never as a green run with zero tests.
@@ -951,7 +1093,7 @@ timestamps, a results table, artifacts, and provenance.
 
 States you will see: `queued` → `dispatched`/`running` → a terminal
 state (`completed`, `failed`, `canceled`). A run you cancel sits in
-`cancel_requested` until the coordinator confirms termination. A run
+`cancel_requested` until the orchestration layer confirms termination. A run
 whose outcome the portal cannot determine lands in `unknown` — that
 is honest uncertainty, never silently retried; check its error text
 and audit trail before deciding to rerun it manually. **Outcome**
@@ -966,14 +1108,17 @@ outcome (the machinery broke).
 
 - **Cancel** — requests cancellation per selected execution (the bulk
   bar on the Executions page, or per execution). The execution moves
-  to `cancel_requested` while the portal asks the coordinator to stop
-  the workflow run; once the coordinator confirms the abort, the
-  execution settles in terminal `canceled` and both steps appear in
-  the audit trail. A cancel request is honored quickly — the brief
-  `cancel_requested` window is the stop propagating, not a stuck
-  state. If the coordinator itself was unreachable, the run can land
-  in `unknown` instead of `canceled` — treat that as "termination
-  unconfirmed" and check the audit trail.
+  to `cancel_requested`. The portal asks Buildbot to cancel the
+  buildrequest and, for agentless SSH work, additionally tries to stop
+  the detached remote process group. `cancel_requested` therefore means
+  “stop requested, termination not yet proven”, not a stuck final state.
+  When the terminal build state and/or remote-process evidence confirms
+  the stop, the execution settles in `canceled` and the request and
+  confirmation remain in the audit trail. If the orchestration layer or
+  target cannot prove termination, the execution can remain in
+  `cancel_requested` while reconciliation retries or land in `unknown`;
+  treat `unknown` as “termination unconfirmed” and inspect the audit
+  trail before rerunning.
 - **Retry** — re-queues a finished execution with its recorded run
   configuration, linked as a new attempt.
 - **Delete** — marks the execution for deletion. The portal first
@@ -1095,7 +1240,7 @@ reached the tests (§4.5): a readiness problem (missing Node,
 missing interpreter module, unreachable app) or a bad option —
 the run's log says which. Artifacts (JUnit XML, console log,
 `output.xml`/`log.html`/`report.html` for Robot, traces/videos for
-Playwright, per-spec JUnit for Cypress) are under **Artifacts**.
+Playwright, per-spec JUnit for Cypress) are under **Evidence**.
 
 **If the run never starts or fails at launch**, the fix is almost
 always on the target, not in the portal — ask the administrator
@@ -1297,769 +1442,668 @@ file; it does not claim regulatory certification.
 
 ---
 
-## 10. Fixture-vs-licensed statement for these screenshots
+## 10. Fixture and licensed-software boundary for these screenshots
 
-All screens in this manual were captured on a packaged Linux
-installation running the 2.7.0 release codebase. Live-execution
-screens used a **fixture** KRE stand-in
-emitting genuine Katalon-format output — they demonstrate dispatch,
-registration, execution plumbing, result/evidence return, and report
-generation, **not licensed KRE execution**. Licensed-KRE execution
-requires a valid Katalon licence/API key on the target host and was not
-validated in the final acceptance environment. Imported-execution screens show
-**real Katalon 11.7.0 output** produced by a licensed run elsewhere.
+The 2.9.0 overhaul capture pipeline uses disposable seeded documentation
+instances of the current codebase. It does not use customer data and it
+does not claim licensed third-party execution:
+
+- application pages are real browser-rendered pages of the current build,
+  populated with synthetic users, projects, repositories, runtimes,
+  executions, results and artifacts;
+- the visible Katalon/runtime names, output rows and artifact entries are
+  documentation fixtures. They demonstrate how the portal presents
+  dispatch, result, evidence and provenance data; they are not evidence
+  that a licensed Katalon Runtime Engine ran during capture;
+- reportingLabs and terminal/output images embedded as evidence are
+  generated example renderings produced by the same capture pipeline and
+  are labelled as generated assets in the Screenshot Index;
+- the activated licence visible in administration frames is a synthetic
+  documentation licence signed by a capture-only key. It is not a real
+  customer licence and it is not valid outside the disposable instance.
+
+Licensed KRE execution still requires a valid Katalon licence or API key
+on the execution host. The manual never treats the fixture screens as a
+substitute for that requirement.
 
 ---
 
 ## 11. Your first run — step by step
 
-This chapter takes you from sign-in to reading your first result.
-Every step is one action. After each step you see exactly what should
-be on the screen, and what to do when it is not.
+This chapter is a complete first-run path through the current 2.9.0
+interface. It uses Arktos Firn. If your account opens in Arktos Drumlin,
+use the workspace switcher at the top of the sidebar and choose **Arktos
+Firn** first.
 
 You need three things before you start — ask your administrator if you
 do not have them:
 
-- The **address** of Arktos Cryosphere (it looks like
-  `https://tests.example.org`).
-- A **username and password**.
-- A test repository you can read (a git URL).
-
-Words in *italics* are explained in the Glossary (§14) the first time
-they appear.
+- the portal address, for example `https://tests.example.org`;
+- a username and password;
+- a readable Git repository containing tests, plus an execution target
+  and runtime already registered by an administrator.
 
 ### 11.1 Sign in
 
-**Step 1.** Open your browser. Type the Arktos Cryosphere address into
-the address bar. Press Enter.
+**Step 1.** Open your browser, type the portal address into the address
+bar, and press Enter.
 
-![The browser address bar with the Arktos Cryosphere address typed in](shots/um-first-run-01.png)
+![Browser address bar illustration](shots/um-first-run-01.png)
 
-You should see the sign-in page: a box with two empty lines,
-*Username* and *Password*, and a **Sign in** button.
+You should see the current split-panel sign-in page with **Username**,
+**Password**, and **Sign in**.
 
-![The sign-in page with the username field, password field and sign-in button numbered](shots/um-first-run-02.png)
+![Empty sign-in form](shots/um-first-run-02.png)
 
-*If you do not see this:* if the browser says the site cannot be
-reached, check the address with your administrator. If you see a
-warning about the address, you may be using the wrong host name — use
-exactly the address you were given, not the server's IP number.
+If the browser says the site cannot be reached, verify the address with
+your administrator. If you see a certificate or host-name warning, do
+not bypass it as a workaround; ask the administrator which canonical
+host name and certificate you should use.
 
-**Step 2.** Click the *Username* line. Type your username. Click the
-*Password* line. Type your password. Click **Sign in**.
+**Step 2.** Enter your username and password, then choose **Sign in**.
 
-![The sign-in form filled in with an example username](shots/um-first-run-03.png)
+![Filled sign-in form](shots/um-first-run-03.png)
 
-You should see the home page with a menu on the left.
-
-*If you do not see this:* if the page says the sign-in failed, check
-for typing mistakes — passwords are case-sensitive, so `Pass1` and
-`pass1` are different words. If it still fails, ask your administrator
-to reset your password.
+A correct sign-in lands in the workspace configured for your account.
+Use the workspace switcher if you need the other workspace. If sign-in
+fails, check capitalization and typing first, then ask for a password
+reset. The application-licence notice described in §7.6 never blocks
+sign-in.
 
 ### 11.2 Create a project
 
-A *project* is a box that holds everything about one test effort: its
-repository, its tests, its runs and its results.
+A project groups repository bindings, framework projects, inventory,
+runs, schedules, reports and evidence for one automation effort.
 
-**Step 3.** In the left menu, click **Projects**.
+**Step 3.** Choose **Projects** in the Arktos Firn sidebar.
 
-![The left menu with the Projects entry highlighted](shots/um-first-run-04.png)
+![Projects navigation](shots/um-first-run-04.png)
 
-You should see the project list. On a new install it is empty, and the
-page says so. That is normal.
+On a new installation the list is empty. The page explains that no
+projects exist yet.
 
-![The empty project list with the empty-state message](shots/um-first-run-05.png)
+![Empty project list](shots/um-first-run-05.png)
 
-**Step 4.** Click **New project** (top right of the page).
+**Step 4.** Expand **New project**. Enter a name such as
+`My first project`; the description is optional. Choose **Apply**.
 
+![New-project disclosure with an example name](shots/um-first-run-06.png)
 
-
-![The New project button and the new-project form](shots/um-first-run-06.png)
-
-**Step 5.** Click the *Name* line. Type a name, for example
-`My first project`. Click **Create**.
-
-![The new-project form with the example name filled in](shots/um-first-run-06.png)
-
-You should see the project page. The name you typed is at the top.
-
-> **Common mistake:** pressing Enter instead of clicking **Create**.
-> On some pages Enter sends the form early. If nothing happens, click
-> the button with the mouse.
+The project card appears in the list. Choose **Open** to enter the
+project. The project page has tabs for Dashboard, Analytics, Releases,
+Test, Schedules-Executions, Inventory, Git bindings, Results &
+Artifacts, and CI Integrations.
 
 ### 11.3 Connect your test repository
 
-A *repository binding* tells Arktos Cryosphere where your tests live.
-It copies (syncs) the repository so it can find your tests.
+A repository binding tells Arktos Firn which source repository and ref
+to synchronize. It is read-only by default. Write access is split into
+two separate, explicit permissions: source authoring and report
+write-back.
 
-**Step 6.** On the project page, find the **Repositories** area.
-Click **Add binding**.
+**Step 5.** Open the project's **Git bindings** tab and expand **Add
+new binding**.
 
+![Git bindings tab and add-binding area](shots/um-first-run-07.png)
 
+**Step 6.** Fill the form:
 
-![The repository binding area with the binding form](shots/um-first-run-07.png)
+- **Name** — a local label such as `tests-main`.
+- **URL** — the Git URL, for example
+  `https://git.example.org/team/tests.git` or an SSH URL.
+- **Ref / branch** — the branch, tag or ref to track, for example
+  `main`.
+- **Subdirectory** — optional repository subfolder that forms the
+  binding scope.
+- **Credential ref** — optional name of an administrator-created secret
+  for a private repository.
+- leave **Source authoring** and **Report write-back** off unless you
+  understand and need those write paths.
 
-**Step 7.** Click the *URL* line. Type the git address of your test
-repository, for example `https://git.example.org/team/tests.git`.
+Save the binding, then choose **Sync** on its row. The row shows the
+sync status and, after success, the exact synced commit SHA. If the
+state becomes failed, read the error on the row: URL, credential, ref,
+network and host-key problems are reported there rather than hidden.
 
+### 11.4 Add and validate a framework project
 
+A framework project tells Arktos Firn which adapter should interpret a
+specific part of the bound repository. It does not guess the framework
+for you.
 
-![The repository URL field filled with the example address](shots/um-first-run-07.png)
+**Step 7.** Still on **Git bindings**, find the binding row and choose
+**Add framework project** in its Framework projects column.
 
-**Step 8.** Click the *Branch* line. Type the branch name, for
-example `main`. Click **Save**.
+![Framework-project form](shots/um-first-run-08.png)
 
-![The binding form with example URL and branch filled in](shots/um-first-run-07.png)
+**Step 8.** Fill the current form:
 
-You should see the new binding in the list. Its sync state starts as
-*pending* and changes to *synced* when the copy finishes. A small
-repository takes a few seconds; a big one can take minutes.
+1. **Project display name** — for example `web-jest`.
+2. **Framework / runner** — select the real framework. For this
+   walkthrough choose **Jest (Node.js)**.
+3. **Project root** — the repository-relative folder containing the
+   framework project, for example `web`. Use empty or `.` for the
+   binding-scope root; never use an absolute machine path.
+4. Leave optional workdir/config/root/pattern fields empty unless the
+   framework layout requires overrides.
 
-*If you do not see this:* if the state changes to *failed*, click it
-to read the message. The most common cause is a typing mistake in the
-URL. Fix it and save again.
+Choose **Preview discovery** first if you want to inspect effective
+settings and statically discovered rows without saving them. When the
+configuration is correct, choose **Save draft**.
 
-### 11.4 Add a framework project
+**Step 9.** On the saved framework-project page choose **Run discovery
+(validate)**. The page then shows status `ok` and a saved inventory.
+`draft` means not yet validated; `stale` means configuration changed;
+`failed` means the last validation failed and its error must be fixed.
+Zero items usually means the project root or include pattern is wrong —
+folder names are case-sensitive.
 
-A *framework project* tells Arktos Cryosphere which test framework
-your tests use (for example Jest or Postman) and where they sit inside
-the repository.
+![Validated Jest framework-project inventory](shots/um-jest-02.png)
 
-**Step 9.** On the project page, find the **Framework projects**
-area. Click **Add framework project**.
+### 11.5 Confirm the runtime with an administrator
 
+Execution targets and runtimes are administrator-controlled. A regular
+user does not install or register them from the project workflow.
 
+**Step 10.** Ask the administrator to open **Administration → Settings
+→ Workers & runtimes** and confirm that:
 
-![The framework picker in the add-framework-project form](shots/um-first-run-08.png)
+- the target you will use is enabled, online, not draining, and has
+  free capacity;
+- a runtime for your framework is registered on that target;
+- the runtime/project pair is `ready-execution` for a real test run.
 
-**Step 10.** Open the *Framework* dropdown. Click your framework's
-name — for this walkthrough we use **Jest**.
+![Ready runtime in Workers & Test Framework Runtimes](shots/um-first-run-09.png)
 
-![The framework dropdown open with Jest highlighted](shots/um-first-run-08.png)
+`ready-discovery` is not enough for a real non-KRE execution. It means
+the toolchain can support discovery/collection, but project execution
+validation is still missing. `missing-dependency`,
+`unsupported-version`, and `target-unavailable` must be fixed on the
+target. `evidence-stale` means the readiness evidence no longer matches
+the current configuration and must be refreshed.
 
-**Step 11.** Click the *Project root* line. Type the folder inside the
-repository where the tests live, for example `jest`. If the tests are
-at the top level of the repository, leave it empty. Click **Save**.
+### 11.6 Run one item
 
-You should see the framework project in the list with a discovery
-status. Wait until the status shows `ok` and the item count is not
-zero. *Discovery* means Arktos Cryosphere read your test files and made
-a list of what it found.
+**Step 11.** Open the framework project or the project's Test/Inventory
+view, then open one selectable discovered item. For a first run choose
+the smallest fast item — one spec, feature, suite file, or API request
+group rather than the entire regression scope.
 
-*If you do not see this:* zero items almost always means the project
-root is wrong. Open the repository in your git host, look at the real
-folder names, and compare. Folder names are case-sensitive.
+**Step 12.** In the item's **Run** card fill only what you need:
 
+![Discovered-item Run form](shots/um-first-run-10.png)
 
+- **Worker** — start with `Auto` unless the administrator told you to
+  pin a target.
+- **Runtime** — choose the matching framework runtime when several are
+  registered; otherwise `Auto` can select an eligible one.
+- **Browser** — use `framework default` unless the framework documents a
+  specific choice. Do not choose a Katalon browser for a non-Katalon
+  runtime.
+- **Framework options** — use Robot test/tag fields or pytest `-k`/`-m`
+  filters only when you intentionally want a narrower selection.
+- **Timeout** — set a finite upper bound appropriate to the item. Queue
+  time is controlled separately by the queue deadline.
+- **Interruption retry** — leave enabled only for idempotent tests. A
+  retry repeats the whole run and can repeat external side effects.
 
-![The project-root field in the framework-project form](shots/um-first-run-08.png)
-
-### 11.5 Check the runtime
-
-A *runtime* is the machine that actually runs the tests, with the
-tools installed. Your administrator connects runtimes. Before the
-first run, look at it once.
-
-**Step 12.** In the left menu, click **Infrastructure**. Click
-**Runtimes**.
-
-![The runtime list showing a runtime in the ready-execution state](shots/um-first-run-09.png)
-
-You should see at least one runtime with the state **ready-execution**.
-That means: the machine answered its health check (a *probe*), and a
-small proof run for your project succeeded.
-
-*If you do not see this:* if the state is **checking**, wait a minute
-and reload the page — the probe is still running. If it is **failed**
-or **missing-dependency**, show the page to your administrator; the
-message on the page says exactly what is missing.
-
-### 11.6 Run one test
-
-**Step 13.** Go back to your project. Click **Run**.
-
-
-
-![The run form with runtime and item selection](shots/um-first-run-10.png)
-
-**Step 14.** In the run form: open the framework-project dropdown,
-click your framework project. Open the runtime dropdown, click the
-ready runtime.
-
-
-
-![The runtime dropdown and selected run configuration](shots/um-first-run-10.png)
-
-**Step 15.** In the item list, tick exactly one test — pick the
-smallest one. Click **Start run**.
-
-![The run form with one item ticked and the start button](shots/um-first-run-10.png)
-
-You should see the execution page. The state line starts as *queued*,
-then *running*.
+Submit the run. You land on the execution detail page. The lifecycle
+moves from queued through dispatch/preparation/running/collection into a
+terminal state.
 
 ### 11.7 Read the result
 
-**Step 16.** Wait for the state to change to *completed*. Reload the
-page if it does not update by itself.
+Open the finished execution. Check these fields in order:
 
-![The finished execution page showing the PASSED outcome](shots/um-first-run-11.png)
+1. **State** — whether the machinery completed, failed, was canceled,
+   or is unknown.
+2. **Outcome** — the test result when tests really ran (`passed`,
+   `failed`, or another honest outcome).
+3. **Results** — per-case rows and failure messages.
+4. **Evidence** — raw framework reports, JUnit XML, logs, screenshots,
+   traces, videos, and the artifact manifest.
+5. **Provenance** — source repository, exact revision, target, runtime,
+   user, timestamps, and whether the execution is live or imported.
 
-Read the outcome:
+![Passed execution detail](shots/um-first-run-11.png)
 
-- **PASSED** — every test in the run passed. You are done — your
-  first run worked.
-- **FAILED** — a test failed. This is a test result, not a machine
-  problem. Scroll to the results table: the failed line has the test
-  name and the error message.
-- **INCOMPLETE** — the machine could not finish the run. Read the
-  error line on the page, then see §5.6.
+A `completed` execution with outcome `failed` is a genuine test failure.
+A `failed` execution with few or no cases is normally an infrastructure,
+dependency, licensing, checkout, or collection problem. `unknown` means
+the evidence is insufficient; reconcile it before treating the tests as
+either passed or failed.
 
-**Step 17.** Click **Artifacts**. You should see the report files the
-framework wrote — for Jest a `jest.json` and a `manifest.json`, plus
-the run logs. Click one to open it.
-
-![The artifacts list for the finished run](shots/um-first-run-12.png)
-
-> **Common mistakes — first run**
->
-> - Running before discovery shows items: the run form list is empty.
->   Go back to §11.4 and check the project root.
-> - Picking a runtime whose state is not *ready-execution*: the run
->   is refused with a message. That is correct behaviour — wait or fix
->   the runtime first.
-> - Reading FAILED as a machine problem: FAILED means the tests ran
->   and a test lost. Only INCOMPLETE is a pipeline problem.
+![Execution artifact area](shots/um-first-run-12.png)
 
 ### 11.8 What just happened — in one paragraph
 
-Arktos Cryosphere copied your repository, found your tests in the
-folder you named, sent the one test you ticked to the runtime machine,
-ran it there with the real framework, collected the report files, and
-showed you the outcome. Every next run works the same way — only the
-selection gets bigger.
+Arktos Firn copied the exact recorded source revision to an execution
+target, invoked the selected framework runtime there, collected the
+framework's result files and evidence, normalized machine-readable
+results into the execution record, stored artifacts durably, and kept
+the lifecycle state separate from the test outcome. The portal
+orchestrated and recorded the work; the tests ran on the target, not in
+your browser and not inside the web request.
+
+---
 
 ## 11A. Framework walkthrough — Jest
 
-A complete Jest run from a fresh project to reading results, with the
-exact values to type. The examples use a repository whose tests live in
-a folder called `jest` — the most common layout, and the one that
-surprises people.
+This walkthrough uses a repository whose Jest project lives in a folder
+called `jest`. Adjust only the project-root value for your own layout.
 
-You need: a finished first run (§11) or an existing project, and a Jest
-runtime in the **ready-execution** state (§11.5).
+You need a synced binding, permission to edit the project, and a Jest
+runtime whose runtime/project pair is `ready-execution`.
 
 ### What is different about Jest
 
-Jest is a *node* framework. The runtime machine runs your tests with a
-tool called `npx`. Your repository must contain a file called
-`package-lock.json` in the Jest project folder — it is the exact list
-of tool versions your project uses. Without it Arktos Cryosphere
-**refuses to run**. This is on purpose: it stops the run machine from
-downloading unknown code. The refusal message names the missing file
-and the folder it looked in.
+Jest runs through Node.js tooling on the execution target. The current
+security boundary is explicit:
+
+- static discovery reads configuration and test files without executing
+  them;
+- native collection may execute repository-controlled configuration and
+  requires the approval flow described in §4.2;
+- dependency preparation (`npm ci`) is an explicit schedule option,
+  not something static discovery or a default manual run does silently;
+- when dependency preparation is enabled, `package-lock.json` is required
+  and install scripts may execute on the isolated target. Use it only for
+  repositories and dependency trees you are allowed to execute.
 
 ### Step by step
 
-**Step 1.** Open your project. In **Repositories**, check the binding
-state is *synced*. Write down the long identifier next to it — the
-*commit sha*. Every result you read later is tied to that exact
-version.
+**Step 1.** Open the project's **Git bindings** tab and confirm that the
+binding status is synced. The short commit value on the row is the source
+revision discovery and execution will use.
 
+![Repository binding row](shots/um-first-run-07.png)
 
+**Step 2.** In that binding row choose **Add framework project** and fill:
 
-![The repository binding list showing sync state](shots/um-first-run-07.png)
-
-**Step 2.** In **Framework projects**, click **Add framework project**.
-Type these values:
-
-| Field | Value to type |
+| Field | Value |
 |---|---|
-| Framework | `jest` |
-| Name | `jest-tests` |
+| Project display name | `jest-tests` |
+| Framework / runner | `Jest (Node.js)` |
 | Project root | `jest` |
 
-Click **Save**.
+Use **Preview discovery** if you want to inspect the parse. Then choose
+**Save draft**.
 
-![The framework project form filled in for Jest with the project root set](shots/um-jest-01.png)
+![Jest framework-project form](shots/um-jest-01.png)
 
-**Step 3.** Wait for the discovery status to show `ok`. Click the
-framework project. You should see the discovered items — your
-`*.test.js` files, one line each.
+**Step 3.** On the saved framework-project page choose **Run discovery
+(validate)**. When it reaches `ok`, open the saved inventory. You should
+see one row per discoverable Jest file or executable identity. Rows whose
+identity static parsing cannot prove remain candidates rather than
+selectable tests.
 
-![The discovered Jest items list with two test files](shots/um-jest-02.png)
+![Validated Jest inventory](shots/um-jest-02.png)
 
-*If you see zero items:* open your repository in the browser and check
-that inside the `jest` folder there really are files ending in
-`.test.js`. If your files end differently, discovery will not find
-them — rename or adjust.
+**Step 4.** Open one small selectable item. In its **Run** card choose
+the Jest runtime (or `Auto` when only one compatible runtime exists),
+leave browser at framework default, set a finite timeout, and submit.
+There is no separate “tick items in a central run dialog”: the item you
+opened is the selection.
 
-**Step 4.** Click **Run**. Fill in the form:
+![Discovered-item Run form](shots/um-first-run-10.png)
 
-| Field | Value to pick |
-|---|---|
-| Framework project | `jest-tests` |
-| Runtime | your Jest runtime |
-| Items | tick one `smoke` or small test file |
+**Step 5.** Wait for the terminal state. For a passing run expect state
+`completed`, outcome `passed`, normalized result rows, and artifacts such
+as `Reports/jest.json`, JUnit/report output when produced, console logs,
+and the artifact manifest.
 
-Click **Start run**.
-
-
-
-![The filled run form for one small test](shots/um-first-run-10.png)
-
-**Step 5.** On the execution page, wait for *completed*. Expected
-result for a passing test: outcome **PASSED**, one line in the results
-table per test file, artifacts `jest.json` and `manifest.json` under
-**Artifacts**.
-
-![The completed Jest execution with PASSED outcome and artifacts](shots/um-jest-03.png)
+![Completed Jest execution](shots/um-jest-03.png)
 
 ### Reading a Jest failure
 
-When a test fails, the outcome is **FAILED** and the results table
-shows the test name with Jest's own message — for example
-`expect(received).toBe(expected)`. Open `jest.json` in the artifacts
-for the full detail. FAILED is a test result: fix the test or the
-application, not Arktos Cryosphere.
+A failed assertion is a genuine test result: the outcome is `failed` and
+the row contains Jest's own message, for example
+`expect(received).toBe(expected)`. Open the raw Jest output artifact for
+complete context. Do not treat a missing dependency, missing lockfile,
+wrong executable, or absent result file as a test assertion failure —
+those are readiness/environment failures and belong to the target setup.
 
-### When the run is INCOMPLETE
+### Common Jest mistakes
 
-INCOMPLETE means the machine did not finish. The error line names the
-cause. The three usual ones for Jest:
-
-| Error line says | What it means | What to do |
-|---|---|---|
-| lockfile missing / required | No `package-lock.json` in the project folder | Add it in the repository (`npm install` writes it), commit, re-sync |
-| `no result data` | Jest never wrote its report — usually the project root is wrong or the tools are missing | Check the project root; check the runtime state |
-| `bad option: --no-install` in the step log | The runtime executable is `node`, not `npx` | Administrator fixes the runtime executable path — see Admin Manual §10 |
-
-> **Common mistakes — Jest**
->
-> - Project root typed with a leading slash (`/jest`) — roots are
->   relative to the repository, never absolute.
-> - `package-lock.json` at the repository top while tests are in a
->   subfolder — the lockfile must sit in the same folder as the
->   project's `package.json`.
-> - Re-running after editing the repository without re-syncing — runs
->   use the synced copy, not your latest push.
+- entering `/jest` instead of the repository-relative `jest`;
+- putting `package.json` and `package-lock.json` in different folders;
+- enabling dependency preparation for an untrusted dependency tree;
+- editing the repository but forgetting to sync the binding again;
+- expecting Jest `-t` name matching to be a guaranteed unique test
+  selector before native collection has proven the identity unambiguous.
 
 ## 11B. Framework walkthrough — Postman
 
-Postman tests live in *collections* — files ending in `.json` exported
-from the Postman application. The runtime runs them with a tool called
-*newman*.
+Postman tests live in exported collection JSON files. Arktos Firn can run
+them through Newman or Postman CLI depending on the runtime/framework
+configuration.
 
-You need: a project with a synced repository that contains at least one
-exported Postman collection, and a Postman runtime in the
-**ready-execution** state.
+You need a synced repository containing at least one exported collection
+and a Postman-capable runtime in `ready-execution` for the project.
 
 ### Step by step
 
-**Step 1.** In **Framework projects**, click **Add framework project**.
-Type these values:
+**Step 1.** On **Git bindings**, choose **Add framework project** for the
+synced binding. Fill:
 
-| Field | Value to type |
+| Field | Value |
 |---|---|
-| Framework | `postman` |
-| Name | `api-collections` |
-| Project root | `postman` (the folder with your collections — empty if they are at the top) |
+| Project display name | `api-collections` |
+| Framework / runner | `Postman collections (Newman / Postman CLI)` |
+| Project root | `postman` or the folder containing your collections |
 
-Click **Save**.
+Choose **Save draft**, then **Run discovery (validate)**.
 
+![Framework-project form](shots/um-first-run-08.png)
 
+**Step 2.** Open the validated framework project. Collection rows show
+their repository paths and hierarchy. Postman individual requests are not
+promised as universally runnable units: folder/request selectability
+depends on what the engine can address unambiguously.
 
-![The add-framework-project form](shots/um-first-run-08.png)
+![Validated Postman inventory](shots/um-postman-01.png)
 
-**Step 2.** Wait for discovery status `ok`. Click the framework
-project. You should see one line per collection file.
+**Step 3.** Open the collection or selectable folder you want to run. In
+its Run card choose the runtime, optionally a release, timeout and retry
+policy, then submit. Collection environment and iteration choices belong
+to the framework project/schedule configuration; validate them before
+depending on the run.
 
-![The discovered Postman collections list](shots/um-postman-01.png)
+**Step 4.** Read the terminal execution. Passing collections produce
+normalized rows plus raw Newman/Postman output artifacts. Newman writes
+`Reports/postman.json` in the run workspace when the JSON reporter is
+used; JUnit output, logs and the manifest are collected when present.
 
-**Step 3.** Click **Run**. Pick the framework project and the Postman
-runtime, tick one collection, click **Start run**.
-
-
-
-![The run form with a collection selected](shots/um-first-run-10.png)
-
-**Step 4.** Wait for *completed*. Expected for a passing collection:
-outcome **PASSED**; artifacts include `postman.json` (newman's own
-report), `junit/newman.xml` and `manifest.json`.
-
-![The completed Postman execution with artifacts](shots/um-postman-02.png)
+![Completed Postman execution](shots/um-postman-02.png)
 
 ### Reading results
 
-Each line in the results table is one request in the collection, with
-its test assertions. A FAILED outcome means a request or assertion
-failed — the message column carries newman's own text, for example
-`expected 200 to equal 500`. Open `postman.json` in the artifacts for
-the full request and response detail.
+Each normalized row represents a request/assertion-level result the
+parser could map. A row such as `expected 200 to equal 500` is a real API
+test failure. Instantly failing requests often mean an unresolved
+`{{variable}}` or an unreachable service — remember that network
+reachability is measured from the execution target, not from your
+workstation.
 
-> **Common mistakes — Postman**
->
-> - Exporting the wrong file: discovery finds *collections*, not
->   Postman *environments*. Environment files are inputs, not tests.
-> - Collections that call a real server: the server must be reachable
->   from the runtime machine, not from your own computer. A request
->   that works on your desk can fail on the runtime with a connection
->   error — that is the network, not a bug in the run.
+### Common Postman mistakes
+
+- exporting an environment file but no collection file;
+- relying on variables without configuring the environment input;
+- testing a service available only on your workstation network;
+- assuming collection write-updated output in the repository — execution
+  uses the synced revision and does not mutate it.
 
 ## 11C. Framework walkthrough — Bruno
 
-Bruno tests live in `.bru` files — one file per request. The runtime
-runs them with the `bru` command-line tool.
-
-You need: a project with a synced repository containing `.bru` files,
-and a Bruno runtime in the **ready-execution** state.
+Bruno collections are file-based. Collection roots are recognized by
+`bruno.json` or `opencollection.yml`, with `.bru` request files beneath
+them. Bruno runs at the collection root; pointing above or below it can
+change what the `bru` CLI believes the collection is.
 
 ### Step by step
 
-**Step 1.** In **Framework projects**, click **Add framework project**.
-Type these values:
+**Step 1.** Add a framework project on the synced binding:
 
-| Field | Value to type |
+| Field | Value |
 |---|---|
-| Framework | `bruno` |
-| Name | `api-bruno` |
-| Project root | `bruno` (the folder with your `.bru` files — empty if at the top) |
+| Project display name | `api-bruno` |
+| Framework / runner | `Bruno collections (bru CLI)` |
+| Project root | the folder containing the Bruno collection root |
 
-Click **Save**.
+Save the draft and validate discovery.
 
+**Step 2.** Open the validated inventory. Rows are path-addressed, so two
+requests with the same display name in different folders do not collapse
+into one ambiguous identity.
 
+![Validated Bruno inventory](shots/um-bruno-01.png)
 
-![The add-framework-project form](shots/um-first-run-08.png)
+**Step 3.** Open a selectable item or collection node and run it with a
+compatible Bruno runtime. Set the environment only through the supported
+framework/schedule fields; do not paste secrets into test names, tags or
+free-text fields.
 
-**Step 2.** Wait for discovery status `ok`. Open the framework project:
-one line per `.bru` file.
+**Step 4.** Read the execution. Bruno writes structured output such as
+`Reports/bruno.json` and report output when configured; JUnit, logs and
+the manifest are collected when produced. Assertion messages are Bruno's
+own text and are preserved in result rows.
 
+### Common Bruno mistakes
 
-
-![The discovered Bruno collection items](shots/um-bruno-01.png)
-
-**Step 3.** Click **Run**. Pick the framework project and runtime,
-tick one file, click **Start run**.
-
-
-
-![The run form with a Bruno item selected](shots/um-first-run-10.png)
-
-**Step 4.** Wait for *completed*. Expected for a passing file: outcome
-**PASSED**; artifacts include `bruno.json`, `bruno.html` (a report you
-can open in a browser), `junit/bruno.xml` and `manifest.json`.
-
-![The completed Bruno execution with PASSED outcome](shots/um-bruno-01.png)
-
-> **Common mistakes — Bruno**
->
-> - `.bru` files that depend on each other (shared login tokens, for
->   example) must run together — tick all of them in one run, in the
->   order they need.
-> - A FAILED line reading `expected 200 to equal …` is Bruno's own
->   assertion text — open `bruno.html` for the full request/response.
+- choosing a project root that is not the collection root;
+- omitting the environment needed to resolve variables;
+- splitting mutually dependent requests into separate runs when they
+  require shared state;
+- storing real credentials in `.bru` files instead of environment or
+  secret-controlled configuration.
 
 ## 11D. Framework walkthrough — Pytest
 
-Pytest tests are Python files, usually named `test_*.py`. The runtime
-runs them with the Python interpreter configured on the runtime —
-the same Python that has your test libraries installed.
-
-You need: a project with a synced repository containing pytest tests,
-and a pytest runtime in the **ready-execution** state.
+Pytest tests are Python modules, classes and functions. Discovery may be
+static, but exact parametrized/node identities sometimes require native
+collection because loading pytest can execute repository Python code.
 
 ### Step by step
 
-**Step 1.** In **Framework projects**, click **Add framework project**.
-Type these values:
+**Step 1.** Add a framework project:
 
-| Field | Value to type |
+| Field | Value |
 |---|---|
-| Framework | `pytest` |
-| Name | `unit-tests` |
-| Project root | `tests` (the folder with your test files — empty if at the top) |
+| Project display name | `unit-tests` |
+| Framework / runner | `pytest` |
+| Project root | `tests` or the folder containing the pytest project |
 
-Click **Save**.
+Optionally set `pytest.ini`, test roots, include/exclude patterns or BDD
+fields when the defaults do not match the repository. Save draft and run
+validation.
 
+**Step 2.** Inspect the validated inventory.
 
+![Validated pytest inventory](shots/um-pytest-01.png)
 
-![The add-framework-project form](shots/um-first-run-08.png)
+If rows you need are candidates, open **Discover on worker…**, choose a
+compatible isolated runtime, read the code-execution notice, tick the
+approval checkbox, and queue native collection. Do not use native
+collection merely to reread already valid static evidence.
 
-**Step 2.** Wait for discovery status `ok`. Open the framework project:
-one line per test file, with the test functions inside.
+**Step 3.** Open a selectable item. In the Run card choose the pytest
+runtime. Use **pytest options** only when needed:
 
+- keyword expression maps to pytest `-k`;
+- marker expression maps to pytest `-m`;
+- blank fields run the opened selection without additional filtering.
 
+Parallelism uses pytest-xdist (`-n`) when the target probe proved xdist
+is available. If not proven, dispatch refuses the optional dependency
+rather than pretending parallelism exists.
 
-![The discovered pytest items](shots/um-pytest-01.png)
+**Step 4.** Read the terminal execution. Passing runs show outcome
+`passed`; assertion rows contain pytest's failure text. Missing imports
+or interpreter packages are environment failures: install them into the
+same Python environment the runtime uses on the target.
 
-**Step 3.** Click **Run**. Pick the framework project and runtime,
-tick one file, click **Start run**.
-
-
-
-![The run form with a pytest item selected](shots/um-first-run-10.png)
-
-**Step 4.** Wait for *completed*. Expected for passing tests: outcome
-**PASSED**; artifacts include the xunit report and `manifest.json`.
-
-
-
-![The completed passing execution](shots/um-first-run-11.png)
-
-### Reading results
-
-Each test function is one line in the results table. FAILED lines carry
-pytest's assertion text. INCOMPLETE with a message about a missing
-library means the runtime Python does not have a package your tests
-import — the administrator installs it on the runtime machine, in the
-same Python the runtime uses.
-
-> **Common mistakes — Pytest**
->
-> - Tests import a library that is only on your own computer: the run
->   machine needs it too. The readiness probe lists missing libraries
->   when the administrator configures required libraries on the
->   framework project.
-> - Test files not named `test_*.py` or `*_test.py`: pytest itself
->   would not collect them either.
+![Passed execution detail](shots/um-first-run-11.png)
 
 ## 11E. Framework walkthrough — Robot Framework
 
-Robot tests live in `.robot` files. The runtime runs them with the
-`robot` command through the configured Python.
-
-You need: a project with a synced repository containing `.robot`
-files, and a Robot runtime in the **ready-execution** state.
+Robot suites are `.robot` files interpreted through a Python runtime
+containing Robot Framework and the project's libraries.
 
 ### Step by step
 
-**Step 1.** In **Framework projects**, click **Add framework project**.
-Type these values:
+**Step 1.** Add a framework project with framework `Robot Framework` and
+the repository-relative root containing `.robot` files. Save draft and
+validate discovery.
 
-| Field | Value to type |
-|---|---|
-| Framework | `robot` |
-| Name | `acceptance-tests` |
-| Project root | `robot` (the folder with your `.robot` files) |
+**Step 2.** Review the validated rows.
 
-Click **Save**.
+![Validated Robot Framework inventory](shots/um-robot-01.png)
 
+**Step 3.** Open a selectable suite or case and run it. Robot-specific
+fields on the Run card mean exactly what Robot means:
 
+- **test name** selects a test by name;
+- **include tags** / **exclude tags** are comma-separated tag filters;
+- browser selection is not a portal-controlled Robot setting. Browser
+  choice belongs to the Robot project/library configuration on the
+  target.
 
-![The add-framework-project form](shots/um-first-run-08.png)
+Parallel Robot execution uses Pabot only when the readiness probe proved
+it. Without that evidence the parallel option is refused.
 
-**Step 2.** Wait for discovery status `ok`. Open the framework project:
-one line per `.robot` file, with the test cases inside.
+**Step 4.** Read results and artifacts. Robot's native `output.xml`,
+`log.html`, and `report.html` are collected when produced. Open
+`log.html` for detailed keyword expansion; use normalized rows for the
+portal-level outcome.
 
-
-
-![The discovered Robot Framework items](shots/um-robot-01.png)
-
-**Step 3.** Click **Run**. Pick the framework project and runtime,
-tick one file or one test case, click **Start run**.
-
-
-
-![The run form with a Robot item selected](shots/um-first-run-10.png)
-
-**Step 4.** Wait for *completed*. Expected for passing tests: outcome
-**PASSED**; artifacts include Robot's own `output.xml`, `log.html` and
-`report.html` — open `log.html` in a browser for the full detail.
-
-> **Common mistakes — Robot**
->
-> - Robot Framework not installed in the runtime Python: the probe
->   reports it — the administrator installs it on the runtime machine.
-> - Browser tests (SeleniumLibrary, Browser library) need the browser
->   and its driver on the runtime machine, not on your computer.
-
-
-
-![The completed passing execution](shots/um-first-run-11.png)
+![Passed execution detail](shots/um-first-run-11.png)
 
 ## 11F. Framework walkthrough — Behave
 
-Behave tests live in `.feature` files — plain-language scenarios. The
-runtime runs them with the `behave` command.
+Behave tests are Gherkin `.feature` files backed by Python step
+implementations. The feature file alone is not enough: the runtime Python
+environment must contain Behave and the project's support dependencies.
 
-**Step 1.** Add a framework project: Framework `behave`, Name
-`bdd-tests`, Project root `features` (the folder with your `.feature`
-files). Click **Save**.
+### Step by step
 
+**Step 1.** Add a framework project with framework `Behave`, a display
+name such as `bdd-tests`, and the repository-relative root containing
+`features`. Use the BDD root fields when feature files and step
+implementations are separated.
 
+**Step 2.** Save draft, validate discovery, and inspect the inventory.
 
-![The add-framework-project form](shots/um-first-run-08.png)
+![Validated Behave inventory](shots/um-behave-01.png)
 
-**Step 2.** Wait for discovery status `ok` — one line per feature file,
-scenarios inside.
+**Step 3.** Open a feature or scenario row that is selectable and run it
+with a Behave-compatible Python runtime. Missing step implementations
+fail as they would locally; that is a project/environment problem, not a
+portal interpretation difference.
 
+**Step 4.** Read normalized rows and artifacts. A failed row identifies
+the scenario/step evidence available from Behave output. Use raw logs for
+the complete traceback.
 
+![Passed execution detail](shots/um-first-run-11.png)
 
-![The discovered Behave feature items](shots/um-behave-01.png)
+## 11G. Katalon — static inventory and licensed execution
 
-**Step 3.** Click **Run**, pick project and runtime, tick one feature,
-click **Start run**.
+Katalon Studio projects are discovered from `.prj`, test-case, suite,
+collection and profile files. Static inventory and planning do not
+require a Katalon licence. Execution is different: the target must have a
+licensed Katalon Runtime Engine installation and a registered runtime.
+Arktos Firn invokes KRE but does not supply or bypass Katalon licensing.
 
+Katalon authoring can be enabled separately on a binding. Source-authoring
+permission is not report write-back permission; the two checkboxes are
+independent because reading, editing test definitions, and publishing
+report output have different risk profiles.
 
+## 11H. Worked examples — suites, schedules, artifacts, and history
 
-![The run form with a Behave feature selected](shots/um-first-run-10.png)
+The examples below use a synced repository with a validated Jest framework
+project in `jest`. They intentionally use the current project tabs rather
+than a separate legacy “test-plan creation” screen.
 
-**Step 4.** Wait for *completed*. PASSED means every scenario passed.
-FAILED lines carry the scenario name and the failing step. Behave also
-needs its *step implementation* Python files next to the features —
-missing steps fail the run the same way they fail on your computer.
+### Example 1 — run a selection every night
 
+A schedule is the saved recurring launch. It stores target selection,
+framework, timing, worker/runtime choices, framework-specific filters,
+dependency preparation, timeout, and overlap policy.
 
+**Step 1.** Open the project and choose **Schedules-Executions**.
 
-![The completed passing execution](shots/um-first-run-11.png)
+![Schedules-Executions tab](Screenshot-Doc/user/schedules.png)
 
-## 11G. Katalon — static discovery only
+**Step 2.** Expand **Create schedule** and fill:
 
-Katalon Studio projects are *discovered* — Arktos Cryosphere reads the
-project files and lists the test cases — but running them needs a
-licensed Katalon Runtime Engine on the target machine. Discovery works
-without any licence, so you can inventory and plan around Katalon
-content. Execution requires the licensed runtime; ask your
-administrator.
+| Field | Example | Meaning |
+|---|---|---|
+| Name | `nightly-jest` | Human-readable schedule label. |
+| Target type | `Selection from discovery` | The schedule targets validated repository inventory rather than one app-side suite. |
+| Targets | the small smoke items you validated | Each selected target is stored server-side. |
+| What to schedule | `jest` | The framework for filters and dispatch. |
+| Kind | `interval` | Repeat by minutes. |
+| First run (UTC) | tomorrow `02:30` | Scheduling is UTC-based even though display preferences may localize it. |
+| Interval minutes | `1440` | Once per day. |
+| Runner / Runtime | `Auto` or the documented pinned pair | `Auto` uses eligibility; pinning is exact. |
+| Timeout | `3600` | One hour of execution time; queue time is separate. |
+| Dependency preparation | off unless required | `npm ci` executes dependency install scripts on the target. |
+| Overlap | `Skip if previous run active` | Do not pile up overlapping nightly runs. |
 
-## 11H. Worked examples — plans, suites, schedules, artifacts
+Choose **Apply**. The row appears enabled. Use **Run now** only when you
+want an extra immediate firing; it does not replace the recurring clock.
+Use Edit to change future firings. Executions already created remain
+immutable history.
 
-Every example below uses the same sample project: repository
-`https://git.example.invalid/team/tests.git`, branch `main`, with a
-Jest framework project in the folder `jest`. Type the values as written
-the first time; change them when you know what they do.
+![Schedule creation area](Screenshot-Doc/user/schedule-new.png)
 
-### Example 1 — a test plan that runs every night
+### Example 2 — an app-side suite as a controlled regression set
 
-A *test plan* is a saved recipe: which tests, on which runtime, with
-which settings. A *schedule* runs the plan by the clock.
+An app-side suite is a curated ordered list of case references. It is
+useful when the regression contract should be explicit rather than
+“whatever discovery currently finds”.
 
-**Step 1.** Open your project. Click **Test plans** → **New plan**.
+**Step 1.** Open **Test → Suites** and choose **New suite**.
 
+![New suite form](Screenshot-Doc/user/suite-new.png)
 
+**Step 2.** Name it `release-candidates`, optionally describe its purpose,
+select the source binding, move the required cases into the selected list,
+and save. The detail page shows version and content hash. Editing entries
+creates a new controlled suite version rather than silently rewriting the
+old meaning.
 
-![The project page with test-plan controls](Screenshot-Doc/user/project-detail.png)
+**Step 3.** Open the suite and review entries before launching. The Start
+execution card states the pinned source context and records an immutable
+snapshot at dispatch. Choose worker/runtime, browser only when applicable,
+timeouts and interruption retry, then choose **Run suite**.
 
-**Step 2.** Type these values:
+![Suite detail](Screenshot-Doc/user/suite-detail.png)
 
-| Field | Value |
-|---|---|
-| Name | `nightly-jest` |
-| Framework project | `jest-tests` |
-| Runtime | your ready runtime |
-| Items | tick every file |
-
-Click **Save**. The plan appears in the list. From now on you never
-re-pick the selections — the plan remembers them.
-
-
-
-![The test-plan form and item selection](Screenshot-Doc/user/project-detail.png)
-
-**Step 3.** On the plan, click **Add schedule**. Type these values:
-
-| Field | Value |
-|---|---|
-| When | `every day` |
-| Time | `02:30` |
-| Timezone | your own timezone |
-
-Click **Save**. Expected: the schedule line shows the next run time
-in the future. Tomorrow morning there is a new execution in the
-history — you did not click anything.
-
-> **Common mistake:** picking the wrong timezone — the schedule fires
-> while people are still working. The schedule shows the next fire
-> time converted into your timezone; read it once after saving.
-
-
-
-![The schedule form with timing fields](Screenshot-Doc/user/schedule-new.png)
-
-### Example 2 — a suite as a fixed snapshot
-
-A *suite* is a frozen list of test items — a snapshot you can run
-again and again, even when the repository changes.
-
-**Step 1.** In the project, open **Suites** → **New suite**.
-
-
-
-![The new-suite form](Screenshot-Doc/user/suite-new.png)
-
-**Step 2.** Type the name `release-candidates`. In the item picker,
-tick the items that must pass before a release. Click **Save**.
-
-
-
-![The suite item picker](Screenshot-Doc/user/suite-new.png)
-
-**Step 3.** Run the suite: **Run** → pick the suite, pick the runtime,
-**Start run**.
-
-Expected: the execution uses exactly the frozen item versions, even
-if newer commits changed those files. This is how you prove a release
-candidate did not regress — the same bytes every time.
-
-
-
-![The suite run form](Screenshot-Doc/user/discovered-suite-run.png)
+The execution snapshot is immutable evidence of what was dispatched. It is
+not a claim that repository files can never change; it records exactly
+which suite version, entries, source pin and configuration this run used.
 
 ### Example 3 — reading artifacts after a run
 
-**Step 1.** Open **Executions**. Click any finished run.
+**Step 1.** Open **Executions** and choose a finished execution.
 
+![Execution detail](shots/um-first-run-11.png)
 
+**Step 2.** Scroll to **Evidence**. Typical artifacts include raw
+framework result data, normalized JUnit XML, console logs, screenshots,
+traces/videos for browser frameworks, and the artifact manifest. Exact
+files depend on the framework and on what the run really produced — the
+portal does not invent missing evidence.
 
-![A finished execution detail page](shots/um-first-run-11.png)
+![Evidence and artifact list](shots/um-first-run-12.png)
 
-**Step 2.** Click **Artifacts**. Expected files for a Jest run:
-
-| File | What it is, in plain words | Why you open it — example |
-|---|---|---|
-| `jest.json` | Jest's own result data. | Use it when you need the exact framework output. |
-| `junit/*.xml` | The machine-readable report Arktos Cryosphere read. | Use it to compare what the runner reported with what the portal shows. |
-| `manifest.json` | The sealed list of everything the run produced, with hashes. | Use it to prove a file was not changed after the run. |
-| `logs/` | The run's own log files. | Open these first when a run fails before tests start. |
-
-
-
-![The artifacts list for a finished run](shots/um-first-run-12.png)
-
-**Step 3.** Click `jest.json`. Expected: the browser shows the file.
-The `sha256` in `manifest.json` proves the file you read is exactly
-the file the run machine wrote — nobody changed it afterwards.
-
-
-
-![The artifact list with framework result files](shots/um-first-run-12.png)
+**Step 3.** Use artifact hashes and the manifest when you need integrity
+evidence. A hash proves the stored object matches the collected bytes;
+it does not prove the test itself was correct. Read both the artifact and
+the normalized result row before drawing a conclusion.
 
 ### Example 4 — reading history
 
-**Step 1.** Open **Executions**. This is the run history — every run
-your project ever did, newest first.
+**Step 1.** Open **Executions**. Use filters for project, outcome, state,
+origin, framework, schedule, target, and date range.
 
+![Execution history](Screenshot-Doc/user/execution-history.png)
 
+**Step 2.** Compare two executions of the same logical test. Check the
+source SHA first: different source revisions are the most common benign
+explanation for different behavior. Then compare worker, runtime,
+dependency-preparation, parallelism, timeout, and retry settings.
 
-![The execution history table](Screenshot-Doc/user/execution-history.png)
+**Step 3.** Open a failed execution and read the failing rows.
 
-**Step 2.** Use the filters: pick outcome **failed**. Expected: only
-failed runs remain. Click one and read its results table — the failed
-lines and their messages are kept forever, with the exact repository
-version (`sha`) the run used.
+![Failed execution detail](Screenshot-Doc/user/execution-detail-failed.png)
 
+Do not resolve a failure by deleting the execution. Deletion is evidence
+management, not result correction. Rerun when the cause is fixed and let
+the new immutable execution sit beside the old one.
 
-
-![A failed execution detail with failure rows](Screenshot-Doc/user/execution-detail-failed.png)
-
-**Step 3.** Compare two runs of the same test: when the same test
-passes in one and fails in the other, look at the sha lines first —
-different repository versions are the most common explanation.
-
-
-
-![Multiple executions of the same test in history](Screenshot-Doc/user/execution-history.png)
 
 ## 12. Troubleshooting
 
@@ -2141,7 +2185,7 @@ folder, file, or individual test.
 
 ---
 
-## 15. Unified Test tab and product collections (2.8.0)
+## 15. Unified Test tab and product collections
 
 ### 15.1 What this is for
 
@@ -2190,7 +2234,7 @@ the stale member; do not treat a non-selectable row as executable.
   selected.
 - Artifact downloads open only files belonging to that execution.
 
-## 16. Reports, sharing, schedules, and exports (2.8.0)
+## 16. Reports, sharing, schedules, and exports
 
 ### 16.1 Saved reports and sharing
 
@@ -2249,10 +2293,10 @@ your organization.
   fallback. Only the protected administrator break-glass path remains for
   recovery, and its use is audited.
 
-The login page uses the 2.8.1 split-panel design shown at the start of this manual.
+The login page uses the current 2.9.0 split-panel design shown at the start of this manual.
 
 
-## 18. Pushing test results from CI systems (2.8.0)
+## 18. Pushing test results from CI systems
 
 Besides running tests itself, Arktos Cryosphere accepts results produced by
 your own continuous-integration pipelines. A pipeline that already runs
@@ -2363,7 +2407,7 @@ The server answers with a clear error and audits every rejection:
 ---
 
 
-## 19. Arktos Drumlin workspace (2.9.0)
+## 19. Arktos Drumlin workspace
 
 Arktos Drumlin — the test-management workspace — is a second, manually
 focused workspace in the same Arktos Cryosphere installation. It manages test cases, requirements,

@@ -11,9 +11,13 @@ are retained only where they describe a historical upgrade path.
 | **[code/CI]** | This is documented from installer source and CI evidence, but not interactively validated in this manual. Treat it as checked logic, not a click-by-click witness. |
 | **[doc-env]** | This was demonstrated on the isolated documentation environment with fixture data. The procedure is real; the names and values are examples. |
 
-Screenshots for new 2.8.0 operations were captured from the verified final
-2.8.0 installation. Older frames are retained only where the visible workflow
-is unchanged; the index lists frame provenance.
+Every image embedded in this manual was recaptured or regenerated for the
+**2.9.0 complete manual overhaul** on 2026-12-27. Browser frames show the
+current 2.9.0 interface in disposable seeded documentation instances;
+terminal/report frames are explicitly labelled generated evidence renders.
+The Screenshot Index records the SHA-256 and capture kind of every embedded
+asset, and the documentation regression tests compare the index and manifest
+with the files actually embedded here.
 
 > **2.9.0 package-rename evidence boundary.** Releases through 2.8.x were
 > built under the historical `testorchestrator`/`TestOrchestrator` artifact
@@ -39,7 +43,7 @@ is unchanged; the index lists frame provenance.
 - [8. Backup, restore, and upgrades](#8-backup-restore-and-upgrades)
 - [9. Evidence and storage maintenance](#9-evidence-and-storage-maintenance)
 - [10. Troubleshooting](#10-troubleshooting)
-- [11. Demonstrated worker flow used for these docs](#11-demonstrated-worker-flow-used-for-these-docs)
+- [11. Documentation fixture boundary for worker and execution frames](#11-documentation-fixture-boundary-for-worker-and-execution-frames)
 - [12. Runbooks — step by step](#12-runbooks-step-by-step)
 - [13. Production deployment checklist](#13-production-deployment-checklist)
 - [14. Configuration reference](#14-configuration-reference)
@@ -62,7 +66,7 @@ is unchanged; the index lists frame provenance.
 - [31. Object-storage artifact stores](#31-object-storage-artifact-stores)
 - [32. CI result-ingestion operations](#32-ci-result-ingestion-operations)
 - [33. Arktos Drumlin administration](#33-arktos-drumlin-administration-290)
-- [Reports operations (2.8.0)](#reports-operations-280)
+- [Reports operations](#reports-operations)
 
 ## 1. Architecture and components
 
@@ -676,9 +680,11 @@ bash install.sh \
     --no-service-start --yes
 ```
 
-Steps 1–2 on a real run (the transcript shows the full installer
-output: worker-asset staging, offline venvs, Buildbot provisioning,
-unit enablement, readiness check):
+Steps 1–2 are represented below by an illustrative current-version
+terminal render, not a captured installer log. It shows the valid command
+shape, artifact name and unit names; expect the real installer to print
+more detail about worker-asset staging, offline venvs, Buildbot
+provisioning, unit enablement and readiness:
 
 ![Installer transcript — checksum, extraction, install.sh output](Screenshot-Doc/admin/install-transcript.png)
 
@@ -706,11 +712,15 @@ bootstrap `Admin`; add accounts under **Administration → Settings → Users** 
 ![Fresh install — user list with only the bootstrap Admin](Screenshot-Doc/admin/install-users.png)
 
 **Step 7 — check execution infrastructure.** **Administration → Settings → Workers &
-runtimes** starts with no workers/runtimes — but the **Remote worker
-installers** table already serves the pinned Windows `.exe` and Linux
-bundle with their SHA-256s (needed for §6):
+runtimes** starts with no workers/runtimes. In a complete packaged
+installation the **Remote worker installers** section serves the pinned
+Windows `.exe` and Linux bundle with their SHA-256s (needed for §6).
+The source-tree documentation instance honestly shows the missing-asset
+warning instead because the renamed 2.9.0 worker packages are build
+outputs, not source files; use a complete release package for worker
+onboarding.
 
-![Fresh install — empty workers/KRE tables and remote-worker downloads](Screenshot-Doc/admin/install-infrastructure.png)
+![Fresh install — empty workers/runtime tables](Screenshot-Doc/admin/install-infrastructure.png)
 
 **Step 8 — verify services.** **Administration → Settings → Health & services** shows
 every unit active after a root install; on a `--no-service-start` or
@@ -732,12 +742,12 @@ What the installer does, in order **[verified — every step observed]**:
    into `packaging/windows/` — the portal serves it as a worker
    download (§6.1).
 3. Creates the offline venv from the bundled Python + vendored wheels.
-4. Provisions Buildbot: master + controller workers +
-   `credentials` file (`0600`) + execution workflow + a systemd unit
-   generated credentials under `config/buildbot/secrets.json` (0600)
-   so the coordinator credential matches what the portal stores; if
-   unset, a random token is generated and the installer warns — store
-   that token in the portal under **Administration → Settings → Credentials** afterwards.
+4. Provisions Buildbot: master, controller-local workers, `master.cfg`,
+   `targets.json`, and `secrets.json` (`0600`) under the Buildbot home.
+   The REST API password and controller-worker passwords are generated or
+   reused there. On first portal boot the values are adopted into the
+   encrypted secrets store as system-managed references, so the portal and
+   master agree without the administrator copying a token manually.
 5. Stages systemd units (`arktos-cryosphere-web`, `-worker`,
    `-buildbot-master`, `-buildbot-local`, `-buildbot-ssh`) under the
    config dir. With root +
@@ -747,10 +757,11 @@ What the installer does, in order **[verified — every step observed]**:
 Other `install.sh` flags: `--dry-run` prints the plan;
 `--service-user` overrides the unit user.
 
-A real install transcript (dev-mode run — the `/tmp/…` paths are
-the `--payload`/`--data`/`--config` directories chosen for this
-documentation install; a production run uses `/opt`,
-`/var/lib`, `/etc`):
+The same illustrative transcript is repeated here as a dev-mode
+path reminder. The `/tmp/…` paths in a dev run are the operator-chosen
+`--payload`/`--data`/`--config` directories; a production run normally
+uses `/opt`, `/var/lib`, `/etc`. Treat the frame as a labeled example,
+not as captured installer output:
 
 ![Installer transcript — licence check, payload copy, Buildbot provisioning, staged units](Screenshot-Doc/admin/install-transcript.png)
 
@@ -787,8 +798,8 @@ export TO_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(32))'
 What a brand-new install looks like at first login is shown step by
 step in §4.2 (steps 3–8): sign-in, the forced password change, the
 empty dashboard, the user list with only the bootstrap `Admin`, the
-empty Infrastructure page with the remote-worker downloads already
-available, and the Health & services page.
+empty Infrastructure page and its honest packaged-artifact boundary,
+and the Health & services page.
 
 ### 4.5 Directory layout **[verified]**
 
@@ -875,7 +886,7 @@ Stops to take, in order:
 
 1. `systemctl disable --now arktos-cryosphere-web …` (all five units: web, worker, buildbot master, buildbot local, buildbot ssh),
    remove the unit files; stop any manually started
-   coordinator/worker processes.
+   Buildbot master or worker processes.
 2. Remove the **payload** directory — that removes the application
    only.
 3. The **data** and **config** dirs contain all state (database,
@@ -1017,11 +1028,15 @@ the portal ports) automatically; on a Linux controller behind
 If a worker installs cleanly but the target stays at `Awaiting
 registration`, a blocked 9989 is the first thing to check.
 
-The **Remote worker installers** table at the bottom of the page
-serves both offline worker packages — the Windows `.exe` and the
-Linux bundle — each with its pinned Buildbot version and SHA-256:
+In a complete packaged installation, the **Remote worker installers**
+table at the bottom of the page serves both offline worker packages —
+the Windows `.exe` and the Linux bundle — each with its pinned Buildbot
+version and SHA-256. The source-tree capture below shows the same
+infrastructure page without those build artifacts; the missing-asset
+warning is deliberate and prevents a source checkout from masquerading
+as a complete release package:
 
-![Infrastructure — remote worker installers table](Screenshot-Doc/admin/install-infrastructure.png)
+![Infrastructure — empty worker and runtime tables](Screenshot-Doc/admin/install-infrastructure.png)
 
 Disabling or removing a target never silently redirects its queued or
 running work to another target — pinned runs fail visibly.
@@ -1033,9 +1048,11 @@ running work to another target — pinned runs fail visibly.
    `Arktos-Cryosphere-Buildbot-Worker-Setup-<ver>-UNSIGNED.exe` and
    shows its version and SHA-256; verify the checksum after download.
    (The installer is **unsigned** — Windows SmartScreen will warn.)
-2. **Add target** → type *Windows Buildbot worker*. The portal shows the
-   generated worker name and a one-time password — record both; the
-   password is stored encrypted and cannot be retrieved again.
+2. **Add execution target** → type *Buildbot worker* and declare
+   `windows/amd64` (or the correct Windows architecture) in OS/arch. The
+   credential page shows the generated worker name and one-time password
+   once — record both; the password is stored encrypted and cannot be
+   retrieved again.
 3. On the Windows host run the installer (offline — no preinstalled
    Python needed; it does not install the controller and bundles no
    KRE/licence). Its configuration page asks for three values:
@@ -1067,10 +1084,13 @@ running work to another target — pinned runs fail visibly.
    duplicate target); uninstall removes the Scheduled Task, the tray
    autostart shortcut, and does not touch KRE or unrelated files.
 
-   ![Remote worker installers — Windows .exe and Linux bundle rows with SHA-256](Screenshot-Doc/admin/worker-installers.png)
+   ![Remote worker installers section in the source-tree documentation instance](Screenshot-Doc/admin/worker-installers.png)
 
-   *The bundled offline installers under **Remote worker installers**
-   on the Infrastructure page — every row ships its SHA-256.*
+   *In a complete release package this section lists the bundled offline
+   installers and every row ships its SHA-256. The current source-tree
+   capture shows the explicit missing-package warning because renamed
+   worker installer binaries are generated release artifacts, not files
+   present in the documentation checkout.*
 
 ### 6.2 Native Linux Buildbot worker
 
@@ -1081,8 +1101,9 @@ running work to another target — pinned runs fail visibly.
    `install_linux_worker.sh` + `bb-wheels/` (pinned
    buildbot-worker closure for python 3.10–3.12) + `get-pip.py`
    (ensurepip fallback). No PyPI access is needed on the worker host.
-2. Create the target record (**Add target** → *Linux Buildbot worker*)
-   and record the generated worker name + one-time password.
+2. Create the target record (**Add execution target** → *Buildbot worker*,
+   with OS/arch such as `linux/amd64`) and record the generated worker
+   name + one-time password.
 3. Extract on the worker host and run:
    `sudo ./install_linux_worker.sh --master <portal-host>:9989
    --name <worker> --passwd-file <file> [--user to-worker]
@@ -1237,8 +1258,8 @@ interruption, 255 internal — an invalid invocation is never shown
 as ordinary test failures, and a missing `junit.xml` can never
 pass as a zero-test run. Suite-level parallelism uses Pabot
 (`--processes=N`) when the optional dependency probed
-`opt_pabot=ok` on the target. Out of scope for 2.7.0: custom
-listeners, keyword-level browsing.
+`opt_pabot=ok` on the target. Custom listeners and keyword-level
+browsing are out of scope for the current adapter.
 
 **Check runner readiness** probes — under the real execution
 account — the configured interpreter, Robot version, configured
@@ -1377,7 +1398,7 @@ on port 443 to Katalon.
   with that kind recorded. Arktos Cryosphere shows it; it does not
   retry around it and cannot repair the Katalon side.
 
-**Licensing modes (2.7.0).** A KRE runtime now declares a
+**Licensing modes.** A KRE runtime declares a
 **Licensing mode** — `online` (default; everything above applies),
 `offline`, or `private`:
 
@@ -1538,7 +1559,7 @@ needed) for them.
   empty scope after upgrade until an Administrator assigns
   projects — nothing is silently re-granted.
 
-### 7.1a Roles in detail (2.7.0)
+### 7.1a Roles in detail
 
 | Role | Label in the UI | What they can do — example |
 |---|---|---|
@@ -1556,30 +1577,50 @@ event (who, what, when).
 
 Operational rules: users are never hard-deleted while they own
 history — deactivate instead, preserving the audit trail. There is
-no self-service password reset in 2.7.0 (no mail integration); an
-admin performs resets. Every person must have their own account —
+no self-service password reset (no mail integration); an admin
+performs resets. Every person must have their own account —
 the audit trail is only meaningful when actions map to individuals.
 
 ### 7.2 Secrets **[verified]**
 
-**Administration → Settings → Credentials** stores `git` (HTTPS token / SSH key) and
-`runtime` (KRE licence / invocation secret) values. Values are
-encrypted at rest with a key held *outside* the database
-(`secret.key` in the instance dir — protect and back it up), are
-never re-displayed, never logged, and never exported; bindings and
-runtimes reference them by name only. Buildbot master API and
-worker-enrollment credentials are **system-managed** — provisioned by
-the platform (`coordinator-agent`) and protected from deletion.
+**Administration → Settings → Credentials** stores user-supplied `git`
+(HTTPS token / SSH key) and `runtime` (KRE licence / invocation secret)
+values, plus system-managed Buildbot orchestration and per-worker PB
+passwords. Values are encrypted at rest with a key held *outside* the
+database (`secret.key` in the instance dir — protect and back it up),
+are never re-displayed, never logged, and never exported; bindings,
+runtimes and runners reference them by name only. System-managed rows
+are provisioned by the platform and protected from manual deletion.
+Non-system credentials additionally carry authorization-scope grants:
+a grant may restrict use by project, runtime and runner, and dispatch
+checks the grant before credential material is delivered.
 
 ![Credentials — names only, values never shown](Screenshot-Doc/admin/secrets.png)
 
 ### 7.3 Worker authentication
 
-Portal↔coordinator API calls authenticate with the provisioned basic
-credential (§6.3). Worker processes authenticate their coordinator
-connection with the system-managed `coordinator-agent` credential;
-**Issue token** on the Infrastructure page issues worker enrollment
-tokens for `agent`-mode connections.
+Buildbot uses two distinct credential families; neither is an interactive
+user password:
+
+1. **Controller API credential.** The portal authenticates to the
+   loopback-only Buildbot REST API with the system-managed credential
+   referenced by the persisted `buildbot_credential_ref` setting. The
+   resolved value exists only in the encrypted secrets store and the
+   master's protected `secrets.json`; it is not shown in the UI.
+2. **Per-worker PB password.** Every remote Buildbot-worker target has a
+   deterministic worker name and its own password reference. Create the
+   target first, then use **Issue password** under Manage. The plaintext
+   password is shown once; copy it into the worker installer or worker
+   configuration immediately. Reissuing generates a new password, updates
+   the master configuration, and makes the old password unusable after
+   the reconfiguration is applied.
+
+SSH targets do not use a Buildbot password on the remote host. They use
+the SSH private-key credential reference configured on the target, plus
+the administrator-pinned host-key fingerprint. Host-key approval is a
+separate deliberate step after **Test connection** displays the key.
+
+![Infrastructure target rows and credential state](Screenshot-Doc/admin/infrastructure.png)
 
 ### 7.4 File permissions and TLS
 
@@ -2104,10 +2145,10 @@ execution history, worker connectivity and one non-destructive probe
 before declaring the migration complete. Retire legacy compatibility
 symlinks, the obsolete Linux account, or leftover ambiguous legacy trees
 only after the operator confirms nothing outside the installer still
-references them. This row is source/CI evidence: no live root-systemd
-Linux host or real Windows host migration rehearsal has been executed
-for the renamed 2.9.0 installers in the development environment, so the
-release acceptance pass must repeat it on the rebuilt packages.
+references them. This section is source/CI evidence, not a packaged
+platform rehearsal: do not claim the renamed installer migration as
+operationally accepted until the release acceptance evidence for the
+rebuilt packages is reviewed and any defects found there are resolved.
 
 ## 9. Evidence and storage maintenance
 
@@ -2159,11 +2200,13 @@ TO_INSTANCE_DIR=/var/lib/arktos-cryosphere \
   /opt/arktos-cryosphere/venv/bin/python -m testorchestrator evidence-prune --apply  # delete
 ```
 
-Output is JSON: `{"dry_run": …, "orphans": [...], "removed": [...]}`.
-Dry run lists managed directories no live execution references and
-deletes nothing. `--apply` removes only those listed orphans —
-directories referenced by any execution are never listed. Storage
-inspection is otherwise plain `du`/`find` under the managed roots.
+Output is JSON with `dry_run`, `orphans`, `removed` and a nested
+`tm_storage` integrity report. Dry run lists managed directories no live
+execution references and deletes nothing; TM downloaded-document cleanup
+is explicitly skipped in the dry-run report. `--apply` removes only those
+listed orphans — directories referenced by any execution are never
+listed. Storage inspection is otherwise plain `du`/`find` under the
+managed roots.
 
 ## 10. Troubleshooting
 
@@ -2175,7 +2218,7 @@ diagnostic commands is §21.
 | `403` immediately after install | Host allowlist — browse the configured alias, not a bare IP; or loopback-only gate still on (setup incomplete / `external_enabled` unset). |
 | `licence … warn` at install | Code expired/not-yet-valid (UTC dates), wrong product, or corrupted paste — the code is `TO1.<payload>.<signature>`. Warning only; the install still completes and the app is fully usable. |
 | `cannot resolve '<ref>'` on sync/import | Bad ref/branch on the binding, or a shallow worktree missing the object — re-sync. |
-| Coordinator `/api/v1/workers` → `503` | Coordinator's `--coordinator.advertise` address isn't bound/reachable — advertise an interface address, not a hostname that resolves elsewhere. |
+| Buildbot REST calls fail or time out | Confirm `arktos-cryosphere-buildbot-master` is active, the loopback REST endpoint in `buildbot_endpoint` matches the master (`http://127.0.0.1:8010` by default), and the system-managed `buildbot-api` credential was adopted. Do not expose the REST port externally. |
 | Remote run fails staging the workdir | Verify the target's configured workspace root exists and is writable for the worker account — `Test SSH Connection`/`Test runner` reports the failing stage. |
 | Execution `failed` with `Activation failed` in the run log | KRE licence/API key missing on the worker — environment problem, fix on the worker. Full licensing checklist + diagnosis order: §6.9. |
 | `rl_status=failed`, log shows `No module named 'reporting_labs'` | The vendored package is missing from the installed payload — reinstall the package (the installer copies `3rdparty/reporting_labs` and aborts loudly if any required payload file is absent), then **Regenerate**; original artifacts are untouched. |
@@ -2185,8 +2228,10 @@ diagnostic commands is §21.
 ## 10A. Status screens — what healthy and unhealthy look like
 
 Every screen below names what you should see, what it means, and what
-to do when it differs. Screenshots come from the reference install;
-the unhealthy states are staged deliberately.
+to do when it differs. Browser screens come from the seeded disposable
+2.9.0 documentation instances; unhealthy states are staged deliberately,
+and terminal frames are labelled illustrative renders rather than live
+shell transcripts.
 
 ### 10A.1 The infrastructure page
 
@@ -2245,12 +2290,13 @@ Offline checklist, in order:
 
 ```bash
 systemctl status arktos-cryosphere-web arktos-cryosphere-worker \
-    arktos-cryosphere-buildbot-master arktos-cryosphere-buildbot-local
+    arktos-cryosphere-buildbot-master arktos-cryosphere-buildbot-local \
+    arktos-cryosphere-buildbot-ssh
 ```
 
-![Terminal showing all four services active and green](shots/ad-status-systemd-ok.png)
+![Terminal showing all five services active and green](shots/ad-status-systemd-ok.png)
 
-Healthy: all four `active (running)`. If one is `inactive` or
+Healthy: all five `active (running)`. If one is `inactive` or
 `failed`, `journalctl -u <name> -n 50` shows why.
 
 ### 10A.5 Service status on Windows
@@ -2271,15 +2317,26 @@ If a task is stopped, right-click it → **Run**. If it stops again,
 open **Event Viewer → Windows Logs → Application** and look for the
 task or service name.
 
-## 11. Demonstrated worker flow used for these docs
+## 11. Documentation fixture boundary for worker and execution frames
 
-Every §6 step above ran on the isolated doc install:
-portal-served worker download (SHA-256 pin match) → extraction →
-registered execution target →
-portal dispatch with selector `map[kre:doc-demo]` → completed
-execution with returned JUnit/log/screenshot evidence and a
-reportingLabs report. The dispatched job used a **fixture** KRE
-stand-in — pipeline coverage, not licensed execution.
+The 2.9.0 overhaul images do **not** claim a licensed third-party test
+run. Populated infrastructure, execution and report frames come from
+disposable seeded documentation instances: worker rows, runtime rows,
+result rows, logs and report documents are synthetic examples arranged
+so the current interface can be shown safely. They demonstrate where the
+portal presents capacity, readiness, state, evidence and provenance;
+they are not acceptance evidence that a real Buildbot worker executed
+Katalon Runtime Engine, Node.js, Python, Postman, Bruno or GoogleTest.
+
+Terminal renderings are generated examples and are labelled as such in
+the Screenshot Index. They show the shape of a healthy command or status
+output, using synthetic names and paths. Measure your own installation
+with the commands in the runbooks rather than treating those values as
+expected capacity or network output.
+
+Licensed KRE execution still requires a valid Katalon licence or API key
+on the execution host. Nothing in these frames bypasses that requirement
+or substitutes for platform acceptance evidence.
 
 ## 12. Runbooks — step by step
 
@@ -2845,14 +2902,13 @@ be reachable from other machines. Example checks included.
 | portal → your git repositories | `22` or `443` outbound | a deploy key or token stored in **Credentials** | no — outbound only | press **Sync** on a binding and check the fetched SHA |
 | worker → the Katalon engine | none — a local program start | the Katalon licence living on the worker machine | never | run a small smoke suite |
 | portal → the evidence export repository | `22`/`443` outbound | the export credential from **Credentials** | no — outbound only | the test button in Reporting settings |
-| worker agent → the portal API | the portal's own port | a one-time token shown once at creation — only its fingerprint is stored | yes, from agent machines | the runner row shows a fresh heartbeat |
 
 Rules of thumb: only the HTTPS port(s) and the PB port
 must be reachable by *other machines*; everything else is loopback
-or outbound. Worker→portal and portal→coordinator are *initiated
-outbound* in both directions — no inbound listener is needed on a
-worker host except its optional health port (disable with
-`--worker.health-port=0`).
+or outbound. Remote workers initiate outbound connections to the controller's
+Buildbot PB port; the portal initiates outbound connections to Git,
+SSH targets and object storage. No inbound application listener is
+needed on a worker host.
 
 ## 16. Disaster recovery — full restore
 
@@ -2923,11 +2979,12 @@ and the Cheroot listener/certificate settings under **Network &
 certificates** (§4.9). If `TO_SECRET_KEY` differs, every user session
 is invalidated — nothing else breaks.
 
-**Worker reconnection**: workers re-register on their coordinator
-address automatically — update `--worker.coordinators` to the new
-host and restart them; runner records, tokens, and labels come back
-with the DB. A worker that stayed up through the outage resumes
-claiming once the coordinator returns.
+**Worker reconnection**: remote Buildbot workers reconnect outbound to
+the configured controller PB host/port automatically. Update that
+host or port in each worker's local configuration only when the
+controller moved, then restart the worker service. Runner records and
+per-worker password references come back with the database; a worker
+that stayed up through the outage reconnects when the master returns.
 
 ### 16.4 Verified restore evidence
 
@@ -2979,12 +3036,12 @@ restore; export publishes selected evidence to a repo; pruning
 |---|---|
 | take a worker offline safely | Click **Drain** on its runner row. New work stops; work already running finishes. Then stop the worker process. Example: drain before patching Windows. |
 | restart a worker during an active execution | The portal holds the lease while heartbeats continue. If the lease expires, the execution becomes **`UNKNOWN`** — it is never silently run twice. Inspect it and rerun manually. `UNKNOWN` still holds the runner capacity slot until resolved. |
-| restart the coordinator | Queued work is durable in the outbox. Workers reconnect and continue; running executions follow the same lease rule. |
+| restart the Buildbot master | Buildbot state is durable under the Buildbot home. Workers reconnect when the master returns; running executions follow the same lease/interruption evidence rules and are never silently duplicated. |
 | clean up a stale registration | A stopped worker shows an old last-seen heartbeat (over about two minutes means not live). Nothing is auto-purged — edit or delete the runner record deliberately. |
 | recover from interrupted result transfer | The worker keeps the run directory. Results stay `UNKNOWN` or `running` until transfer finishes or the lease expires — a partial transfer is never marked passed. |
 | replace a worker host | Drain → decommission → register the new runner (§12.1), reusing `kre=<label>` so runtimes rebind automatically. |
 | update the worker | Run the new bundled installer over the existing install. Identity and credentials are preserved, so no duplicate target appears. |
-| decommission a worker | Drain → stop → delete the runner record → remove the host's credentials file and `workspaces/`. Re-issuing the token revokes the old one (§12.1 step 2). |
+| decommission a worker | Drain → stop → delete the runner record → remove the host's credentials file and `workspaces/`. Re-issuing the worker password revokes the old one after reconfiguration (§12.1 step 2). |
 
 Not implemented: automatic worker updates, auto-drain on version
 mismatch, re-dispatch of `UNKNOWN` executions — each is a manual,
@@ -3041,9 +3098,9 @@ looks like — in plain words, with examples.
 | Secret | Where it lives | How you replace it | Does anything need a restart |
 |---|---|---|---|
 | Repository deploy key or token | in **Credentials**, encrypted under the master key | edit the credential; repositories pick it up at the next sync — example: rotate a leaked git token in one place and every binding heals | no |
-| Worker agent token | on the runner record — only its fingerprint is stored | press **Issue token** — the old token dies the moment the new one is generated | the worker restarts with the new token |
-| Job-runner credentials | `config/buildbot/secrets.json` plus internal references | reinstalling **keeps** them; rotate worker secrets with **Issue secret** in the Admin UI | job runner + web |
-| Katalon licence / API key | **only on the worker machine** — the portal never holds it, just the file path | replace it on the worker following Katalon's own documentation | the next run picks it up |
+| Buildbot worker PB password | encrypted in the secrets store and materialized only into the master's protected `secrets.json`; the runner row stores the reference | **Infrastructure → Manage → Issue password** — copy the one-time plaintext to the worker; the old password stops working when Buildbot reconfigures | worker reconnects with the new password; no portal restart |
+| Buildbot controller API credential | encrypted secrets-store row referenced by `buildbot_credential_ref`, materialized into the master's protected `secrets.json` | system-managed rotation/repair flow; do not paste it into user credentials or documentation | Buildbot master reconfigures; no manual edit of `secrets.json` |
+| Katalon licence / API key | either a scoped `runtime` credential in the encrypted store or a legacy credential file on the target, depending on the runtime configuration | rotate the referenced credential or replace the target-side file according to the configured licensing mode | the next run picks it up; already-running jobs are not rewritten |
 | TLS certificate | `data/certs/` plus the certificate settings | **Network & certificates** → generate or import → Apply — if the new setup breaks, it rolls back to the last working one by itself | applies in stages, no manual restart |
 | `TO_SECRET_KEY` | `web.env` | only if you accept that everyone is logged out at once — example: after a suspected leak | web |
 | `secret.key` | `data/secret.key` — **the master key for every stored secret** | there is no rotation — losing it means typing every credential in again, so it must be in every backup | n/a |
@@ -3112,10 +3169,10 @@ the next thing to check when the one before looks fine.
 | What you see | What to check, step by step |
 |---|---|
 | The portal does not open at all | is the web service running: `systemctl status arktos-cryosphere-web` → its recent log: `journalctl -u arktos-cryosphere-web -n 50` → is the port it should listen on free → are the certificates in `data/certs` still valid |
-| A worker does not appear in the list | is its process alive on the worker machine → can it reach the coordinator (`--worker.coordinators` host:port) → is its credentials file present and readable only by its user (0600) → is the runner row heartbeat stale (older than about 2 minutes) → read the worker log |
+| A worker does not appear in the list | is its process alive on the worker machine → can it reach the controller Buildbot PB host/port configured in the worker service → is its worker name/password correct → does the master log show an unauthorized or duplicate login → read the worker log and use **Test** on the runner row |
 | A job sits in `queued` forever | is dispatch held for licensing (**Administration → Licence** — the held queue needs a licence plus **Resume dispatch**) → is there a live worker whose label matches, for example `kre=<label>` → are the worker's slots full (concurrency on runner + runtime) → does the schedule's overlap policy block it |
 | Katalon stops before any test runs | is the executable path correct **on the worker** → are file permissions right → `Activation failed` means the worker's own Katalon licence is missing → the remote run log shows the exact exit |
-| Run finished but results are missing | look in the worker's run directory → transfer errors in coordinator/worker logs → the `remote-runs/` evidence folder → the execution row state (`UNKNOWN` means the transfer chain broke) |
+| Run finished but results are missing | look in the worker's run directory → transfer errors in Buildbot master/worker logs → the `remote-runs/` evidence folder → the execution row state (`UNKNOWN` means the transfer chain broke) |
 | reportingLabs report generation fails | `report_status` on the execution → the generation log → does `import reporting_labs` resolve from `payload/3rdparty/` → is the `reportinglabs_enabled` setting on → is the input evidence actually present |
 | An import cannot be confirmed | the candidate row's state → has the staging checkout expired → is a per-item decision waiting (duplicate/ambiguous) → importer errors in the operational log |
 | The disk is filling up | measure first: `du -sh data/*/` → expired candidates in `import-staging/` → workspaces on workers → old report generations `reporting-labs/gen-*` → journald size → `toctl evidence-prune` dry-run before any real prune |
@@ -3134,14 +3191,14 @@ the secret's **name**; the value is write-only through the UI.
 
 ### 22.2 Scope settings
 
-*New in 2.7.0.* Each secret carries a **scope** declaring where it
+Each secret carries a **scope** declaring where it
 may be used — for example only for git repository access, or only
 for SSH dispatch. Scope enforcement happens **at association time**:
 when you attach a secret to a binding, runtime or target, the product
 checks the secret's scope allows that use and refuses mismatches with
 a clear message.
 
-Secrets created before 2.7.0 carry a `migration_pending` marker until
+Secrets created before scope enforcement existed carry a `migration_pending` marker until
 an admin reviews and saves their scope. They keep working meanwhile —
 migration never breaks existing associations — but the admin UI lists
 them for review.
@@ -3161,8 +3218,6 @@ them for review.
 ---
 
 ## 23. Dependency preparation (`deps_prepare`) — security and operation
-
-*New in 2.7.0.*
 
 ### 23.1 What it is
 
@@ -3197,7 +3252,7 @@ The controls around that risk:
 ### 23.3 Where it applies
 
 - **Dispatch (running tests):** deps_prepare defaults ON for node
-  framework runs — the 2.7.0 behaviour existing users expect.
+  framework runs.
   `deps_prepare=false` in the run config turns it off for that run.
 - **Native Jest collection:** runs the same preparation, because the
   collection executes the framework tool which needs the dependencies.
@@ -3244,12 +3299,12 @@ left ambiguous:
 
 | Mode | What it means, in plain words | What you configure — example |
 |---|---|---|
-| `online` | Katalon checks the licence over the internet, against Katalon's own server | the API-key credential stored in **Credentials** — same as before 2.7.0 |
+| `online` | Katalon checks the licence over the internet, against Katalon's own server | the API-key credential stored in **Credentials** |
 | `offline` — shown in the UI as **offline — machine-bound .lic** | the engine uses real licence files Katalon issued for that machine — no internet needed | the `.lic` files placed on the runner itself — no API key at all |
 | `private` — shown in the UI as **private — API key + private license server** | the engine asks *your own* licence server instead of Katalon's | the server address, e.g. `https://licenses.example.com`, plus its credential |
 
-Existing runtimes created before 2.7.0 migrate to `online` unchanged
-— their behaviour is identical.
+Runtimes created before licensing modes existed migrate to `online`
+unchanged — their behaviour is identical.
 
 ### 24.2 Licensed-key exposure statement
 
@@ -3262,14 +3317,14 @@ Existing runtimes created before 2.7.0 migrate to `online` unchanged
 >
 > Consequently:
 >
-> - 2.7.0 ships a **dispatch pre-flight guard** that blocks any
+> - Current builds ship a **dispatch pre-flight guard** that blocks any
 >   execution that would present the licensed key on a target, before
 >   anything is staged — the exposure cannot recur through the product.
-> - The **licensed acceptance cells were not run** for this release:
->   the SSH-credentialed cell, the POSIX private-license-server cell,
->   and the two-session overlap cell remain **blocked by owner
->   decision**. Their blockage is deliberate and documented in the
->   release notes and the acceptance ledger.
+> - The **licensed acceptance cells were not run** in that historical
+>   acceptance cycle: the SSH-credentialed cell, the POSIX
+>   private-license-server cell, and the two-session overlap cell remain
+>   **blocked by owner decision** in the documented lineage. This is not
+>   live licensed-KRE acceptance evidence for 2.9.0.
 > - Any deployment that needs live KRE execution must resolve the
 >   license exposure with Katalon first — the guard stays in place
 >   regardless.
@@ -3359,7 +3414,7 @@ per-project (§B.1). Empty means the system default.
 The secrets page lists secret names — never values. **Store
 encrypted** saves a new secret: name, kind, value (write-only).
 **Save scope** records where the secret may be used (§8.2) — secrets
-created before 2.7.0 show `migration_pending` until their scope is
+created before scope enforcement existed show `migration_pending` until their scope is
 reviewed and saved here.
 
 ### 25.6 Runtime wizard
@@ -3668,12 +3723,12 @@ downloads also verify the recorded SHA-256 before content is served. Object
 retrieval is staged through a bounded temporary file under the instance — not
 in a report directory — and the temporary file is removed after the response.
 
-| Provider choice | Protocol used in 2.8.0 | Validation boundary |
+| Provider choice | Protocol used | Validation boundary |
 |---|---|---|
 | Amazon S3 | S3 API through the approved bundled `boto3`/`botocore` dependency; standard AWS endpoint unless an advanced endpoint override is set | **[code/CI]** implemented and dependency-gated; live AWS provider acceptance is **not** claimed in this manual |
 | Microsoft Azure Blob Storage | Azure Blob REST API with account-key Shared Key or SAS authentication — **not** S3 endpoint substitution | emulator-level acceptance was performed with Azurite during development; live Azure acceptance is **not** claimed |
 | Google Cloud Storage | Cloud Storage XML interoperability endpoint through the S3 machinery, path-style, with HMAC `access_key:secret_key` credentials | **[code/CI]** implemented; live Google Cloud acceptance is **not** claimed |
-| Other (Manual) | Explicit S3-compatible endpoint, bucket, addressing, region, credential reference, and optional custom CA | **[doc-env]** demonstrated below against **SeaweedFS 4.55**, the S3 stand-in recorded in the release lineage; this is not universal S3-compatibility proof |
+| Other (Manual) | Explicit S3-compatible endpoint, bucket, addressing, region, credential reference, and optional custom CA | **[doc-env]** current 2.9.0 UI frames use a synthetic endpoint; historical SeaweedFS/MinIO probe evidence is documented as lineage, not universal compatibility proof |
 
 The release-lineage S3 simulation is **SeaweedFS 4.55**. It is a useful
 S3-compatible stand-in because it can run isolated on loopback with a disposable
@@ -3701,17 +3756,20 @@ Before opening the project storage form:
 4. If the endpoint uses a private or disposable CA, copy the CA **public
    certificate bundle** (PEM) into an administrator-approved artifact root on
    the Arktos Cryosphere host. The CA private key does not belong there.
-5. Store the credential in the secret store. For S3/SeaweedFS the value format
-   is exactly `access_key:secret_key`. In the 2.8.0 credential UI there is no
-   object-storage-specific kind label; the user-managed Git/HTTPS credential
-   kind accepts this colon-separated opaque value. Do not misuse KRE runtime or
-   license entries. The form stores only the reference name — never the value.
+5. Store the credential in **Administration → Settings → Credentials**. The
+   artifact-store backend resolves the reference by secret **name**; the secret
+   kind label is not parsed as an object-storage protocol. Use the user-managed
+   secret kind your organization assigns to opaque service credentials. For
+   S3-compatible storage and Google HMAC interoperability the stored value must
+   be exactly `access_key:secret_key`; for Azure use the account key or SAS
+   token required by the selected authentication mode. Never paste the value
+   into the project storage form.
 
-![Store the synthetic object credential by reference name](shots/ad28-storage-s3-secret.png)
+![Object-storage destination rows showing the masked credential reference](shots/ad28-storage-s3-secret.png)
 
-In this captured example the credential reference is `docs-s3-seaweed` and the
-stored value is a disposable synthetic pair. The dots in the password field are
-browser masking; the value is never displayed after saving.
+In the current 2.9.0 documentation instance the seeded reference is
+`docs-s3-credential`. The row displays only the masked reference; the value is
+never displayed after saving.
 
 ### 31.3 Field reference — S3-compatible storage
 
@@ -3719,16 +3777,16 @@ Navigate to **Projects →** open the project **→ Results & Artifacts → Add
 storage**. Select **Object storage (cloud)**, then choose the provider. For an
 S3-compatible simulator or service choose **Other (Manual)**.
 
-| Field | What to enter — example | Operational notes |
+| Field | Documentation example | Operational notes |
 |---|---|---|
-| Display name | `SeaweedFS simulation store` | A UI label only; use a name operators recognize. |
-| Endpoint | `https://s3.storage.example.com` | HTTPS endpoint of the S3-compatible service. Do not embed username/password in the URL. In the isolated capture it was `https://localhost:19443`. |
-| Bucket | `to-docs-artifacts` | Must already exist and be writable by the credential. |
-| Key prefix | `testorchestrator/docs-demo/` | A prefix **inside the bucket**, not a local filesystem path. Use a prefix per system, environment, or tenant when sharing a bucket. |
-| Region | `us-east-1` | Required by some implementations for request signing. Use the value required by the service; SeaweedFS accepted `us-east-1` in the capture. |
-| Credential reference | `docs-s3-seaweed` | Secret-store **name**. The resolved value must be `access_key:secret_key`. Never paste the secret value here. |
-| Path-style addressing | enabled for the SeaweedFS loopback example | Path-style uses `https://endpoint/bucket/key`. Leave it off when the service requires virtual-host style `https://bucket.endpoint/key`. Many loopback/compatible services are easier to reach with path-style because `bucket.localhost` does not resolve. |
-| Custom CA bundle | PEM path inside an approved artifact root | Required only when the endpoint certificate chains to a private/disposable CA. TLS verification is always on; this chooses **which** CA is trusted, never whether verification happens. |
+| Display name | `Documentation object storage` | A UI label only; use a name operators recognize. |
+| Endpoint | `https://s3.example.invalid` | HTTPS endpoint of the S3-compatible service. Do not embed username/password in the URL. `.invalid` is deliberate documentation syntax — replace it with your real endpoint. |
+| Bucket | `arktos-evidence-docs` | Must already exist and be writable by the credential. |
+| Key prefix | `manual-capture` | A prefix **inside the bucket**, not a local filesystem path. Use a prefix per system, environment, or tenant when sharing a bucket. |
+| Region | `eu-central-1` | Required by some implementations for request signing. Use the value required by the service. |
+| Credential reference | `docs-s3-credential` | Secret-store **name**. The resolved S3 value must be `access_key:secret_key`. Never paste the secret value here. |
+| Path-style addressing | enabled in the example | Path-style uses `https://endpoint/bucket/key`. Leave it off when the service requires virtual-host style `https://bucket.endpoint/key`. Many loopback/compatible services are easier to reach with path-style because `bucket.localhost`-style names do not resolve. |
+| Custom CA bundle | `/var/lib/arktos/evidence/tls/example-ca.pem` | Required only when the endpoint certificate chains to a private/disposable CA. TLS verification is always on; this chooses **which** CA is trusted, never whether verification happens. The path must be inside an approved artifact root. |
 
 For **Amazon S3**, enter the bucket and region, optional key prefix, credential
 reference, optional endpoint override, and optional custom CA. If the reference
@@ -3740,61 +3798,62 @@ HMAC credential reference. For **Azure**, use the Azure endpoint, container,
 authentication mode, and matching account-key or SAS credential reference — do
 not enter an S3 endpoint.
 
-![Choose object storage and enter the SeaweedFS simulation destination](shots/ad28-storage-s3-form.png)
+![Manual S3-compatible object-storage form filled with synthetic example values](shots/ad28-storage-s3-form.png)
 
 ![Credential reference, path-style addressing, custom CA, scope, and test/save controls](shots/ad28-storage-s3-advanced.png)
 
-### 31.4 Step-by-step SeaweedFS 4.55 simulation example **[doc-env]**
+### 31.4 Step-by-step configuration and validation
 
-The captured example used the verified final 2.8.0 Linux installation and an
-isolated SeaweedFS 4.55 server on loopback. Names, credentials, bucket, and CA
-were synthetic. It demonstrates the same administrator clicks used for a real
-S3-compatible endpoint; it is not a recommendation to run SeaweedFS on the
-portal host in production.
+The following procedure is current for 2.9.0. The screenshots use synthetic
+names and an intentionally non-routable `.invalid` endpoint in a disposable
+seeded instance; they demonstrate the exact controls without exposing a real
+service or credential. Historical release-lineage network probes against
+SeaweedFS, Azurite, and MinIO remain evidence for the backend protocol path,
+but they are not the source of these 2.9.0 UI frames.
 
-1. In the object service, create bucket `to-docs-artifacts`.
-2. Create a least-privilege synthetic access pair. In the capture the secret
-   value had the form `access_key:secret_key`; it is intentionally not repeated
-   here.
-3. Open **Administration → Settings → Credentials**, choose **Store credential**, enter
-   reference name `docs-s3-seaweed`, store the value, and save. Use the
-   user-managed credential kind that accepts colon-separated opaque values as
-   described in §31.2.
-4. Open **Projects → S3 Documentation Demo → Results & Artifacts**.
-5. Choose **Add storage → Object storage (cloud)**.
-6. Leave provider **Other (Manual)** selected.
-7. Enter display name `SeaweedFS simulation store`, endpoint
-   `https://localhost:19443`, bucket `to-docs-artifacts`, prefix
-   `testorchestrator/docs-demo/`, region `us-east-1`, and credential reference
-   `docs-s3-seaweed`.
-8. Enable **path-style addressing**. The isolated simulator endpoint is a
-   loopback host; virtual-host-style addressing would require a resolvable
-   `bucket.localhost`-style name and is not the demonstrated path.
-9. Enter the custom CA bundle path. In the isolated capture it was a PEM file
-   inside that instance's approved artifact root. In production, use your own
-   approved artifact root, for example a root under the configured artifact
-   storage directory — do not copy the example path blindly.
-10. Click **Test connection**. This probes the **unsaved** form values: bucket
-    reachability, authentication, temporary object write, read-back/content
-    verification, and temporary object delete. It does not save the destination,
-    create the bucket, or alter existing artifacts.
+1. In the object service, create the bucket or container and a least-privilege
+   credential with write, read, and delete permission in the intended prefix.
+2. Open **Administration → Settings → Credentials**, choose **Store
+   credential**, enter a reference name such as `docs-s3-credential`, store the
+   value, and save. Confirm the value format required by your provider before
+   leaving the page; it cannot be displayed afterward.
+3. Open **Projects →** the target project **→ Results & Artifacts**.
+4. Choose **Add storage → Object storage (cloud)**.
+5. Select the provider. Choose **Other (Manual)** for an S3-compatible service
+   that is not one of the named cloud providers.
+6. Enter the display name, endpoint, bucket, optional prefix, region required
+   by the service, credential reference, addressing mode, and optional custom
+   CA bundle. The form shows **Step 3 — Access scope**: the destination is
+   scoped to the open project, and only that project's new executions write to
+   it.
+7. Click **Test connection**. This probes the **unsaved** form values: bucket
+   reachability, authentication, temporary object write, read-back/content
+   verification, and temporary object delete. It does not save the destination,
+   create the bucket, or alter existing artifacts. Correct every red row and
+   test again; do not save a destination you cannot validate unless you are
+   deliberately staging configuration and understand that new writes may fail.
+8. If the checklist passes, re-enter or retain the same values and click **Save
+   destination**. Saving validates again and then records the destination.
+9. Confirm the destination row shows the expected provider, endpoint/bucket
+   summary, masked credential reference, validation timestamp, and intended
+   active/inactive state. Use **Activate** or **Deactivate** deliberately —
+   the first active non-retired row is the effective destination for new writes.
 
-![Successful write/read/delete probe against the SeaweedFS simulation](shots/ad28-storage-s3-test.png)
+![Saved object-storage destination row with validation timestamp and masked reference](shots/ad28-storage-s3-test.png)
 
-11. If every row is green, click **Save destination**. Saving probes again and
-    then records the destination. Re-enter the form if necessary — the test
-    action intentionally does not retain the unsaved destination.
-12. Confirm the row shows the destination as active, provider **Other
-    (Manual)**, masked credential reference, and a validation timestamp.
+10. After the next real execution, open the execution detail page and download
+    one stored artifact. The download path verifies the recorded SHA-256 before
+    serving content. If you inspect the bucket externally, object keys must
+    start with the configured prefix followed by the project/execution/attempt
+    path. Do not edit those objects outside the product.
 
-![Saved and validated S3-compatible destination](shots/ad28-storage-s3-saved.png)
+![Destination list showing local and object storage states](shots/ad28-storage-s3-saved.png)
 
-Successful outcome: the checklist passes, the save message says the probe
-passed, and the destination becomes the effective target for that project's new
-executions. The temporary probe object is deleted. After the next real run,
-confirm artifact download from the execution page; if you inspect the bucket
-externally, object keys must start with the configured prefix followed by the
-project/execution/attempt path. Do not edit those objects outside the product.
+Successful outcome: the checklist passes, the save message says validation
+passed, and the destination is available for the project's new executions. The
+temporary probe object is deleted. If activation is intentional, the row becomes
+the effective target for new writes; historical artifacts remain in their
+original destination.
 
 ### 31.5 TLS, credential scope, and access control
 
@@ -3810,7 +3869,7 @@ project/execution/attempt path. Do not edit those objects outside the product.
   Only that project's new executions write there. Project/edit authorization is
   therefore part of the security boundary: do not grant storage-edit rights to
   users who should not choose where evidence is written.
-- The credential value remains centralized and masked. In 2.8.0 object-store
+- The credential value remains centralized and masked. Object-store
   resolution does not add a separate object-storage-specific secret-scope
   enforcement dimension beyond the project destination boundary. Compensate by
   using dedicated least-privilege keys per bucket/prefix, restricting project
@@ -3865,7 +3924,7 @@ project/execution/attempt path. Do not edit those objects outside the product.
 - Do not manually move, rename, or rewrite objects under the prefix. Keys,
   sizes, and hashes are part of retrieval integrity.
 
-### 31.8 Limitations in 2.8.0
+### 31.8 Limitations
 
 - One destination is effectively selected for new writes per project. Keep one
   active row; additional rows should be inactive unless deliberately staged.
@@ -4370,7 +4429,7 @@ rewrite either backfill manually.
 
 ---
 
-## Reports operations (2.8.0)
+## Reports operations
 
 Saved report definitions are private by default or shared with all
 signed-in users; sharing is never anonymous. Admins can edit or delete any

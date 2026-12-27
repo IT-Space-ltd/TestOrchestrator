@@ -131,6 +131,55 @@ def test_manual_capture_script_drives_seeded_documentation_instance():
         "TO_INSTANCE_DIR" in script
 
 
+def _embedded_image_references():
+    for manual_path in (USER_MANUAL, ADMIN_MANUAL):
+        text = _text(manual_path)
+        for ref in re.findall(r"!\[[^\]]*\]\(([^)]+)\)", text):
+            yield manual_path.name, ref
+
+
+def test_complete_manual_overhaul_provenance_covers_every_embedded_image():
+    """T124: no pre-overhaul screenshot may remain embedded in either manual."""
+    manifest_path = (ROOT / "Manuals-Doc" / "shots" /
+                     "t124-manual-overhaul-manifest.json")
+    assert manifest_path.is_file(), "complete-overhaul capture manifest missing"
+    import json
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest.get("overhaul_id") == "2026-12-27-complete-manual-overhaul"
+    assert manifest.get("captured_at", "").startswith("2026-12-27")
+    frames = {row.get("file"): row for row in manifest.get("frames", [])}
+    references = set(_embedded_image_references())
+    assert references, "manual image inventory unexpectedly empty"
+    missing = sorted(ref for _manual, ref in references if ref not in frames)
+    assert not missing, f"embedded images without overhaul provenance: {missing}"
+    for _manual, ref in sorted(references):
+        row = frames[ref]
+        path = ROOT / "Manuals-Doc" / ref
+        assert path.is_file(), ref
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        assert row.get("sha256") == digest, ref
+        assert row.get("capture_kind") in {
+            "browser", "generated-terminal", "generated-report",
+            "generated-diagram-verified", "generated-illustration"}, (
+            ref, row.get("capture_kind"))
+        assert row.get("current_ui") is True, ref
+
+
+def test_manual_overhaul_removes_stale_capture_and_version_claims():
+    user = _text(USER_MANUAL)
+    admin = _text(ADMIN_MANUAL)
+    assert "running the 2.7.0 release codebase" not in user
+    assert "2.9.0 complete manual overhaul" in user
+    assert "current 2.9.0 interface" in user
+    assert "pre-rename" not in user.lower()
+    assert "old-version screenshot" not in admin.lower()
+    for phrase in (
+        "Arktos Firn", "Arktos Drumlin", "pytest", "Robot Framework",
+        "Postman", "Bruno", "Jest", "workspace switcher",
+    ):
+        assert phrase in user
+
+
 def test_dataflow_diagram_sources_embedded_and_pngs_indexed():
     admin = _text(ADMIN_MANUAL)
     index = _text(SCREENSHOT_INDEX)
@@ -175,3 +224,68 @@ def test_dataflow_diagram_sources_embedded_and_pngs_indexed():
     assert "Mermaid 10.9.5" in index
     assert "Playwright" in index
     assert "mermaid-cli" not in index
+
+
+def test_complete_overhaul_capture_pipeline_and_license_states_are_distinct():
+    script = _text(ROOT / "Manuals-Doc" / "capture" /
+                   "capture_manual_overhaul.py")
+    for phrase in (
+        "_capture_empty_instance", "_capture_populated_instance",
+        "_seed_documentation_license", "Documentation-Capture-12345!",
+        "capture=licensed", "capture=first-empty",
+        "generated-diagram-verified", "generated-illustration",
+        "t124-manual-overhaul-manifest.json",
+    ):
+        assert phrase in script
+
+
+def test_overhaul_generated_terminal_examples_use_current_names_and_commands():
+    script = _text(ROOT / "Manuals-Doc" / "capture" /
+                   "capture_manual_overhaul.py")
+    for phrase in (
+        "arktos-cryosphere-2.9.0-linux-x86_64.tar.gz",
+        "arktos-cryosphere-buildbot-ssh.service",
+        "ArktosCryosphereBuildbotMaster",
+        "toctl backup --to /var/backups/testorchestrator",
+        "python -m testorchestrator evidence-prune",
+        "not a captured installer log",
+    ):
+        assert phrase in script
+    assert "arktos-cryosphere-2.9.0-linux-amd64" not in script
+    assert "Arktos Cryosphere Portal              Running" not in script
+    assert "--older-than 365d" not in script
+
+    import json
+    manifest = json.loads((ROOT / "Manuals-Doc" / "shots" /
+                           "t124-manual-overhaul-manifest.json")
+                          .read_text(encoding="utf-8"))
+    frames = {row["file"]: row for row in manifest["frames"]}
+    licensed = frames["Screenshot-Doc/user/login.png"]
+    unsupported = frames["Screenshot-Doc/user/login-unsupported.png"]
+    assert licensed["capture_kind"] == unsupported["capture_kind"] == "browser"
+    assert licensed["sha256"] != unsupported["sha256"]
+    assert frames["shots/um-first-run-02.png"]["sha256"] == licensed["sha256"]
+
+
+def test_print_edition_rendering_omits_mermaid_source_dumps(tmp_path):
+    """Print HTML remains derivable from source without ignored artifacts."""
+    import importlib.util
+
+    builder_path = ROOT / "Manuals-Doc" / "build_manual_pdfs.py"
+    spec = importlib.util.spec_from_file_location("build_manual_pdfs", builder_path)
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    for stem in ("User-Manual", "Admin-Manual"):
+        source_path = ROOT / "Manuals-Doc" / f"{stem}.md"
+        output = tmp_path / f"{stem}.print.html"
+        builder.render(source_path, output, stem)
+        rendered = output.read_text(encoding="utf-8")
+        source = _text(source_path)
+        assert "2.9.0 complete manual overhaul" in rendered
+        assert '<img' in rendered
+        assert "current 2.9.0 interface" in rendered or stem == "Admin-Manual"
+        # Mermaid diagram sources remain in Markdown for the web view but the
+        # print edition carries their rendered PNG copies, not raw graph code.
+        if "```mermaid" in source:
+            assert "flowchart LR" not in rendered
+            assert "flowchart TD" not in rendered

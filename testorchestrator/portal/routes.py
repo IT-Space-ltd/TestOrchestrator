@@ -4385,7 +4385,7 @@ def _execution_config_key(execution):
             config.get("runner_id", ""), config.get("runtime_id", ""))
 
 
-def _latest_release_executions(runs):
+def _latest_release_executions_by_config(runs):
     """Latest run per target and execution configuration."""
     latest_by_path = {}
     for execution in runs:
@@ -4472,7 +4472,7 @@ def release_detail(release_id):
         Execution.created_at.desc()).all()
     # Scope summary differs from historical totals: a pass under one
     # profile/runtime must not mask a failure under another.
-    latest_by_path = _latest_release_executions(runs)
+    latest_by_path = _latest_release_executions_by_config(runs)
     scope_rows, unexecuted, unavailable = _release_scope_rows(
         items, latest_by_path)
     avail = _available_release_collections(release.project_id)

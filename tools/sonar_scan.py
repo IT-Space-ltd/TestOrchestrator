@@ -12,16 +12,17 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
 import time
+import zipfile
 from collections import Counter, deque
 from pathlib import Path
 
-DEFAULT_EXTENSION = os.path.expanduser(
-    "~/.devin/extensions/sonarsource.sonarlint-vscode-6.5.0-linux-x64"
-)
+SONARLINT_EXTENSION_ROOT = Path.home() / ".devin" / "extensions"
+SONARLINT_EXTENSION_PATTERN = "sonarsource.sonarlint-vscode-*"
 DEFAULT_OUTPUT = ".devin/verification/sonar-results.json"
 DEFAULT_BASELINE = "tools/sonar-baseline.json"
 MAJOR_THRESHOLD = 2
@@ -47,6 +48,29 @@ def file_uri(path):
     return Path(path).resolve().as_uri()
 
 
+def extension_version_key(path):
+    match = re.search(r"sonarlint-vscode-(\d+(?:\.\d+)*)(?:-|$)", Path(path).name)
+    if not match:
+        return ()
+    return tuple(int(part) for part in match.group(1).split("."))
+
+
+def resolve_extension(explicit=None):
+    if explicit:
+        extension = Path(explicit).expanduser()
+        if not extension.is_dir():
+            raise ScanError(f"SonarLint extension directory does not exist: {extension}")
+        return extension
+    root = Path(SONARLINT_EXTENSION_ROOT).expanduser()
+    candidates = [
+        path for path in root.glob(SONARLINT_EXTENSION_PATTERN)
+        if path.is_dir() and (path / "server" / "sonarlint-ls.jar").is_file()
+    ]
+    if not candidates:
+        raise ScanError(f"no SonarLint VSCode language server installation found under {root}")
+    return max(candidates, key=lambda path: (extension_version_key(path), path.name))
+
+
 def find_java(extension):
     jre_root = Path(extension) / "jre"
     if not jre_root.is_dir():
@@ -57,11 +81,38 @@ def find_java(extension):
     return candidates[0]
 
 
-def analyzer_path(extension):
-    path = Path(extension) / "analyzers" / "sonarpython.jar"
-    if not path.is_file():
-        raise ScanError(f"missing SonarPython analyzer: {path}")
-    return path
+def ondemand_python_version(server):
+    try:
+        with zipfile.ZipFile(server) as archive:
+            properties = archive.read("ondemand/plugins.properties").decode("utf-8")
+    except (OSError, KeyError, UnicodeDecodeError, zipfile.BadZipFile):
+        return None
+    for line in properties.splitlines():
+        key, separator, value = line.partition("=")
+        if separator and key.strip() == "python.plugin.version":
+            return value.strip() or None
+    return None
+
+
+def cached_ondemand_python_analyzer(server):
+    version = ondemand_python_version(server)
+    if not version:
+        return None
+    path = (
+        Path.home() / ".sonarlint" / "storage" / "ondemand-plugins" / "python" /
+        version / f"sonar-python-plugin-{version}.jar"
+    )
+    return path if path.is_file() else None
+
+
+def analyzer_arguments(extension):
+    legacy = Path(extension) / "analyzers" / "sonarpython.jar"
+    if legacy.is_file():
+        return ["-analyzers", str(legacy)]
+    cached = cached_ondemand_python_analyzer(server_path(extension))
+    if cached is not None:
+        return ["-analyzers", str(cached)]
+    return []
 
 
 def server_path(extension):
@@ -104,11 +155,9 @@ class LspClient:
         self.workspace = workspace
         java = find_java(extension)
         server = server_path(extension)
-        analyzer = analyzer_path(extension)
         command = [
             str(java), "-Xmx768m", "-jar", str(server), "-stdio",
-            "-analyzers", str(analyzer),
-        ]
+        ] + analyzer_arguments(extension)
         self.process = subprocess.Popen(
             command,
             stdin=subprocess.PIPE,
@@ -612,10 +661,11 @@ def resolve_scan_files(workspace, explicit_files):
 def command_scan(args):
     workspace = Path(args.workspace).resolve()
     files = resolve_scan_files(workspace, args.file)
+    extension = resolve_extension(args.extension)
     diagnostics, errors = scan_files(
         workspace,
         files,
-        Path(args.extension).expanduser(),
+        extension,
         timeout_per_file=args.timeout_per_file,
         settle=args.settle,
         progress=args.progress,
@@ -626,7 +676,7 @@ def command_scan(args):
         files,
         diagnostics,
         errors,
-        Path(args.extension).expanduser(),
+        extension,
     )
     print_scan_summary(diagnostics, errors)
     print(f"sonar scan artifact: {args.output}")
@@ -665,7 +715,7 @@ def command_check(args):
 
 def add_scan_arguments(parser):
     parser.add_argument("--workspace", default=".")
-    parser.add_argument("--extension", default=DEFAULT_EXTENSION)
+    parser.add_argument("--extension", default=None)
     parser.add_argument("--output", default=DEFAULT_OUTPUT)
     parser.add_argument("--timeout-per-file", type=float, default=90.0)
     parser.add_argument("--settle", type=float, default=1.0)

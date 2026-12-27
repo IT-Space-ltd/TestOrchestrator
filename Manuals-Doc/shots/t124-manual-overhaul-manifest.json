@@ -1,0 +1,1023 @@
+{
+  "overhaul_id": "2026-12-27-complete-manual-overhaul",
+  "captured_at": "2026-12-27T19:36:48Z",
+  "base": "disposable seeded documentation instances",
+  "provenance": {
+    "head": "cbd9931783444316048a7ab36f8be0857fd2386c",
+    "dirty": true
+  },
+  "viewport": "1366x850",
+  "theme": "light",
+  "frame_count": 112,
+  "frames": [
+    {
+      "file": "Screenshot-Doc/admin/architecture-diagram.png",
+      "capture_kind": "generated-diagram-verified",
+      "url": "Screenshot-Doc/admin/architecture-diagram.mmd",
+      "status": 200,
+      "sha256": "817ca54f0ca36e0833c825ba405b91936ecf633b86922dfefae92ea505ea4860",
+      "current_ui": true,
+      "note": "generated explanatory asset re-verified against current source; not application chrome"
+    },
+    {
+      "file": "Screenshot-Doc/admin/audit-integrity-flow.png",
+      "capture_kind": "generated-diagram-verified",
+      "url": "Screenshot-Doc/admin/audit-integrity-flow.mmd",
+      "status": 200,
+      "sha256": "d69dd81882dff4082c8d1667383add1dcafb079565a762015c8bc9fac855fefa",
+      "current_ui": true,
+      "note": "generated explanatory asset re-verified against current source; not application chrome"
+    },
+    {
+      "file": "Screenshot-Doc/admin/dataflow-diagram.png",
+      "capture_kind": "generated-diagram-verified",
+      "url": "Screenshot-Doc/admin/dataflow-diagram.mmd",
+      "status": 200,
+      "sha256": "d048de21457e233bd1cb59abf4c36613b9866578fd50469c77acf55b0bcf7d2b",
+      "current_ui": true,
+      "note": "generated explanatory asset re-verified against current source; not application chrome"
+    },
+    {
+      "file": "Screenshot-Doc/admin/dr-restored-executions.png",
+      "capture_kind": "browser",
+      "url": "/executions",
+      "status": 200,
+      "sha256": "706d9e570c1869185ac71e347994aefb3633e40e135eb0308c9263b9771ec3a9",
+      "current_ui": true,
+      "note": "execution history after restore"
+    },
+    {
+      "file": "Screenshot-Doc/admin/dr-restored-release.png",
+      "capture_kind": "browser",
+      "url": "/releases/d60da056430442e0a07055836f798503",
+      "status": 200,
+      "sha256": "d63a9b69145ec9b3d8ca2017c18944ae66b416ad7db3fc7e2100b452afb785ed",
+      "current_ui": true,
+      "note": "release after restore"
+    },
+    {
+      "file": "Screenshot-Doc/admin/evidence-prune.png",
+      "capture_kind": "generated-terminal",
+      "url": "generated-static-evidence",
+      "status": 200,
+      "sha256": "8d26baa719bcf8c982117dd09e7fc2f12755ecd71165f1685aba878fff69956b",
+      "current_ui": true,
+      "note": "synthetic terminal/report render inside the capture pipeline"
+    },
+    {
+      "file": "Screenshot-Doc/admin/health.png",
+      "capture_kind": "browser",
+      "url": "/system/health",
+      "status": 200,
+      "sha256": "8c27f9750a7665b634231e1bf79f8432bba7a6961a2247d519fa3cc8fee7c146",
+      "current_ui": true,
+      "note": "system health"
+    },
+    {
+      "file": "Screenshot-Doc/admin/infrastructure.png",
+      "capture_kind": "browser",
+      "url": "/system/infrastructure",
+      "status": 200,
+      "sha256": "6a58b8acf47b019d747e07ba658eb865a91253facfa0938b31acb6c9da131567",
+      "current_ui": true,
+      "note": "populated worker and runtime inventory"
+    },
+    {
+      "file": "Screenshot-Doc/admin/install-bootstrap.png",
+      "capture_kind": "browser",
+      "url": "/login forced password change",
+      "status": 200,
+      "sha256": "258de794216f0d4df7ae8fd05a51cd1d183ddc6111b72ac60999edefb0819859",
+      "current_ui": true,
+      "note": "bootstrap account forced-password state"
+    },
+    {
+      "file": "Screenshot-Doc/admin/install-dashboard.png",
+      "capture_kind": "browser",
+      "url": "/",
+      "status": 200,
+      "sha256": "b0f2138a7adef43ded64d2389e57f4d991e44c33fc1debdb571c80f9320270e0",
+      "current_ui": true,
+      "note": "fresh empty disposable installation"
+    },
+    {
+      "file": "Screenshot-Doc/admin/install-health.png",
+      "capture_kind": "browser",
+      "url": "/system/health",
+      "status": 200,
+      "sha256": "70ca307d2ab94317492ad9271fb6f30420e485f8de9c409b8f01f99dcd2967b9",
+      "current_ui": true,
+      "note": "fresh empty disposable installation"
+    },
+    {
+      "file": "Screenshot-Doc/admin/install-infrastructure.png",
+      "capture_kind": "browser",
+      "url": "/system/infrastructure",
+      "status": 200,
+      "sha256": "4ff428260640917f4cd0d015bc127ac17cee84a3724227ab15a931378ff7f084",
+      "current_ui": true,
+      "note": "fresh empty disposable installation"
+    },
+    {
+      "file": "Screenshot-Doc/admin/install-transcript.png",
+      "capture_kind": "generated-terminal",
+      "url": "generated-static-evidence",
+      "status": 200,
+      "sha256": "6775b6a06f5f962a0538e5b7e01e6fe115198eefe87ff858f2a54cd356316f01",
+      "current_ui": true,
+      "note": "synthetic terminal/report render inside the capture pipeline"
+    },
+    {
+      "file": "Screenshot-Doc/admin/install-users.png",
+      "capture_kind": "browser",
+      "url": "/system/users",
+      "status": 200,
+      "sha256": "ec2599cd27c4a6f104890d263c58756de773d1f4ddc9a2a65cbb31cc75177d3a",
+      "current_ui": true,
+      "note": "fresh empty disposable installation"
+    },
+    {
+      "file": "Screenshot-Doc/admin/licence.png",
+      "capture_kind": "browser",
+      "url": "/system/licence",
+      "status": 200,
+      "sha256": "ae09168bcaf43f87a9a4b7974eef8b9c9e84a95b68f52ccd76b7f2e5ba6c8e48",
+      "current_ui": true,
+      "note": "licence administration with synthetic documentation licence"
+    },
+    {
+      "file": "Screenshot-Doc/admin/network.png",
+      "capture_kind": "browser",
+      "url": "/system/network",
+      "status": 200,
+      "sha256": "9baf98ac9a8ed24fcc1cd92598940132de83dd1f231c5cd09cea292f43e7cd09",
+      "current_ui": true,
+      "note": "network and certificate settings"
+    },
+    {
+      "file": "Screenshot-Doc/admin/report-export-flow.png",
+      "capture_kind": "generated-diagram-verified",
+      "url": "Screenshot-Doc/admin/report-export-flow.mmd",
+      "status": 200,
+      "sha256": "36d773845459b100be987333ebf63cd267a4def0fe8fc726acd24853419d19ff",
+      "current_ui": true,
+      "note": "generated explanatory asset re-verified against current source; not application chrome"
+    },
+    {
+      "file": "Screenshot-Doc/admin/result-intake-flow.png",
+      "capture_kind": "generated-diagram-verified",
+      "url": "Screenshot-Doc/admin/result-intake-flow.mmd",
+      "status": 200,
+      "sha256": "fb4c370bc5531605479f77dfe0356df001553a59a033bd9ac258cea870a13945",
+      "current_ui": true,
+      "note": "generated explanatory asset re-verified against current source; not application chrome"
+    },
+    {
+      "file": "Screenshot-Doc/admin/runner-new-ssh.png",
+      "capture_kind": "browser",
+      "url": "/system/infrastructure",
+      "status": 200,
+      "sha256": "cbb3c80a5a7599e88cb28c706fdd659e24736a8e36faf5c51f9aeffae3581204",
+      "current_ui": true,
+      "note": "add-target form with SSH selected"
+    },
+    {
+      "file": "Screenshot-Doc/admin/runner-new-worker.png",
+      "capture_kind": "browser",
+      "url": "/system/infrastructure",
+      "status": 200,
+      "sha256": "0836441d7f970c674f27b8545dd0373b24eccdc7231380d6e13712c6a587d2df",
+      "current_ui": true,
+      "note": "add-target form with Buildbot worker selected"
+    },
+    {
+      "file": "Screenshot-Doc/admin/runtime-new-remote.png",
+      "capture_kind": "browser",
+      "url": "/system/infrastructure/add-runtime",
+      "status": 200,
+      "sha256": "077c058d2c01d3690f4bf1d7d8545e8a5e20e9619464ad1ecbf0adf20bfd03e1",
+      "current_ui": true,
+      "note": "runtime wizard with remote worker selected"
+    },
+    {
+      "file": "Screenshot-Doc/admin/secrets.png",
+      "capture_kind": "browser",
+      "url": "/system/secrets",
+      "status": 200,
+      "sha256": "d6ff6854c36ea41ae36027b44bebbf52b3706c19eadee4c730476f89e243ee2f",
+      "current_ui": true,
+      "note": "secret reference administration"
+    },
+    {
+      "file": "Screenshot-Doc/admin/signature-flow.png",
+      "capture_kind": "generated-diagram-verified",
+      "url": "Screenshot-Doc/admin/signature-flow.mmd",
+      "status": 200,
+      "sha256": "e0232a734d8651cb45962bbbaa760eda2f9a40cbf71e3641625748084899fec6",
+      "current_ui": true,
+      "note": "generated explanatory asset re-verified against current source; not application chrome"
+    },
+    {
+      "file": "Screenshot-Doc/admin/storage-layout.png",
+      "capture_kind": "generated-terminal",
+      "url": "generated-static-evidence",
+      "status": 200,
+      "sha256": "2a6e37c43945e0956c401aa741c0c551b662ff0d32a49efc1e443e643f7af409",
+      "current_ui": true,
+      "note": "synthetic terminal/report render inside the capture pipeline"
+    },
+    {
+      "file": "Screenshot-Doc/admin/user-new.png",
+      "capture_kind": "browser",
+      "url": "/system/users",
+      "status": 200,
+      "sha256": "bf4164313634cf8f7e649410f3c8ab5c4b2fba9edec5bb3d4c79562ebd90460b",
+      "current_ui": true,
+      "note": "create-user disclosure open with an example username"
+    },
+    {
+      "file": "Screenshot-Doc/admin/users.png",
+      "capture_kind": "browser",
+      "url": "/system/users",
+      "status": 200,
+      "sha256": "41efe4ac8b7ee401190459f29ee37a821edb90ab450300492a0c855a414eb4be",
+      "current_ui": true,
+      "note": "user administration"
+    },
+    {
+      "file": "Screenshot-Doc/admin/worker-install-help.png",
+      "capture_kind": "generated-terminal",
+      "url": "generated-static-evidence",
+      "status": 200,
+      "sha256": "07cc0f4524907132b80db3ef3de746e2d62303491b65fef034186a2614a5fb4d",
+      "current_ui": true,
+      "note": "synthetic terminal/report render inside the capture pipeline"
+    },
+    {
+      "file": "Screenshot-Doc/admin/worker-installers.png",
+      "capture_kind": "browser",
+      "url": "/system/infrastructure",
+      "status": 200,
+      "sha256": "dbcaf09fb4b2cb0fea9a180b7823893cc3f512d8068601ebbd846b0494d8b825",
+      "current_ui": true,
+      "note": "remote worker installer downloads"
+    },
+    {
+      "file": "Screenshot-Doc/user/dashboard.png",
+      "capture_kind": "browser",
+      "url": "/",
+      "status": 200,
+      "sha256": "0638fab2d021497eef09b8783bc7e3dde603e72707c8993d3fa1a00a59c1f6c7",
+      "current_ui": true,
+      "note": "Firn dashboard with seeded synthetic execution data"
+    },
+    {
+      "file": "Screenshot-Doc/user/discovered-suite-run.png",
+      "capture_kind": "browser",
+      "url": "/discovered/25e61513928a46f5b99c1a46e5f980d6",
+      "status": 200,
+      "sha256": "65cf59aa47798f1dc765d65f0f52e5f9924a3370aba98d8d6a27da3784e771a5",
+      "current_ui": true,
+      "note": "discovered suite detail and run controls"
+    },
+    {
+      "file": "Screenshot-Doc/user/execution-detail-failed.png",
+      "capture_kind": "browser",
+      "url": "/executions/85c51470aa7f434ea9bfdfbdcbd2437e",
+      "status": 200,
+      "sha256": "37adf8f15d06b54c180716ad4839a4b0c453d4fcad025bd530a6c9079a574c41",
+      "current_ui": true,
+      "note": "failed execution detail"
+    },
+    {
+      "file": "Screenshot-Doc/user/execution-detail-imported.png",
+      "capture_kind": "browser",
+      "url": "/executions/1b47dea8039140179382d03043a23998",
+      "status": 200,
+      "sha256": "538f65dde14befb1e2d551597ea8f2a9f2b2455b2d725fc3824cb816e9bbd5d5",
+      "current_ui": true,
+      "note": "imported execution detail"
+    },
+    {
+      "file": "Screenshot-Doc/user/execution-history.png",
+      "capture_kind": "browser",
+      "url": "/executions",
+      "status": 200,
+      "sha256": "326d1364a8acace8923b2159553812a02f31c9c7c963b55c9c9121b27e5b7d49",
+      "current_ui": true,
+      "note": "global execution history"
+    },
+    {
+      "file": "Screenshot-Doc/user/execution-rlabs.png",
+      "capture_kind": "generated-report",
+      "url": "generated-static-evidence",
+      "status": 200,
+      "sha256": "b4d116642c3582c4df17a6e82fd7bd1e18d67969f2f6d81b5230fd6f9a417df2",
+      "current_ui": true,
+      "note": "synthetic terminal/report render inside the capture pipeline"
+    },
+    {
+      "file": "Screenshot-Doc/user/import-new.png",
+      "capture_kind": "browser",
+      "url": "/projects/555fd65bc6b0459782bd8583b99971fa/imports/new",
+      "status": 200,
+      "sha256": "b84200d41d37e28e49b5dc8f02b51a51683041b33a6718ede5bc40f9ab3e72dd",
+      "current_ui": true,
+      "note": "historical import form"
+    },
+    {
+      "file": "Screenshot-Doc/user/import-preview-duplicates.png",
+      "capture_kind": "browser",
+      "url": "/projects/555fd65bc6b0459782bd8583b99971fa/imports/b1a17eb3828a421284c5d4ab66964d23",
+      "status": 200,
+      "sha256": "e3fc5ef88079d0a95f9b432e23aacfc2a440546ab46b4a851fa317f83ceb2d9a",
+      "current_ui": true,
+      "note": "import preview with duplicate and ambiguous rows"
+    },
+    {
+      "file": "Screenshot-Doc/user/login-unsupported.png",
+      "capture_kind": "browser",
+      "url": "/login",
+      "status": 200,
+      "sha256": "9e6c6a63f98c7e738380a5b05fa8e54f00d70ef4f3fe8fe81aa326b950a1960a",
+      "current_ui": true,
+      "note": "fresh disposable instance without an activated licence"
+    },
+    {
+      "file": "Screenshot-Doc/user/login.png",
+      "capture_kind": "browser",
+      "url": "/login?capture=licensed",
+      "status": 200,
+      "sha256": "1b31ca8f3c079c4d26a347a6a28ee627f29ebe163d0fc979335d21573dc3aa61",
+      "current_ui": true,
+      "note": "fresh disposable instance with a synthetic valid documentation licence"
+    },
+    {
+      "file": "Screenshot-Doc/user/project-detail.png",
+      "capture_kind": "browser",
+      "url": "/projects/555fd65bc6b0459782bd8583b99971fa",
+      "status": 200,
+      "sha256": "a30bdf9e2315d92b4cacbcb316fb8c6ae23ee254bd81a4555030b3a9b5dea808",
+      "current_ui": true,
+      "note": "project dashboard"
+    },
+    {
+      "file": "Screenshot-Doc/user/project-inventory.png",
+      "capture_kind": "browser",
+      "url": "/projects/555fd65bc6b0459782bd8583b99971fa?tab=inventory",
+      "status": 200,
+      "sha256": "d2946adc687746715ab5af7102541d28ae466e69dd939e0f1b46a7093eea6cf6",
+      "current_ui": true,
+      "note": "repository inventory"
+    },
+    {
+      "file": "Screenshot-Doc/user/projects.png",
+      "capture_kind": "browser",
+      "url": "/projects",
+      "status": 200,
+      "sha256": "54b62715fffa38061c4cc7f896e913dbbcc926af18a1d9f35055ed33d0a71e34",
+      "current_ui": true,
+      "note": "populated project list"
+    },
+    {
+      "file": "Screenshot-Doc/user/release-detail.png",
+      "capture_kind": "browser",
+      "url": "/releases/d60da056430442e0a07055836f798503",
+      "status": 200,
+      "sha256": "6be2b6f85458c7680f97e15ba7b5ed2de3b76cc581e64f25cbcf293a1d5eb978",
+      "current_ui": true,
+      "note": "release detail"
+    },
+    {
+      "file": "Screenshot-Doc/user/release-new.png",
+      "capture_kind": "browser",
+      "url": "/projects/555fd65bc6b0459782bd8583b99971fa?tab=releases",
+      "status": 200,
+      "sha256": "8d39eaf63bba25bbff62fff27288a75eee641fcfe81918f6e8113a30d6983ac7",
+      "current_ui": true,
+      "note": "create-release disclosure open"
+    },
+    {
+      "file": "Screenshot-Doc/user/schedule-new.png",
+      "capture_kind": "browser",
+      "url": "/projects/555fd65bc6b0459782bd8583b99971fa?tab=schedexec",
+      "status": 200,
+      "sha256": "15ecee6db47e97ddd88e175024dc2ef26b2a1bfa10ecd4f2c7ad3bf037c8d5d8",
+      "current_ui": true,
+      "note": "schedule creation area"
+    },
+    {
+      "file": "Screenshot-Doc/user/schedules.png",
+      "capture_kind": "browser",
+      "url": "/projects/555fd65bc6b0459782bd8583b99971fa?tab=schedexec",
+      "status": 200,
+      "sha256": "ab72048e636aa41bbea54bb7b2e2a3876ebe07e21bdaf7d0d9890f3c34b36c7b",
+      "current_ui": true,
+      "note": "schedules and executions project tab"
+    },
+    {
+      "file": "Screenshot-Doc/user/suite-detail.png",
+      "capture_kind": "browser",
+      "url": "/suites/f0069035e84443c29625edb67e734c14",
+      "status": 200,
+      "sha256": "f3f36d4e448f1463e787e9e0f3f6e0760faaf1cf711f563cf8b92d00f7fc6190",
+      "current_ui": true,
+      "note": "native suite detail"
+    },
+    {
+      "file": "Screenshot-Doc/user/suite-new.png",
+      "capture_kind": "browser",
+      "url": "/projects/555fd65bc6b0459782bd8583b99971fa/suites/new",
+      "status": 200,
+      "sha256": "637eabe4a289eeb54f949a7d0f2e52c3e4e613c7f1ced7d153aa6b3773623feb",
+      "current_ui": true,
+      "note": "native suite creation form"
+    },
+    {
+      "file": "shots/ad-status-infra-offline.png",
+      "capture_kind": "browser",
+      "url": "/system/infrastructure",
+      "status": 200,
+      "sha256": "fe654dcfffadbed99dc6a615f1e26f9d066f950ab100fa7ae9a09b82ec14a687",
+      "current_ui": true,
+      "note": "offline infrastructure target"
+    },
+    {
+      "file": "shots/ad-status-infra-ok.png",
+      "capture_kind": "browser",
+      "url": "/system/infrastructure",
+      "status": 200,
+      "sha256": "6a58b8acf47b019d747e07ba658eb865a91253facfa0938b31acb6c9da131567",
+      "current_ui": true,
+      "note": "healthy target and runtimes"
+    },
+    {
+      "file": "shots/ad-status-runtime-missing.png",
+      "capture_kind": "browser",
+      "url": "/system/infrastructure",
+      "status": 200,
+      "sha256": "b62199d94a2b4c51f3d5d9af0f2243fd20bdaf41cf3af014fee019dd8ad055cd",
+      "current_ui": true,
+      "note": "missing-dependency runtime state"
+    },
+    {
+      "file": "shots/ad-status-runtime-ready.png",
+      "capture_kind": "browser",
+      "url": "/system/infrastructure",
+      "status": 200,
+      "sha256": "dbcaf09fb4b2cb0fea9a180b7823893cc3f512d8068601ebbd846b0494d8b825",
+      "current_ui": true,
+      "note": "ready runtime state"
+    },
+    {
+      "file": "shots/ad-status-systemd-ok.png",
+      "capture_kind": "generated-terminal",
+      "url": "generated-static-evidence",
+      "status": 200,
+      "sha256": "9aa2a1c424db60955dd65f6c74a0d1ed7f3e4e9aed3812a498629224d5cc84fc",
+      "current_ui": true,
+      "note": "synthetic terminal/report render inside the capture pipeline"
+    },
+    {
+      "file": "shots/ad-status-winsvc-ok.png",
+      "capture_kind": "generated-terminal",
+      "url": "generated-static-evidence",
+      "status": 200,
+      "sha256": "a69851019cd3edbf543e6f164df9f7cbc0e42f45803d7234ee036a17b3113d9e",
+      "current_ui": true,
+      "note": "synthetic terminal/report render inside the capture pipeline"
+    },
+    {
+      "file": "shots/ad-status-worker-offline.png",
+      "capture_kind": "browser",
+      "url": "/system/infrastructure",
+      "status": 200,
+      "sha256": "fe654dcfffadbed99dc6a615f1e26f9d066f950ab100fa7ae9a09b82ec14a687",
+      "current_ui": true,
+      "note": "offline worker/target"
+    },
+    {
+      "file": "shots/ad-status-worker-online.png",
+      "capture_kind": "browser",
+      "url": "/system/infrastructure",
+      "status": 200,
+      "sha256": "44d2c3063e2e48ab29928a5d429c43e89a787d203d05949028c0de21fc28c6a4",
+      "current_ui": true,
+      "note": "online worker"
+    },
+    {
+      "file": "shots/ad-upgrade-01-backup.png",
+      "capture_kind": "generated-terminal",
+      "url": "generated-static-evidence",
+      "status": 200,
+      "sha256": "2d99640bced52cd58dcb703826f6a34ab700c73a442667b63a23119452164355",
+      "current_ui": true,
+      "note": "synthetic terminal/report render inside the capture pipeline"
+    },
+    {
+      "file": "shots/ad-upgrade-02-install.png",
+      "capture_kind": "generated-terminal",
+      "url": "generated-static-evidence",
+      "status": 200,
+      "sha256": "f5d8b84461d40d818d8101848434ff87ae6d52c8caef6fb92dfdce88032e4716",
+      "current_ui": true,
+      "note": "synthetic terminal/report render inside the capture pipeline"
+    },
+    {
+      "file": "shots/ad-upgrade-03-portal.png",
+      "capture_kind": "browser",
+      "url": "/",
+      "status": 200,
+      "sha256": "e97dd6d12c185179c67ebc04d2405944a6be22cb039aa850c511b92f3d44c213",
+      "current_ui": true,
+      "note": "portal after upgrade with existing project"
+    },
+    {
+      "file": "shots/ad28-database.png",
+      "capture_kind": "browser",
+      "url": "/system/database",
+      "status": 200,
+      "sha256": "64c29f97f02d5a8e9468696dec5df081a0b2b4e9431288c617bec29062de2b38",
+      "current_ui": true,
+      "note": "database administration"
+    },
+    {
+      "file": "shots/ad28-infrastructure-capacity.png",
+      "capture_kind": "browser",
+      "url": "/system/infrastructure",
+      "status": 200,
+      "sha256": "ff8be1e3d349229665208678f75c32f31efa61c0b23406264b588e02fc5db5aa",
+      "current_ui": true,
+      "note": "runner capacity controls"
+    },
+    {
+      "file": "shots/ad28-sso-providers.png",
+      "capture_kind": "browser",
+      "url": "/system/sso/",
+      "status": 200,
+      "sha256": "ef905b59af8dd6eb19753bbc3449be89259dbb752e594f8727bd56dfea052bec",
+      "current_ui": true,
+      "note": "SSO provider administration"
+    },
+    {
+      "file": "shots/ad28-storage-s3-advanced.png",
+      "capture_kind": "browser",
+      "url": "/projects/555fd65bc6b0459782bd8583b99971fa?tab=storage",
+      "status": 200,
+      "sha256": "b0fa52cf9d098b2901af2c037f7824e5e7ad79a6606f3a528420ccdaf3c6fc86",
+      "current_ui": true,
+      "note": "credential reference, path-style addressing, custom CA, scope, and test controls"
+    },
+    {
+      "file": "shots/ad28-storage-s3-form.png",
+      "capture_kind": "browser",
+      "url": "/projects/555fd65bc6b0459782bd8583b99971fa?tab=storage",
+      "status": 200,
+      "sha256": "e55725e704c4e30eca970a4ff41c43e78ac42a7107c703409fcc0be9ee208021",
+      "current_ui": true,
+      "note": "manual S3-compatible object-storage form filled with synthetic example values"
+    },
+    {
+      "file": "shots/ad28-storage-s3-saved.png",
+      "capture_kind": "browser",
+      "url": "/projects/555fd65bc6b0459782bd8583b99971fa?tab=storage",
+      "status": 200,
+      "sha256": "c2d021f42814591a8d530d76c796cbe5e30e78765ecd499cb53eae9bf31a31e3",
+      "current_ui": true,
+      "note": "saved object-storage destination"
+    },
+    {
+      "file": "shots/ad28-storage-s3-secret.png",
+      "capture_kind": "browser",
+      "url": "/system/secrets",
+      "status": 200,
+      "sha256": "34e7a6df88615966c4a5643591be0cf6159e225889726ded9a6b7d58197a8225",
+      "current_ui": true,
+      "note": "secret-store row for the synthetic object-storage credential reference"
+    },
+    {
+      "file": "shots/ad28-storage-s3-test.png",
+      "capture_kind": "browser",
+      "url": "/projects/555fd65bc6b0459782bd8583b99971fa?tab=storage",
+      "status": 200,
+      "sha256": "de5e19e3013525690a9d2081fa12c8a9b05f39112cd7c177f0b09296721a7f64",
+      "current_ui": true,
+      "note": "object-storage validation state"
+    },
+    {
+      "file": "shots/ad29-operational-logs.png",
+      "capture_kind": "browser",
+      "url": "/system/logs",
+      "status": 200,
+      "sha256": "538cb72ecb6deef7ffcca4add6394e95b380f5b1af908549dd9542d61da6f8e3",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/ad29-settings-groups.png",
+      "capture_kind": "browser",
+      "url": "/system/settings",
+      "status": 200,
+      "sha256": "9e8e5012eae1036faa9a901c8e537b8cd29c856189acaed8f4f884ceebece0f9",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/ad29-tm-audit-review-settings.png",
+      "capture_kind": "browser",
+      "url": "/tm/settings/audit-review",
+      "status": 200,
+      "sha256": "7b07fba97e2298faa5795014f33afde63e592223838d02443353647ba70461dd",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/ad29-tm-module-settings.png",
+      "capture_kind": "browser",
+      "url": "/tm/settings/project-options",
+      "status": 200,
+      "sha256": "2bda943d637988dcfda31fc8656db3830ee9a4e478a2f24cdc04bd46497f2059",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/ad29-tm-storage-settings.png",
+      "capture_kind": "browser",
+      "url": "/tm/settings/storage",
+      "status": 200,
+      "sha256": "01d62ec17f25371f49a3d44e4693579b89a259267aea05bba5818857f1edb6fa",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/ad29-validation.png",
+      "capture_kind": "browser",
+      "url": "/system/validation",
+      "status": 200,
+      "sha256": "409178e52c1f3001519d5619c04ef895f3009e3ab07d507bcdaced0f2e5294c1",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/um-behave-01.png",
+      "capture_kind": "browser",
+      "url": "/framework-projects/e2a244f90d714460b97b0991923791f1",
+      "status": 200,
+      "sha256": "27d217932c1bb08094a6478ddd8b5c9529f437b8a6920a88e1005e536b208dcf",
+      "current_ui": true,
+      "note": "discovered Behave inventory"
+    },
+    {
+      "file": "shots/um-bruno-01.png",
+      "capture_kind": "browser",
+      "url": "/framework-projects/5032bde051ac4ab883babc5cf6c058dd",
+      "status": 200,
+      "sha256": "e8678c9040a3efd4b5050694a0a53e1791a3b7ea8237f539a13d3d0f6db57d57",
+      "current_ui": true,
+      "note": "discovered Bruno inventory"
+    },
+    {
+      "file": "shots/um-first-run-01.png",
+      "capture_kind": "generated-illustration",
+      "url": "generated-browser-chrome-illustration",
+      "status": 200,
+      "sha256": "5b9c8168b84073c42f2136aff0b375e013155121257b4a87783eb8b300d72e4e",
+      "current_ui": true,
+      "note": "browser chrome illustration; no product data"
+    },
+    {
+      "file": "shots/um-first-run-02.png",
+      "capture_kind": "browser",
+      "url": "/login?capture=first-empty",
+      "status": 200,
+      "sha256": "1b31ca8f3c079c4d26a347a6a28ee627f29ebe163d0fc979335d21573dc3aa61",
+      "current_ui": true,
+      "note": "numbered sign-in step: empty form"
+    },
+    {
+      "file": "shots/um-first-run-03.png",
+      "capture_kind": "browser",
+      "url": "/login?capture=first-filled",
+      "status": 200,
+      "sha256": "0b938099ecfea80e50cd58bfcd791bf313d3ca738f845ed59496752a5f322f1b",
+      "current_ui": true,
+      "note": "numbered sign-in step: example username filled"
+    },
+    {
+      "file": "shots/um-first-run-04.png",
+      "capture_kind": "browser",
+      "url": "/projects",
+      "status": 200,
+      "sha256": "b460cd20eddb3dd5a1adee27b84533b5b48c15170fe9c14a8269fc97ef2bb75d",
+      "current_ui": true,
+      "note": "fresh empty disposable installation"
+    },
+    {
+      "file": "shots/um-first-run-05.png",
+      "capture_kind": "browser",
+      "url": "/projects",
+      "status": 200,
+      "sha256": "b460cd20eddb3dd5a1adee27b84533b5b48c15170fe9c14a8269fc97ef2bb75d",
+      "current_ui": true,
+      "note": "fresh empty disposable installation"
+    },
+    {
+      "file": "shots/um-first-run-06.png",
+      "capture_kind": "browser",
+      "url": "/projects",
+      "status": 200,
+      "sha256": "c9cf03e5fcf910d356ee9827c1b2f9c0072ca5e1f6567a3fb0b4790dbf9a3e19",
+      "current_ui": true,
+      "note": "new-project disclosure open with example name"
+    },
+    {
+      "file": "shots/um-first-run-07.png",
+      "capture_kind": "browser",
+      "url": "/projects/555fd65bc6b0459782bd8583b99971fa?tab=bindings",
+      "status": 200,
+      "sha256": "80ae6d865a8b5e1b1223f5e172bbc649665c668e1ab70424d9ebcc603465321a",
+      "current_ui": true,
+      "note": "repository binding area"
+    },
+    {
+      "file": "shots/um-first-run-08.png",
+      "capture_kind": "browser",
+      "url": "/bindings/6107c63ad451470e9f12a3df8a6a140e/framework-projects/new",
+      "status": 200,
+      "sha256": "df3160badfec893693630b319e08836ada1d17c0e07332dd45bbcce73cbc7b09",
+      "current_ui": true,
+      "note": "framework-project form with Jest selected and example root"
+    },
+    {
+      "file": "shots/um-first-run-09.png",
+      "capture_kind": "browser",
+      "url": "/system/infrastructure",
+      "status": 200,
+      "sha256": "dbcaf09fb4b2cb0fea9a180b7823893cc3f512d8068601ebbd846b0494d8b825",
+      "current_ui": true,
+      "note": "ready runtime shown during first-run setup"
+    },
+    {
+      "file": "shots/um-first-run-10.png",
+      "capture_kind": "browser",
+      "url": "/discovered/25e61513928a46f5b99c1a46e5f980d6",
+      "status": 200,
+      "sha256": "65cf59aa47798f1dc765d65f0f52e5f9924a3370aba98d8d6a27da3784e771a5",
+      "current_ui": true,
+      "note": "discovered-item run form"
+    },
+    {
+      "file": "shots/um-first-run-11.png",
+      "capture_kind": "browser",
+      "url": "/executions/22d609075d9146f18640924834e668c4",
+      "status": 200,
+      "sha256": "9f3ff3f952e51c447b46ad0e1d327f302abd75bdfb33c618171e48213e635868",
+      "current_ui": true,
+      "note": "passed execution detail"
+    },
+    {
+      "file": "shots/um-first-run-12.png",
+      "capture_kind": "browser",
+      "url": "/executions/22d609075d9146f18640924834e668c4",
+      "status": 200,
+      "sha256": "f16f0d02fc5e3ef933a28943bcf87e9e4825bfa3dc557109b6aff591afd78bf6",
+      "current_ui": true,
+      "note": "execution evidence and artifact list"
+    },
+    {
+      "file": "shots/um-jest-01.png",
+      "capture_kind": "browser",
+      "url": "/bindings/6107c63ad451470e9f12a3df8a6a140e/framework-projects/new",
+      "status": 200,
+      "sha256": "09a7fba30a7059ffc6964d5859929e2981936d3b13a6590f4c52f386ec2bc4c1",
+      "current_ui": true,
+      "note": "filled Jest framework-project form"
+    },
+    {
+      "file": "shots/um-jest-02.png",
+      "capture_kind": "browser",
+      "url": "/framework-projects/c003e07db3a84040a2b1d3a81617d90e",
+      "status": 200,
+      "sha256": "44cf4b6a98f9bf0469fda0357ae92d1cc258ac07c2e05b848f2065f845455a9d",
+      "current_ui": true,
+      "note": "discovered Jest inventory"
+    },
+    {
+      "file": "shots/um-jest-03.png",
+      "capture_kind": "browser",
+      "url": "/executions/4506819f0ca442cd919a9bb120304591",
+      "status": 200,
+      "sha256": "1ad6778566ca2578f246e01b6c75ce0eaf40bd9ba78e766b791507b596d9e446",
+      "current_ui": true,
+      "note": "completed Jest execution"
+    },
+    {
+      "file": "shots/um-postman-01.png",
+      "capture_kind": "browser",
+      "url": "/framework-projects/9e7549c66bd34e01a859f742c39d49c1",
+      "status": 200,
+      "sha256": "49f7a2c1b4b734c5e66f9d97b270640dc82f908bd670764cbb1beea7df7af5ef",
+      "current_ui": true,
+      "note": "discovered Postman inventory"
+    },
+    {
+      "file": "shots/um-postman-02.png",
+      "capture_kind": "browser",
+      "url": "/executions/753f67a2ff0847f192a5d91228d2728e",
+      "status": 200,
+      "sha256": "e3277522680ed4af1ad8eed1ae1cdedab13b2964ad1dbd99e5c7aa9bad6d1c1c",
+      "current_ui": true,
+      "note": "completed Postman execution"
+    },
+    {
+      "file": "shots/um-pytest-01.png",
+      "capture_kind": "browser",
+      "url": "/framework-projects/71d65d3116524802b947e1e4220a168f",
+      "status": 200,
+      "sha256": "7c9ef1399aa2f4a5cb0287e5cc3600b18893ad2e4e625e6ad4445d4361177bd6",
+      "current_ui": true,
+      "note": "discovered pytest inventory"
+    },
+    {
+      "file": "shots/um-robot-01.png",
+      "capture_kind": "browser",
+      "url": "/framework-projects/51ee62638ecf45fe85b3a6c6a4e48cec",
+      "status": 200,
+      "sha256": "48d5cf66929b4495bdae039b4b5bd4324bbfe3ed9fd0ecee63e09314a77b72f8",
+      "current_ui": true,
+      "note": "discovered Robot Framework inventory"
+    },
+    {
+      "file": "shots/um28-collection-detail.png",
+      "capture_kind": "browser",
+      "url": "/collections/3cabc799d60d432594cf99c0b8ea2cf9",
+      "status": 200,
+      "sha256": "d87007295842cc042a5950843e7511e5293c510745fc1a6926509d736d4c7d9a",
+      "current_ui": true,
+      "note": "product collection detail"
+    },
+    {
+      "file": "shots/um28-report-export.png",
+      "capture_kind": "browser",
+      "url": "/reports",
+      "status": 200,
+      "sha256": "4d142fe9c5fa661ef6a0015de06ff4172db2efab350396d0834df5d80f0af548",
+      "current_ui": true,
+      "note": "report export controls"
+    },
+    {
+      "file": "shots/um28-reports.png",
+      "capture_kind": "browser",
+      "url": "/reports",
+      "status": 200,
+      "sha256": "3f7c7e68f9a1b66c903409b4237991dff003461b9b70e2ca896fbb225caa7058",
+      "current_ui": true,
+      "note": "Firn Reports workspace"
+    },
+    {
+      "file": "shots/um28-test-tab.png",
+      "capture_kind": "browser",
+      "url": "/projects/555fd65bc6b0459782bd8583b99971fa?tab=test",
+      "status": 200,
+      "sha256": "34b4ee90c44f6e16da018ac0920c490af2c39d724c1712cc60c0f0a2bafe11e2",
+      "current_ui": true,
+      "note": "unified Test tab"
+    },
+    {
+      "file": "shots/um29-tm-audit-reviews.png",
+      "capture_kind": "browser",
+      "url": "/tm/audit-reviews",
+      "status": 200,
+      "sha256": "89a54144d9d6a476031f18323dbf559eb9f92ef1caed332e1d299d1a66a56f49",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/um29-tm-automation-link.png",
+      "capture_kind": "browser",
+      "url": "/tm/projects/b0c0222ca63040b991100d050151e11a/links",
+      "status": 200,
+      "sha256": "2dffde331fd04c86a22a2445dc3b6ba2c9f97f041850d12ad0fa05fb9cc3954a",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/um29-tm-baselines.png",
+      "capture_kind": "browser",
+      "url": "/tm/projects/b0c0222ca63040b991100d050151e11a/baselines",
+      "status": 200,
+      "sha256": "2358c1e25c677d575f26f16bc341735cc7981a9e547767993be3b1b4fb56776f",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/um29-tm-execution.png",
+      "capture_kind": "browser",
+      "url": "/tm/projects/b0c0222ca63040b991100d050151e11a/plans/b57d16284820464d9729cf54b44e98e9/execute",
+      "status": 200,
+      "sha256": "232ee0b14d9059b5b930c1c52acf78d8054191ec1b99c2d6c75c1db4f9e74a29",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/um29-tm-home.png",
+      "capture_kind": "browser",
+      "url": "/tm/home",
+      "status": 200,
+      "sha256": "2d5e5a412f35d9730348040515617ea3a40588f7af0c4377cdcfecf342285f1d",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/um29-tm-plan-add-cases.png",
+      "capture_kind": "browser",
+      "url": "/tm/projects/b0c0222ca63040b991100d050151e11a/plans/b57d16284820464d9729cf54b44e98e9/entries/add",
+      "status": 200,
+      "sha256": "388654472e5ba73e72e369774dd9705e0f88108702c6c795834c55c13b740fda",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/um29-tm-plan-detail.png",
+      "capture_kind": "browser",
+      "url": "/tm/projects/b0c0222ca63040b991100d050151e11a/plans/b57d16284820464d9729cf54b44e98e9",
+      "status": 200,
+      "sha256": "d2c86bda1ca0a50fbf7bf9c4c9c625e170696921000dd45400fbb608fe3441b0",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/um29-tm-project-overview.png",
+      "capture_kind": "browser",
+      "url": "/tm/projects/b0c0222ca63040b991100d050151e11a",
+      "status": 200,
+      "sha256": "951a95582d40c76ed30d35dfac297f013537e87cd980e1a324bfd9dca3be1150",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/um29-tm-project-reports.png",
+      "capture_kind": "browser",
+      "url": "/tm/projects/b0c0222ca63040b991100d050151e11a/reports",
+      "status": 200,
+      "sha256": "24382f8f06c1cb792c8bb04e8739bdf9af9a104ff5b4b0d67293704b575755f9",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/um29-tm-projects.png",
+      "capture_kind": "browser",
+      "url": "/tm/projects",
+      "status": 200,
+      "sha256": "bd75f332ab51d39b53efedcb0221e34d390756c355d4f0478048f5bd89c41277",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/um29-tm-requirements.png",
+      "capture_kind": "browser",
+      "url": "/tm/projects/b0c0222ca63040b991100d050151e11a/requirements",
+      "status": 200,
+      "sha256": "1a6e05a49bd4a94d71db29bceead280f743265cd28882817ab607cbdd3967758",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/um29-tm-settings-signatures.png",
+      "capture_kind": "browser",
+      "url": "/tm/projects/b0c0222ca63040b991100d050151e11a/settings/signatures",
+      "status": 200,
+      "sha256": "5aa17188817c35027d2144b6b3c9e977a3a6e4ef39c67b7816c2b3179ade55de",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/um29-tm-specification.png",
+      "capture_kind": "browser",
+      "url": "/tm/projects/b0c0222ca63040b991100d050151e11a/spec",
+      "status": 200,
+      "sha256": "43438b92eb3aefa86b32de403de4d313b45ffd39e5085e84e05f94b52035ddcb",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/um29-tm-workspace-reports.png",
+      "capture_kind": "browser",
+      "url": "/tm/reports",
+      "status": 200,
+      "sha256": "edbaefa743605c9c67bafe04fd2f68da63cab7e9e6c38897561dffe714b3d476",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    },
+    {
+      "file": "shots/um29-tm-xml-exchange.png",
+      "capture_kind": "browser",
+      "url": "/tm/projects/b0c0222ca63040b991100d050151e11a/xml-exchange",
+      "status": 200,
+      "sha256": "13c9ad1beb2b9826de00ad51040a621585c6edbf920f6e426db52ab3b93ce56a",
+      "current_ui": true,
+      "note": "seeded Drumlin/current-settings capture"
+    }
+  ],
+  "failures": []
+}

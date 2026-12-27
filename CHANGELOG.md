@@ -824,6 +824,13 @@
     integrations, baselines, XML exchange, watching, templates and extensions. Their
     embedded Drumlin and administration frames were refreshed from a seeded
     documentation instance and the printable manual editions regenerated.
+  - **Complete manual overhaul.** Every image embedded in the User and
+    Administrator Manuals is recaptured or regenerated from the current 2.9.0
+    product surface, with manifest-backed hashes and capture provenance in the
+    screenshot index. Stale workflow and version descriptions were rewritten,
+    including evidence handling, object storage, runtime/worker operations and
+    the current grouped settings navigation; printable editions are regenerated
+    from the same sources.
   - **Administrator data-flow diagrams.** The Administrator Manual's data-flow
     diagrams now cover Drumlin manual execution, linked Firn
     triggering, cross-module result intake, audit-chain and signature

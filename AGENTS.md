@@ -35,9 +35,12 @@
   bypass this workflow.
 - SonarLint batch static analysis is versioned in `tools/sonar_scan.py` and
   is an external-verification-only JVM workload — never run the scan inside
-  an implementation agent. It uses the local SonarLint VSCode language server
-  6.5.0 with only `analyzers/sonarpython.jar`, scans Python under
-  `testorchestrator/` and `tests/`, and ignores `__pycache__`. The generated
+  an implementation agent. It auto-detects the newest installed SonarLint
+  VSCode language-server extension under `~/.devin/extensions`, prefers a
+  legacy bundled `analyzers/sonarpython.jar` or the version-matched cached
+  on-demand Python analyzer, and otherwise lets the server manage the
+  on-demand analyzer download. It scans Python under `testorchestrator/` and
+  `tests/`, and ignores `__pycache__`. The generated
   root-level `migrations/versions/` tree is outside those scan roots by
   design; alembic migration shape is verified separately by the fresh-chain
   gate. Exact manual debugging usage, always under the memory cap:

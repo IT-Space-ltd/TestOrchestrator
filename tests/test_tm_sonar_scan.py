@@ -1,6 +1,7 @@
 """Focused unit coverage for the versioned SonarLint batch gate."""
 
 import json
+import zipfile
 
 import pytest
 
@@ -109,3 +110,77 @@ def test_check_parser_accepts_scan_and_gate_options():
     assert args.output == "out.json"
     assert args.results == "out.json"
     assert args.all_files is True
+    assert args.extension is None
+
+
+def make_sonarlint_extension(root, version, python_plugin_version=None, legacy_analyzer=False):
+    extension = root / f"sonarsource.sonarlint-vscode-{version}-linux-x64"
+    server_dir = extension / "server"
+    server_dir.mkdir(parents=True)
+    server = server_dir / "sonarlint-ls.jar"
+    if python_plugin_version:
+        with zipfile.ZipFile(server, "w") as archive:
+            archive.writestr(
+                "ondemand/plugins.properties",
+                f"python.plugin.version={python_plugin_version}\n",
+            )
+    else:
+        server.write_bytes(b"server")
+    if legacy_analyzer:
+        analyzer_dir = extension / "analyzers"
+        analyzer_dir.mkdir()
+        (analyzer_dir / "sonarpython.jar").write_bytes(b"python analyzer")
+    return extension
+
+
+def test_resolve_extension_selects_newest_installed_language_server(monkeypatch, tmp_path):
+    root = tmp_path / "extensions"
+    root.mkdir()
+    make_sonarlint_extension(root, "6.6.0")
+    newest = make_sonarlint_extension(root, "6.10.0")
+    incomplete = root / "sonarsource.sonarlint-vscode-9.9.9-linux-x64"
+    incomplete.mkdir()
+    monkeypatch.setattr(sonar_scan, "SONARLINT_EXTENSION_ROOT", root)
+
+    assert sonar_scan.resolve_extension(None) == newest
+
+
+def test_resolve_extension_fails_closed_when_no_language_server_is_installed(monkeypatch, tmp_path):
+    monkeypatch.setattr(sonar_scan, "SONARLINT_EXTENSION_ROOT", tmp_path / "missing")
+
+    with pytest.raises(sonar_scan.ScanError, match="no SonarLint VSCode language server"):
+        sonar_scan.resolve_extension(None)
+
+
+def test_analyzer_arguments_prefer_legacy_bundled_python_analyzer(tmp_path):
+    extension = make_sonarlint_extension(tmp_path, "6.5.0", legacy_analyzer=True)
+
+    assert sonar_scan.analyzer_arguments(extension) == [
+        "-analyzers", str(extension / "analyzers" / "sonarpython.jar"),
+    ]
+
+
+def test_analyzer_arguments_use_version_matched_ondemand_python_cache(monkeypatch, tmp_path):
+    version = "5.35.0.51447"
+    extension = make_sonarlint_extension(tmp_path, "6.6.0", python_plugin_version=version)
+    home = tmp_path / "home"
+    analyzer = (
+        home / ".sonarlint" / "storage" / "ondemand-plugins" / "python" /
+        version / f"sonar-python-plugin-{version}.jar"
+    )
+    analyzer.parent.mkdir(parents=True)
+    analyzer.write_bytes(b"python analyzer")
+    monkeypatch.setenv("HOME", str(home))
+
+    assert sonar_scan.analyzer_arguments(extension) == ["-analyzers", str(analyzer)]
+
+
+def test_analyzer_arguments_allow_server_managed_ondemand_download(monkeypatch, tmp_path):
+    extension = make_sonarlint_extension(
+        tmp_path,
+        "6.6.0",
+        python_plugin_version="5.35.0.51447",
+    )
+    monkeypatch.setenv("HOME", str(tmp_path / "empty-home"))
+
+    assert sonar_scan.analyzer_arguments(extension) == []
