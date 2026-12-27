@@ -857,6 +857,12 @@
   now share a stable line box, keeping them aligned consistently across
   Chromium rendering versions.
 
+- **Deterministic browser regression execution.** Browser-based interface
+  regression tests now use the Chromium revision managed by the installed
+  Playwright release instead of whichever system or cached browser appeared
+  newest, with an explicit executable override retained for controlled
+  cross-version validation.
+
 - **Assigned-only execution project option.** Project creation now applies
   the selected “Testers see only executions assigned to them” project option
   instead of silently discarding it.

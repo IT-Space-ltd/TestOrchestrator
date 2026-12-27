@@ -7,6 +7,7 @@ import pytest
 import werkzeug.serving
 
 from testorchestrator import modules
+from tests.browser_utils import launch_chromium
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,37 +51,6 @@ def test_sidebar_scroll_static_contract():
     assert "scrollRestoration" not in script
 
 
-def _available_chromium_executable(playwright_context):
-    """Return an installed Chromium/Chrome executable for live-browser tests."""
-    import os
-    import shutil
-
-    candidates = []
-    explicit = os.environ.get("TO_TEST_BROWSER_EXECUTABLE")
-    if explicit:
-        candidates.append(Path(explicit))
-    for command in ("chromium", "chromium-browser", "google-chrome", "chrome"):
-        resolved = shutil.which(command)
-        if resolved:
-            candidates.append(Path(resolved))
-    candidates.append(Path(playwright_context.chromium.executable_path))
-    cache = Path.home() / ".cache" / "ms-playwright"
-    if cache.is_dir():
-        candidates.extend(sorted(
-            cache.glob("chromium-*/chrome-linux*/chrome"), reverse=True))
-        candidates.extend(sorted(
-            cache.glob("chromium-*/chrome-linux/chrome"), reverse=True))
-        candidates.extend(sorted(
-            cache.glob(
-                "chromium_headless_shell-*/chrome-headless-shell-linux*/"
-                "chrome-headless-shell"),
-            reverse=True))
-    for candidate in candidates:
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    return None
-
-
 def _sidebar_metrics(page):
     return page.evaluate(
         """() => {
@@ -112,12 +82,7 @@ def test_browser_sidebar_navigation_restores_only_sidebar_scroll(app):
     base_url = f"http://127.0.0.1:{server.server_address[1]}"
     try:
         with sync_playwright() as playwright_context:
-            executable = _available_chromium_executable(playwright_context)
-            if not executable:
-                pytest.skip("no Chromium/Chrome executable available")
-            browser = playwright_context.chromium.launch(
-                headless=True, executable_path=executable,
-                args=["--no-sandbox"])
+            browser = launch_chromium(playwright_context)
             page = browser.new_page(viewport={"width": 1400, "height": 520})
             page_errors = []
             page.on("pageerror", lambda error: page_errors.append(error))

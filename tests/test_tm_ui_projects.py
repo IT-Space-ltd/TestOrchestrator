@@ -19,6 +19,7 @@ from testorchestrator.tm.models import (TMBuild, TMMemberPlan, TMPlan,
                                         TMProjectStatus, TMRequirement,
                                         TMTestCase, TMTestCaseVersion,
                                         TMVisibility)
+from tests.browser_utils import launch_chromium
 from tests.conftest import login
 
 ADMIN = "admin"
@@ -512,36 +513,6 @@ def test_project_list_styles_are_token_based_responsive_and_theme_safe():
         r"@media \(max-width: 44rem\).*?\.projects-header\s*\{[^}]*"
         r"flex-direction:\s*column", css, re.DOTALL)
 
-def _available_chromium_executable(playwright_context):
-    """Return an installed Chromium/Chrome executable for live-browser tests."""
-    import os
-    import shutil
-
-    candidates = []
-    explicit = os.environ.get("TO_TEST_BROWSER_EXECUTABLE")
-    if explicit:
-        candidates.append(Path(explicit))
-    for command in ("chromium", "chromium-browser", "google-chrome", "chrome"):
-        resolved = shutil.which(command)
-        if resolved:
-            candidates.append(Path(resolved))
-    candidates.append(Path(playwright_context.chromium.executable_path))
-    cache = Path.home() / ".cache" / "ms-playwright"
-    if cache.is_dir():
-        candidates.extend(sorted(
-            cache.glob("chromium-*/chrome-linux*/chrome"), reverse=True))
-        candidates.extend(sorted(
-            cache.glob("chromium-*/chrome-linux/chrome"), reverse=True))
-        candidates.extend(sorted(
-            cache.glob(
-                "chromium_headless_shell-*/chrome-headless-shell-linux*/"
-                "chrome-headless-shell"),
-            reverse=True))
-    for candidate in candidates:
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    return None
-
 
 def test_browser_project_directory_table_geometry(
         app, project_list_scenario):
@@ -559,12 +530,7 @@ def test_browser_project_directory_table_geometry(
     base_url = f"http://127.0.0.1:{server.server_address[1]}"
     try:
         with sync_playwright() as playwright_context:
-            executable = _available_chromium_executable(playwright_context)
-            if not executable:
-                pytest.skip("no Chromium/Chrome executable available")
-            browser = playwright_context.chromium.launch(
-                headless=True, executable_path=executable,
-                args=["--no-sandbox"])
+            browser = launch_chromium(playwright_context)
             page = browser.new_page(viewport={"width": 1366, "height": 760})
             try:
                 page.goto(f"{base_url}/login")

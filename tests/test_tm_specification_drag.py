@@ -13,6 +13,7 @@ from testorchestrator.tm.models import (TMBuild, TMMainStatus, TMPlan,
                                         TMProject, TMProjectMember, TMSuite,
                                         TMTestCase, TMTestCaseVersion)
 from testorchestrator.tm.versioning import case_version_locked
+from tests.browser_utils import launch_chromium
 from tests.conftest import login
 
 
@@ -533,37 +534,6 @@ def test_specification_tree_drag_affordances_create_button_and_keyboard_alternat
     assert "user-select: none" in stylesheet
 
 
-def _available_chromium_executable(playwright_context):
-    """Return an installed Chromium/Chrome executable for optional live-browser tests."""
-    import os
-    import shutil
-
-    candidates = []
-    explicit = os.environ.get("TO_TEST_BROWSER_EXECUTABLE")
-    if explicit:
-        candidates.append(Path(explicit))
-    for command in ("chromium", "chromium-browser", "google-chrome", "chrome"):
-        resolved = shutil.which(command)
-        if resolved:
-            candidates.append(Path(resolved))
-    candidates.append(Path(playwright_context.chromium.executable_path))
-    cache = Path.home() / ".cache" / "ms-playwright"
-    if cache.is_dir():
-        candidates.extend(sorted(
-            cache.glob("chromium-*/chrome-linux*/chrome"), reverse=True))
-        candidates.extend(sorted(
-            cache.glob("chromium-*/chrome-linux/chrome"), reverse=True))
-        candidates.extend(sorted(
-            cache.glob(
-                "chromium_headless_shell-*/chrome-headless-shell-linux*/"
-                "chrome-headless-shell"),
-            reverse=True))
-    for candidate in candidates:
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return str(candidate)
-    return None
-
-
 def _mouse_drag_html5(page, source, target, target_y_fraction=0.5):
     """Perform enough real mouse motion for Chromium's HTML5 drag pipeline."""
     source.scroll_into_view_if_needed()
@@ -602,9 +572,9 @@ def test_browser_drag_case_onto_existing_case_moves_to_containing_suite(
     starts with real mouse movement over the case-title link text rather than
     a handle, proves that native drag resolution chooses the row, uses real
     CSRF validation, and checks the visible insertion line at the lower
-    boundary of the hovered row. It is optional because
-    Chromium is not a Python-test dependency; set TO_TEST_BROWSER_EXECUTABLE
-    when no standard browser installation exists.
+    boundary of the hovered row. It is optional because Chromium is not a
+    Python-test dependency. Playwright's pinned browser is the default;
+    TO_TEST_BROWSER_EXECUTABLE is a controlled override.
     """
     pytest.importorskip("playwright.sync_api", reason="playwright not installed")
     from playwright.sync_api import sync_playwright
@@ -632,12 +602,7 @@ def test_browser_drag_case_onto_existing_case_moves_to_containing_suite(
     base_url = f"http://127.0.0.1:{server.server_address[1]}"
     try:
         with sync_playwright() as playwright_context:
-            executable = _available_chromium_executable(playwright_context)
-            if not executable:
-                pytest.skip("no Chromium/Chrome executable available")
-            browser = playwright_context.chromium.launch(
-                headless=True, executable_path=executable,
-                args=["--no-sandbox"])
+            browser = launch_chromium(playwright_context)
             page = browser.new_page(viewport={"width": 1400, "height": 1400})
             page_errors = []
             page.on("pageerror", lambda error: page_errors.append(error))
