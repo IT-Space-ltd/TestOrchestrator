@@ -132,6 +132,7 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T123 | FIX: browser geometry regression test fails under Chromium 145 — environment-dependent browser selection makes UI tests non-deterministic | done | 3 | Done: deterministic browser regression execution finalized. Root cause finding: the 2 px project-count delta was a genuine Chromium 145 rendering difference in baseline-aligned mixed-size count and label line boxes, and the product line-box repair landed in T122; the remaining defect was harness selection, which scanned PATH and reverse-sorted arbitrary shared Playwright cache entries. Shared tests/browser_utils.py now launches the browser revision managed by the installed Playwright package by default, removes ambient PATH and cache probing, validates TO_TEST_BROWSER_EXECUTABLE as the only controlled override, and preserves the missing-managed-browser skip without falling back to another binary. The four live geometry and interaction regressions in projects, sidebar scroll, tree-selection scroll and specification dragging use the shared launcher; tests/test_tm_browser_selection.py pins default selection, explicit override validation, missing-browser skip behavior and the absence of ambient-browser scanning. Repair refactored exception assertions after the first SonarLint pass found python:S5778. Implementation and repair feedback recorded by the prior phases: py_compile passed, browser-selection tests 7 passed, changelog tests 4 passed, live-browser regressions passed under both Playwright-managed Chrome 156.0.8078.4 and explicit Chromium 145.0.7632.6 (projects 13, sidebar 2, tree scroll 2 and drag 17 in each mode), and an empty PLAYWRIGHT_BROWSERS_PATH probe reached the managed-browser skip. Final external heavyweight verification PASSED 2026-12-27T11:01:04+01:00: py_compile of 6 changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1104 passed in 981.81s with 158 warnings limited to pre-existing deprecation and test-collection categories, and memory-capped SonarLint scanned 518 files with 0 file errors, no Major-or-higher findings and no findings in changed Python files; the scan-wide four gate-passing Minor/Low python:S7504 diagnostics remain in unchanged pre-existing files. No schema migration, Delta tracker row or user-documentation change was needed because this is QA-harness behavior. Caveats: browser evidence is headless Chromium interaction and geometry rather than multi-browser or pixel approval, cross-version evidence covers the two stated versions rather than every browser or OS, and migration-chain evidence is fresh SQLite although no migration was added. No known in-scope functional gap. |
 | T120 | FINAL-REGRESSION: full end-to-end regression of the packaged build on a fresh disposable Windows VM | done | 3 | WINDOWS FINAL REGRESSION COMPLETE on packaged Arktos Cryosphere 2.9.0 commit dc2451a56c72b7ee48c6bd48f4ded52d58a7c46a; installer arktos-cryosphere-2.9.0-windows-amd64-setup-UNSIGNED.exe sha256 97b8dac7aa4ab17fd1b0ce6b518326dbacde3aaf6d0df3dd9a8f5ffadc1b257e, hash verified before install/reinstall/upgrade. Disposable Windows Server 2022 VM t120-win01 (10.0.20348, PowerShell 5.1.20348.1, Python 3.12.10) was used and then undefined; VM qcow2 absent and virsh list has no residue. Coverage: results-matrix.md has 1406 terminal rows, PENDING/BLOCKED 0 — PASS 198 live-verified, AUTOMATED 1195 suite-level packaged/browser rows, FAIL 13 defect rows; terminal inventory-row assignment 1406/1406 (100%), with suite-level provenance caveats documented in coverage-report.md. W1-W16 and W18 PASS, including pytest/Robot sequential and parallel, cancellation, worker connection loss retry-blocked/UNKNOWN/no relaunch, racing cancel, capacity FIFO, schedule, artifact downloads, webhook, spaced paths, reboot/service-account execution, CSV/NDJSON/timezone evidence and licensing matrix. Playwright chromium and firefox both 42 passed 1 skipped; focused chromium flows 04/05/06/07 passed. Packaged TM pytest raw outcomes 1053 passed/25 failed/18 errors/8 skipped, with failures classified in tm-chunk-results-full/CLASSIFICATION.md; only 5 outcomes are product-defect evidence. UNRESOLVED DEFECTS: D-WIN-002 major false backwards-clock audit anomalies on equal Windows clock ticks; D-WIN-003 major TM filesystem storage keys use backslashes; D-WIN-004 major 2.8.2-to-2.9.0 upgrade preserves seeded rows/secrets but leaves Buildbot settings/master config pointed at deleted legacy paths so Buildbot does not run; D-WIN-005 major backup/restore omits Drumlin module settings and TM data despite working TOBK mechanics; D-WIN-006 minor tray red dot while worker Running; D-WIN-007 minor legacy TestOrchestrator cert/Server naming; D-WIN-008 minor empty /api/v1/ping version; D-WIN-009 major Network address save HTTP 500. D-WIN-001 build-gate defect was fixed by T122 before the final artifact. Same-version uninstall/reinstall preserved database/secrets/tasks; service stop/start/restart and reboot recovery pass, with manual recovery required after a killed web process noted as a caveat. Repository guard start/end excluding timestamps is identical. Evidence folder ~/regression-2.9.0/windows/; final zip ~/regression-2.9.0/windows-evidence-2.9.0.zip sha256 a80393f063f9b42cea0cc270449c95ad1d3d78c35106eeae67077cc6891acd5f, structural testzip pass and sidecar hash match recorded in ~/regression-2.9.0/windows-final-zip-verification.txt. Process caveat recorded in vm-cleanup-summary.txt: virsh remove-all-storage also removed the reusable Windows Server evaluation ISO attached to the disposable VM; this is transparent but externally reproducible media, not product evidence. |
 | T121 | FINAL-REGRESSION: produce the consolidated release-readiness report ~/regression-2.9.0/REPORT.md from the Linux and Windows evidence | done | 6 | Done: regenerated consolidated release-readiness report outside the repository at ~/regression-2.9.0/REPORT.md sha256 98cd0a9747d73fbd2ba6d2ecafa1d491a2c12998586da4273c6899c50dc119a1, sidecar matches. The report freshly consolidates final T119 Linux evidence at commit 3e0c7b80c01d8a53f6bafda198bade369ec7bfcb and final T120 Windows evidence at commit dc2451a56c72b7ee48c6bd48f4ded52d58a7c46a, covering release/deployed-revision identity, final controller and portal worker artifact/input hashes, VM details, archive integrity, Linux 1388/1388 terminal rows and Windows 1406/1406 terminal rows, W1-W18 detail, the complete defect register with severity/reproduction/OS-specificity, worker-onboarding evidence reconciliation, Linux-versus-Windows differences and verbatim repository guard outputs. Recommendation is clearly NOT READY because major unresolved defects affect network settings, worker-onboarding UI, Windows upgrade, backup scope, audit clock handling and storage keys, and because packaged Linux evidence is not at the same final commit as Windows. Memory-capped row validation passed: 134137 bytes, sha256 98cd0a9747d73fbd2ba6d2ecafa1d491a2c12998586da4273c6899c50dc119a1, Linux 187 PASS/1199 AUTOMATED/2 FAIL, Windows 198 PASS/1195 AUTOMATED/13 FAIL, 10 Linux and 14 Windows areas, links/archives/artifact hashes/guards OK. External verification PASSED 2026-12-27T17:03:12+01:00: Jinja parse and fresh-SQLite migration chain passed, regression core 1104 passed in 1028.41s with 158 warnings limited to pre-existing deprecation/test-collection categories; syntax and SonarLint gates skipped because no Python file changed. Caveats: report-only row intentionally changed no product source, docs, changelog or tracker; Linux package tested at 3e0c7b80 while Windows final package tested at dc2451a56c72, so exact-final-commit cross-platform packaged evidence remains incomplete; AUTOMATED rows are suite-level evidence with documented provenance caveats; no new product execution was performed by consolidation. |
+| T124 | DOCS: complete manual overhaul — recapture EVERY screenshot from the current build, rewrite every stale section, document all new functions in detail | pending | 0 |  |
 
 ## Task details
 
@@ -3273,3 +3274,51 @@ regression in Chromium 145 or a calibration artifact before choosing
 the direction; document the finding in the commit body. All browser
 geometry/interaction regression tests must pass consistently
 afterwards, in both selection modes if both remain supported.
+
+### T124
+
+User directive 2026-12-27: "the admin manual and user manual contains
+old screenshots. Not correct details. It looks like it talks about
+the old version. Every screenshot should be updated to the new
+version and every new function should be described in very detailed
+way."
+
+T116 under-delivered and this row corrects that honestly: it added
+21 new frames for new TM sections (Manuals-Doc/shots/ad29-*.png) but
+left 62 older frames in Screenshot-Doc/user|admin/ embedded in the
+manuals — the newest from December 10, pre-rename and pre-TM UI — and
+left pre-existing sections describing old-version behavior.
+
+Required — completeness, not patchwork:
+
+- INVENTORY first: list every image reference in User-Manual.md and
+  Admin-Manual.md (currently 31 + 36 references) and every manual
+  section. Every single frame gets recaptured from the CURRENT build
+  through the capture pipeline (extend capture_tm_manual.py / the
+  existing capture scripts) — no frame survives unless it provably
+  shows current-version UI. Old-version frames are replaced or
+  removed, never kept.
+- Every section audited line-by-line against the running
+  application: workflows that changed since the frame/text was
+  written get rewritten — settings grouping and navigation, sidebar
+  structure, workspace switching, confirmation-step reasons, audit
+  review workflow, signature ceremony, project settings, progress
+  visualization, the cross-project Reports workspace, automation
+  linking and triggering. Where the manual describes old behavior
+  that no longer exists, that is a documentation defect — fix it,
+  do not annotate around it.
+- Detail level per user directive: every new 2.9.0 function described
+  in a detailed way — not summary paragraphs but operational
+  step-by-step documentation a tester/administrator can follow
+  without prior knowledge, matching the depth of the best existing
+  sections.
+- Provenance conventions stay: fixture accounts, no real secrets,
+  Screenshot-Index updated for every frame (captions, dates, versions).
+  Frames showing superseded UI are retired from the index honestly.
+- Regenerate print HTML/PDF editions through build_manual_pdfs.py.
+- VERIFICATION of completeness is part of the row: a scripted check
+  that every embedded image file's capture provenance dates from
+  this overhaul, and a documented manual sampling pass comparing
+  rendered frames against the live application. The acceptance
+  criterion is the user's complaint being impossible: no old-version
+  screenshot anywhere in either manual.
