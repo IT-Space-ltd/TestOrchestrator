@@ -10,6 +10,16 @@ RUNTIME = REPO / "requirements.txt"
 WHEELHOUSE = REPO / "3rdparty" / "python-wheels"
 
 
+def _load_build_windows():
+    import importlib.util as ilu
+
+    spec = ilu.spec_from_file_location(
+        "build_windows", REPO / "build-scripts" / "build_windows.py")
+    module = ilu.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _runtime_pins() -> dict[str, str]:
     pins = {}
     for raw in RUNTIME.read_text(encoding="utf-8").splitlines():
@@ -90,3 +100,39 @@ def test_release_build_python_wheel_pins_are_updated():
     assets = json.loads((REPO / "build-scripts" / "assets.json").read_text(encoding="utf-8"))
     assert assets["buildbot_worker"]["version"] == "4.3.0"
     assert assets["pip_wheel"]["version"] == "26.3.1"
+
+
+def test_windows_payload_gate_matches_dotted_distribution_metadata(
+        tmp_path, monkeypatch):
+    """jaraco.functools unpacks as the jaraco namespace package plus
+    jaraco_functools-*.dist-info; the completeness gate must recognise that
+    wheel metadata shape instead of looking for a literal dotted filename."""
+    module = _load_build_windows()
+
+    (tmp_path / "requirements.txt").write_text(
+        "jaraco.functools==4.6.0  # cheroot transitive\n",
+        encoding="utf-8")
+    monkeypatch.setattr(module, "PAYLOAD", tmp_path)
+    sitepack = {"jaraco", "jaraco_functools-4.6.0.dist-info"}
+    assert module._missing_python_packages(
+        sitepack, module._requirement_names()) == []
+
+
+def test_windows_payload_gate_matches_installed_distribution_shapes(tmp_path):
+    """Dotted, dashed and single-module requirements are checked against the
+    canonical artifact names produced by real wheel unpacking; the namespace
+    directory itself also proves that its dotted distribution is present."""
+    module = _load_build_windows()
+    site = tmp_path / "site-packages"
+    (site / "jaraco" / "functools").mkdir(parents=True)
+    (site / "argon2").mkdir()
+    (site / "argon2_cffi-25.1.0.dist-info").mkdir()
+    (site / "typing_extensions.py").write_text("# module\n", encoding="utf-8")
+
+    names = module._site_package_names(site)
+    requirements = ["jaraco.functools", "argon2-cffi", "typing_extensions"]
+    assert module._missing_python_packages(names, requirements) == []
+    assert module._missing_python_packages(
+        names, requirements + ["missing-package"]) == ["missing-package"]
+    assert module._missing_python_packages(
+        {"flask_cors-1.0.dist-info"}, ["Flask"]) == ["Flask"]

@@ -5104,6 +5104,7 @@ a.tm-home-coverage-row:focus-visible .mono {
   align-items: baseline;
   justify-content: center;
   gap: 0.25rem;
+  line-height: 1.275rem;
   white-space: nowrap;
 }
 .projects-content-counts {

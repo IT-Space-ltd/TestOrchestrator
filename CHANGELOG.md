@@ -850,6 +850,13 @@
   exposing a separate broken settings page.
 
 ### Fixed
+- **Windows installer payload validation.** Dotted Python distribution names
+  such as jaraco.functools are now matched to their normalised wheel metadata,
+  so the Windows controller build no longer rejects a complete payload.
+- **Project directory count alignment.** Mixed-size project counts and labels
+  now share a stable line box, keeping them aligned consistently across
+  Chromium rendering versions.
+
 - **Assigned-only execution project option.** Project creation now applies
   the selected “Testers see only executions assigned to them” project option
   instead of silently discarding it.

@@ -34,6 +34,7 @@ Never tags, publishes, or touches git state.
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -346,17 +347,39 @@ def _requirement_names():
             if l.strip() and not l.startswith(("#", "-"))]
 
 
+def _canonical_package_name(name):
+    return re.sub(r"[-_.]+", "_", name.lower())
+
+
 def _site_package_names(path):
-    return ({p.name.lower() for p in path.iterdir()}
-            if path.exists() else set())
+    if not path.exists():
+        return set()
+    names = set()
+    for entry in path.iterdir():
+        names.add(entry.name.lower())
+        if entry.is_dir() and not entry.name.endswith(
+                (".dist-info", ".data")):
+            for child in entry.iterdir():
+                if child.is_dir() or child.suffix.lower() == ".py":
+                    names.add(f"{entry.name}/{child.name}".lower())
+    return names
+
+
+def _site_package_artifact_name(entry):
+    artifact = entry.lower().replace("\\", "/")
+    if artifact.endswith(".dist-info"):
+        leaf = artifact.rsplit("/", 1)[-1]
+        return _canonical_package_name(leaf.split("-", 1)[0])
+    if artifact.endswith(".py"):
+        artifact = artifact[:-3]
+    return re.sub(r"[-_./]+", "_", artifact)
 
 
 def _missing_python_packages(sitepack, names, prefix=""):
+    artifacts = {_site_package_artifact_name(entry) for entry in sitepack}
     missing = []
     for name in names:
-        norm = name.lower().replace("-", "_")
-        if not any(d == norm or d.startswith(
-                (norm + "-", norm + "_", norm + ".")) for d in sitepack):
+        if _canonical_package_name(name) not in artifacts:
             missing.append(prefix + name)
     return missing
 
