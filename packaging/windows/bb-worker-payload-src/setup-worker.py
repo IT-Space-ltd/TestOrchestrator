@@ -110,7 +110,10 @@ def main() -> None:
     # An existing tac preserves worker identity across reinstalls —
     # but only when it still matches what was entered. A stale
     # master/name/passwd (e.g. rotated credential + reinstall) would
-    # silently keep failing auth; recreate it in that case.
+    # silently keep failing auth; recreate it in that case. The same
+    # applies to basedir drift after a product-rename upgrade: the tac
+    # may still point at the legacy install tree, which no longer
+    # exists, so twistd would fail before reading any configuration.
     if tac.exists():
         try:
             import re
@@ -126,11 +129,24 @@ def main() -> None:
                 return m.group(1) if m else ""
 
             host, _, port = args.master.rpartition(":")
+
+            def _norm(path_text: str) -> str:
+                # The tac is Python source: backslashes inside its
+                # quoted basedir literal are doubled. Collapse that
+                # escaping before comparing with the runtime path.
+                return path_text.replace("\\\\", "\\") \
+                    .replace("/", "\\").rstrip("\\").lower()
+
+            tac_basedir = _field("basedir")
+            basedir_drift = bool(
+                tac_basedir
+                and _norm(tac_basedir) != _norm(str(basedir)))
             stale = (
                 _field("workername") != args.name
                 or _field("passwd") != passwd
                 or _field("buildmaster_host") != host
-                or (port and _intfield("port") != port))
+                or (port and _intfield("port") != port)
+                or basedir_drift)
         except OSError:
             stale = True
         if stale:

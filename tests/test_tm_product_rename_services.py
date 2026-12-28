@@ -1,6 +1,7 @@
 """Product rename tier 2: service/path identity and upgrade migration."""
 
 import io
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -274,3 +275,169 @@ def test_backup_filename_uses_arktos_prefix_and_legacy_uploads_restore(
     }, content_type="multipart/form-data")
     assert response.status_code == 200
     assert b'name="staged_id"' in response.data
+
+
+# ---------- 2.8.2 -> 2.9.0 persisted-path migration regression ----------
+
+
+def test_install_path_rewrites_cover_windows_escaping_and_linux_paths():
+    new_home = r"C:\ProgramData\Arktos Cryosphere\buildbot"
+    replacements = ident.install_path_replacements(buildbot_home=new_home)
+
+    assert (r"C:\ProgramData\TestOrchestrator",
+            r"C:\ProgramData\Arktos Cryosphere") in replacements
+    tac_text = (
+        "basedir = 'C:\\\\ProgramData\\\\TestOrchestrator"
+        "\\\\buildbot\\\\master'\n")
+    rewritten = ident.rewrite_path_references(tac_text, replacements)
+    assert r"C:\\ProgramData\\Arktos Cryosphere\\buildbot\\master" in rewritten
+    assert r"TestOrchestrator\\buildbot" not in rewritten
+
+    plain = ident.rewrite_path_references(
+        r"C:\ProgramData\TestOrchestrator\buildbot", replacements)
+    assert plain == r"C:\ProgramData\Arktos Cryosphere\buildbot"
+
+    value = {
+        "home": "/var/lib/testorchestrator/buildbot",
+        "nested": ["/opt/testorchestrator/bin", "/etc/testorchestrator/web.env"],
+    }
+    migrated = ident.rewrite_value_paths(value, replacements)
+    assert migrated == {
+        "home": "/var/lib/arktos-cryosphere/buildbot",
+        "nested": ["/opt/arktos-cryosphere/bin",
+                   "/etc/arktos-cryosphere/web.env"],
+    }
+
+
+def test_provision_rewrites_moved_buildbot_tac_and_targets_paths(tmp_path):
+    legacy_root = tmp_path / "TestOrchestrator"
+    new_root = tmp_path / "Arktos Cryosphere"
+    home = new_root / "buildbot"
+    legacy_home = legacy_root / "buildbot"
+    for child in ("master", "local", "dispatcher"):
+        target = home / child
+        target.mkdir(parents=True)
+        legacy_basedir = (legacy_home / child).as_posix()
+        (target / "buildbot.tac").write_text(
+            f"basedir = '{legacy_basedir}'\n"
+            "workername = 'to-local'\n",
+            encoding="utf-8")
+    (home / "targets.json").write_text(json.dumps({
+        "workers": [], "targets": [],
+        "staging_dir": (legacy_home / "staging").as_posix(),
+        "artifacts_dir": (legacy_home / "artifacts").as_posix(),
+    }), encoding="utf-8")
+
+    pb.main(["--home", str(home), "--repo-root", str(REPO), "--no-units"])
+
+    for child in ("master", "local", "dispatcher"):
+        body = (home / child / "buildbot.tac").read_text(encoding="utf-8")
+        assert legacy_home.as_posix() not in body
+        assert (home / child).as_posix() in body
+    targets = json.loads((home / "targets.json").read_text(encoding="utf-8"))
+    assert targets["staging_dir"] == (home / "staging").as_posix()
+    assert targets["artifacts_dir"] == (home / "artifacts").as_posix()
+
+
+def test_boot_settings_canonicalize_renamed_install_paths(app, monkeypatch):
+    from testorchestrator import bootstrap
+    from testorchestrator import settings as settings_mod
+
+    legacy_home = r"C:\ProgramData\TestOrchestrator\buildbot"
+    new_home = r"C:\ProgramData\Arktos Cryosphere\buildbot"
+    monkeypatch.setenv("TO_BUILDBOT_HOME", new_home)
+    with app.app_context():
+        settings_mod.update({
+            "buildbot_home": legacy_home,
+            "buildbot_pidfile": legacy_home + r"\master\twistd.pid",
+            "previous_good_config": {
+                "worker": {"home": legacy_home},
+                "linux_archive": "/var/lib/testorchestrator/log-archives",
+            },
+        })
+        assert bootstrap.migrate_install_path_settings() is True
+        assert settings_mod.get("buildbot_home") == new_home
+        assert settings_mod.get("buildbot_pidfile") == \
+            new_home + r"\master\twistd.pid"
+        good = settings_mod.get("previous_good_config")
+        assert good["worker"]["home"] == new_home
+        assert good["linux_archive"] == \
+            "/var/lib/arktos-cryosphere/log-archives"
+
+
+def test_init_env_merge_canonicalizes_legacy_operator_paths(tmp_path):
+    import init_env
+
+    legacy_root = tmp_path / "TestOrchestrator"
+    new_root = tmp_path / "Arktos Cryosphere"
+    env = tmp_path / "testorchestrator.env"
+    env.write_text(
+        "TO_SECRET_KEY=keep-me\n"
+        f"SSL_CERT_FILE={(legacy_root / 'certs' / 'operator.pem').as_posix()}\n",
+        encoding="utf-8")
+    merge = tmp_path / "installer.env"
+    merge.write_text(
+        f"TO_BUILDBOT_HOME={(new_root / 'buildbot').as_posix()}\n",
+        encoding="utf-8")
+
+    init_env.merge_env(env, merge)
+
+    text = env.read_text(encoding="utf-8")
+    assert legacy_root.as_posix() not in text
+    assert (new_root / "certs" / "operator.pem").as_posix() in text
+    assert "TO_SECRET_KEY=keep-me" in text
+
+
+def test_windows_installer_verifies_buildbot_listeners_after_task_start():
+    text = (REPO / "packaging" / "windows" / "app-installer.nsi").read_text()
+    run_master = text.index('schtasks /Run /TN "ArktosCryosphereBuildbotMaster"')
+    run_worker = text.index('schtasks /Run /TN "ArktosCryosphereWorker"')
+    assert "check_buildbot_listeners.py" in text
+    probe = text.index("check_buildbot_listeners.py")
+    assert run_master < probe
+    assert run_worker < probe
+    assert "Buildbot listener verification failed" in text
+
+
+def test_buildbot_listener_probe_parses_twisted_port_specs(tmp_path):
+    import check_buildbot_listeners as probe
+
+    targets = tmp_path / "targets.json"
+    targets.write_text(json.dumps({
+        "pb_port": "tcp:19989:interface=0.0.0.0",
+        "www_port": "tcp:18010:interface=127.0.0.1",
+    }), encoding="utf-8")
+    assert probe.configured_ports(targets) == (19989, 18010)
+
+
+def test_buildbot_listener_probe_detects_open_and_closed_ports():
+    import socket
+    import check_buildbot_listeners as probe
+
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    open_port = listener.getsockname()[1]
+    try:
+        assert probe.wait_for_listeners(
+            "127.0.0.1", (open_port,), 2) == ()
+    finally:
+        listener.close()
+    missing = probe.wait_for_listeners("127.0.0.1", (open_port,), 0.3)
+    assert missing == (open_port,)
+
+
+def test_linux_readiness_probes_buildbot_listener_ports():
+    text = (REPO / "scripts" / "install.py").read_text()
+    readiness = text[text.index("def readiness_check"):]
+    readiness = readiness[:readiness.index("\ndef ")]
+    assert "check_buildbot_listeners" in readiness
+    assert "targets.json" in readiness
+    assert "wait_for_listeners" in readiness
+
+
+def test_worker_setup_recreates_tac_on_basedir_rename_drift():
+    src = (REPO / "packaging" / "windows" / "bb-worker-payload-src"
+           / "setup-worker.py").read_text()
+    assert '_field("basedir")' in src
+    assert "basedir drift" in src

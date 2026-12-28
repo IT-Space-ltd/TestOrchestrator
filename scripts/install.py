@@ -630,7 +630,7 @@ def _write_web_env(config: Path, data: Path,
     kept.setdefault("TO_SECRET_KEY", os.urandom(24).hex())
     kept.setdefault("TO_INSTALL_ID", os.urandom(12).hex())
     pb_port = kept.get("TO_BUILDBOT_PB_PORT", "9989")
-    env_file.write_text(
+    rendered = (
         f"TO_INSTANCE_DIR={data}\n"
         f"TO_CONFIG_DIR={config}\n"
         "TO_SECURE_COOKIES=1\n"
@@ -644,6 +644,10 @@ def _write_web_env(config: Path, data: Path,
         f"TO_HTTPS_PORT={https_port}\n"
         f"TO_HTTP_PORT={http_port}\n"
         + ("".join(line + "\n" for line in operator_lines)))
+    rendered = INSTALL_IDENTITY.rewrite_path_references(
+        rendered, INSTALL_IDENTITY.install_path_replacements(
+            buildbot_home=f"{data}/buildbot"))
+    env_file.write_text(rendered)
     os.chmod(env_file, 0o640)
     print(f"[install] web.env: {env_file} "
           f"(secrets {'preserved' if preserved else 'generated'})")
@@ -760,6 +764,21 @@ def readiness_check(args) -> str:
     if failed:
         return (f"units not active: {', '.join(failed)} — "
                 f"journalctl -u {failed[0]} -n 50 --no-pager")
+    # Unit activity alone does not prove the Buildbot master survived
+    # tac/config loading — a persisted legacy-path reference can leave
+    # twistd crash-looping while systemd still reports the unit active
+    # in the first seconds. Probe the real PB/WWW listener sockets.
+    if str(REPO / "scripts") not in sys.path:
+        sys.path.insert(0, str(REPO / "scripts"))
+    import check_buildbot_listeners as bbprobe
+    pb_port, www_port = bbprobe.configured_ports(
+        Path(args.data) / "buildbot" / "targets.json")
+    missing = bbprobe.wait_for_listeners(
+        "127.0.0.1", (pb_port, www_port), 30)
+    if missing:
+        return ("buildbot listeners not accepting connections on "
+                + ", ".join(str(port) for port in missing)
+                + f" — journalctl -u {INSTALL_IDENTITY.LINUX_BUILDBOT_MASTER_SERVICE} -n 50 --no-pager")
     try:
         with urllib.request.urlopen(
                 "http://127.0.0.1:18080/login", timeout=5) as r:

@@ -9,8 +9,10 @@ interfaces.
 """
 
 from dataclasses import dataclass
+import ntpath
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
@@ -101,6 +103,124 @@ WINDOWS_WORKER_UNINSTALL_KEY = "ArktosCryosphereBuildbotWorker"
 LEGACY_WINDOWS_WORKER_UNINSTALL_KEY = "TestOrchestratorBuildbotWorker"
 WINDOWS_WORKER_TASK = "ArktosCryosphereBuildbotWorker"
 LEGACY_WINDOWS_WORKER_TASK = "TestOrchestratorBuildbotWorker"
+
+
+def _trimmed_path_text(path) -> str:
+    return str(path).rstrip("\\/")
+
+
+def _path_join_preserving_separator(parent: str, name: str) -> str:
+    separator = "\\" if "\\" in parent else "/"
+    if not parent:
+        return name
+    return parent.rstrip("\\/") + separator + name
+
+
+def _dynamic_windows_data_pair(buildbot_home) -> tuple | None:
+    """Legacy/renamed ProgramData pair inferred from the current home.
+
+    Installers pass the host's real ``%ProgramData%`` location rather than
+    assuming ``C:\\ProgramData``. ``ntpath`` is deliberate: this stdlib-only
+    module also runs on Linux while reasoning about Windows installer state.
+    """
+    if not buildbot_home:
+        return None
+    home = _trimmed_path_text(buildbot_home)
+    if ntpath.basename(home).lower() != "buildbot":
+        return None
+    data_dir = ntpath.dirname(home)
+    if ntpath.basename(data_dir).lower() != \
+            WINDOWS_PROGRAMDATA_DIR_NAME.lower():
+        return None
+    parent = ntpath.dirname(data_dir)
+    legacy = _path_join_preserving_separator(
+        parent, LEGACY_WINDOWS_PROGRAMDATA_DIR_NAME)
+    return (legacy, data_dir)
+
+
+def install_path_replacements(buildbot_home=None) -> tuple:
+    """Canonical pre-rename -> renamed install path replacement pairs.
+
+    These replacements are for persisted operational configuration only.
+    The Linux compatibility symlinks made the old evidence pass incidentally;
+    rewriting the persisted references makes both operating systems use the
+    canonical renamed layout instead of depending on that compatibility
+    mechanism. Custom install layouts are not inferred or rewritten.
+    """
+    pairs = []
+    dynamic = _dynamic_windows_data_pair(buildbot_home)
+    if dynamic is not None:
+        pairs.append(dynamic)
+    pairs.extend((
+        (r"%ProgramData%\TestOrchestrator",
+         r"%ProgramData%\Arktos Cryosphere"),
+        (r"C:\ProgramData\TestOrchestrator",
+         r"C:\ProgramData\Arktos Cryosphere"),
+        (r"C:\Program Files\TestOrchestrator",
+         r"C:\Program Files\Arktos Cryosphere"),
+        (LEGACY_LINUX_DATA_DIR, LINUX_DATA_DIR),
+        (LEGACY_LINUX_PAYLOAD_DIR, LINUX_PAYLOAD_DIR),
+        (LEGACY_LINUX_CONFIG_DIR, LINUX_CONFIG_DIR),
+    ))
+    deduped = []
+    seen = set()
+    for old, new in pairs:
+        key = (old.lower(), new.lower())
+        if old and old != new and key not in seen:
+            seen.add(key)
+            deduped.append((old, new))
+    return tuple(deduped)
+
+
+def _path_rewrite_variants(old: str, new: str) -> tuple:
+    variants = []
+    if "\\" in old:
+        variants.append((old.replace("\\", "\\\\"),
+                         new.replace("\\", "\\\\")))
+    variants.append((old, new))
+    variants.append((old.replace("\\", "/"), new.replace("\\", "/")))
+    out = []
+    seen = set()
+    for old_variant, new_variant in variants:
+        if old_variant not in seen:
+            seen.add(old_variant)
+            out.append((old_variant, new_variant))
+    return tuple(out)
+
+
+def rewrite_path_references(text: str, replacements) -> str:
+    """Rewrite path-prefix references in text, including escaped Windows
+    representations used by Python ``buildbot.tac`` files and JSON."""
+    rewritten = str(text)
+    for old, new in replacements:
+        for old_variant, new_variant in _path_rewrite_variants(old, new):
+            # Path-prefix semantics: the legacy directory name must end at a
+            # path boundary. Without the lookahead an unrelated operator
+            # directory such as testorchestrator-backup would be mangled.
+            rewritten = re.sub(
+                re.escape(old_variant) + r"(?![\w.\-])",
+                lambda _match, replacement=new_variant: replacement,
+                rewritten,
+                flags=re.IGNORECASE)
+    return rewritten
+
+
+def rewrite_value_paths(value, replacements):
+    """Recursively rewrite persisted JSON-compatible string values."""
+    if isinstance(value, str):
+        return rewrite_path_references(value, replacements)
+    if isinstance(value, list):
+        return [rewrite_value_paths(item, replacements) for item in value]
+    if isinstance(value, tuple):
+        return tuple(rewrite_value_paths(item, replacements) for item in value)
+    if isinstance(value, dict):
+        return {
+            rewrite_value_paths(key, replacements) if isinstance(key, str) else key:
+            rewrite_value_paths(item, replacements)
+            for key, item in value.items()
+        }
+    return value
+
 
 # The SQLite file name is a stable internal artifact, not product display
 # branding. Keeping testorchestrator.db avoids a risky same-volume database

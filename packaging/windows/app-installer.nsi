@@ -329,6 +329,17 @@ Section "Install Arktos Cryosphere" SecMain
     nsExec::ExecToLog 'cmd /c "schtasks /Run /TN "ArktosCryosphereWorker" >> "$DATA_DIR\logs\install.log" 2>&1"'
     Pop $0
 
+    ; Scheduled-task /Run success means only that the launcher was queued.
+    ; Prove the real master survived tac/config loading and opened both
+    ; listener sockets before reporting installation success; a legacy-path
+    ; regression otherwise leaves every task Ready with nothing listening.
+    nsExec::ExecToLog 'cmd /c ""$INSTDIR\python\python.exe" "$INSTDIR\scripts\check_buildbot_listeners.py" --targets "$DATA_DIR\buildbot\targets.json" --timeout 90 >> "$DATA_DIR\logs\install.log" 2>&1"'
+    Pop $0
+    ${If} $0 != "0"
+        MessageBox MB_ICONEXCLAMATION "Buildbot listener verification failed (code $0) — see $DATA_DIR\logs\install.log and $DATA_DIR\logs\bb-master.log"
+        Abort "Buildbot listener verification failed"
+    ${EndIf}
+
     ; Trust this installation's generated root CA in the LocalMachine
     ; store so client browsers accept https://localhost without
     ; certificate-error bypasses. The CA is generated fresh per

@@ -148,6 +148,50 @@ def _print_provision_plan(a, home, master_dir, local_dir, disp_dir,
               + ", ".join(str(x) for x in s[1:]))
 
 
+def _migrate_persisted_state_paths(home, master_dir, local_dir, disp_dir,
+                                   targets_path):
+    """Canonicalize operational paths carried forward by a rename upgrade.
+
+    ``create-master``/``create-worker`` bake their basedir into every
+    ``buildbot.tac`` and the portal bakes staging/artifact directories into
+    ``targets.json``. Moving the state tree is therefore insufficient: the
+    master executes the tac before it can read the fresh master.cfg. Rewrite
+    only the canonical pre-rename install prefixes, preserving credentials
+    and target state exactly as they were.
+    """
+    replacements = INSTALL_IDENTITY.install_path_replacements(
+        buildbot_home=str(home))
+    changed = []
+    for label, basedir in (("master", master_dir), ("local worker", local_dir),
+                           ("ssh dispatcher", disp_dir)):
+        tac = basedir / "buildbot.tac"
+        if not tac.is_file():
+            continue
+        original = tac.read_text(encoding="utf-8", errors="replace")
+        rewritten = INSTALL_IDENTITY.rewrite_path_references(
+            original, replacements)
+        if rewritten != original:
+            tac.write_text(rewritten, encoding="utf-8")
+            changed.append(f"{label} buildbot.tac")
+
+    if targets_path.is_file():
+        try:
+            target_data = json.loads(
+                targets_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            target_data = None
+        if target_data is not None:
+            migrated = INSTALL_IDENTITY.rewrite_value_paths(
+                target_data, replacements)
+            if migrated != target_data:
+                targets_path.write_text(json.dumps(migrated, indent=1),
+                                        encoding="utf-8")
+                changed.append("targets.json")
+    if changed:
+        print("[buildbot] migrated pre-rename path references: "
+              + ", ".join(changed))
+
+
 def _write_provision_state(a, home, master_dir, local_dir, disp_dir,
                            units_dir, secrets_path, targets_path, repo,
                            api_password, wpw):
@@ -283,6 +327,8 @@ def main(argv=None):
     _write_provision_state(
         a, home, master_dir, local_dir, disp_dir, units_dir,
         secrets_path, targets_path, repo, api_password, wpw)
+    _migrate_persisted_state_paths(
+        home, master_dir, local_dir, disp_dir, targets_path)
     _stage_units(a, py, master_dir, local_dir, disp_dir, units_dir)
     print(f"[buildbot] master REST http://127.0.0.1:{a.www_port} "
           f"(loopback only); PB :{a.pb_port}")

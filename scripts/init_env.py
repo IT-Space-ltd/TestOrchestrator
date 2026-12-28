@@ -13,7 +13,24 @@ Usage: init_env.py --env-file <path> [--merge-file <path>]
 
 import argparse
 import secrets
+import sys
 from pathlib import Path
+
+
+def _load_install_identity():
+    """Load the stdlib-only identity module from the installed payload."""
+    import importlib.util as ilu
+    repo = Path(__file__).resolve().parent.parent
+    spec = ilu.spec_from_file_location(
+        "to_install_identity",
+        repo / "testorchestrator" / "install_identity.py")
+    mod = ilu.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+INSTALL_IDENTITY = _load_install_identity()
 
 GENERATED = (
     ("TO_SECRET_KEY", lambda: secrets.token_hex(24)),
@@ -54,7 +71,14 @@ def merge_env(env_path: Path, merge_path: Path) -> None:
         else:
             positions[key] = len(rows)
             rows.append((key, val, True))
-    env_path.write_text(_render(rows), encoding="utf-8")
+    rendered = _render(rows)
+    buildbot_home = next(
+        (val for key, val, is_kv in rows
+         if is_kv and key == "TO_BUILDBOT_HOME"), "")
+    rendered = INSTALL_IDENTITY.rewrite_path_references(
+        rendered, INSTALL_IDENTITY.install_path_replacements(
+            buildbot_home=buildbot_home))
+    env_path.write_text(rendered, encoding="utf-8")
 
 
 def ensure(env_path: Path) -> list:
