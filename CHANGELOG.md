@@ -857,6 +857,10 @@
   exposing a separate broken settings page.
 
 ### Fixed
+- **Network address settings save.** Saving an external/LAN address no
+  longer fails with HTTP 500; manual addresses and detected server-address
+  choices validate correctly, and invalid input leaves the existing settings
+  unchanged.
 - **Windows installer payload validation.** Dotted Python distribution names
   such as jaraco.functools are now matched to their normalised wheel metadata,
   so the Windows controller build no longer rejects a complete payload.

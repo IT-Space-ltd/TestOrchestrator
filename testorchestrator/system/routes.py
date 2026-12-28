@@ -123,6 +123,13 @@ def _license_org_id_from_form() -> tuple:
     return org_id, validate_org_id(org_id)
 
 
+def _address_form(candidates, **kwargs):
+    """Build an address form with the same detected choices the page renders."""
+    form = AddressForm(**kwargs)
+    form.candidate.choices = [(c.address, c.address) for c in candidates]
+    return form
+
+
 def _context():
     settings = settings_mod.all_settings()
     candidates = detect_address_candidates()
@@ -131,7 +138,8 @@ def _context():
         "links": access_links(settings),
         "candidates": candidates,
         "multi_candidate": len(candidates) > 1,
-        "address_form": AddressForm(
+        "address_form": _address_form(
+            candidates,
             external_enabled=settings["external_enabled"],
             external_host=settings["external_host"],
         ),
@@ -216,7 +224,7 @@ def network():
 @system_bp.route("/network/address", methods=["POST"])
 @role_required(Role.ADMIN)
 def save_address():
-    form = AddressForm()
+    form = _address_form(detect_address_candidates())
     if not form.validate_on_submit():
         flash("Invalid address settings.", "error")
         return redirect(url_for(SYSTEM_NETWORK))

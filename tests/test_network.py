@@ -12,6 +12,14 @@ from testorchestrator.network import (ValidationError, access_links,
 from testorchestrator.settings import DEFAULTS
 from testorchestrator.settings import all_settings
 
+ADMIN_ROLE = "admin"
+ADDRESS_SAVE_URL = "/system/network/address"
+CANDIDATE_FIELD = "candidate"
+ENABLED_FIELD = "external_enabled"
+HOST_FIELD = "external_host"
+MANUAL_HOST = "tests.example.com"
+REASON_FIELD = "reason"
+
 
 # NET01 — the three owned defaults never collide.
 def test_net01_default_ports():
@@ -142,3 +150,101 @@ def test_host_allowlist_blocks_unknown_host(client, login_as):
     login_as("tester")
     response = client.get("/", headers={"Host": "evil.example.com"})
     assert response.status_code == 403
+
+
+def _stub_network_save_dependencies(monkeypatch):
+    """Keep route regression tests independent of host interfaces/Caddy."""
+    from testorchestrator.network import AddressCandidate
+    candidates = [
+        AddressCandidate("192.0.2.10", "ipv4", True, "test fixture"),
+        AddressCandidate("192.0.2.11", "ipv4", True, "test fixture"),
+    ]
+    monkeypatch.setattr(
+        "testorchestrator.system.routes.detect_address_candidates",
+        lambda: candidates)
+    monkeypatch.setattr(
+        "testorchestrator.system.routes.apply_config",
+        lambda app, settings, commit=False: {"version": 1})
+    return candidates
+
+
+def test_network_address_save_manual_host_valid(client, login_as,
+                                                monkeypatch, app):
+    """D-LNX-001/D-WIN-009: manual save must reach validation/storage."""
+    _stub_network_save_dependencies(monkeypatch)
+    login_as(ADMIN_ROLE)
+    response = client.post(
+        ADDRESS_SAVE_URL,
+        data={
+            ENABLED_FIELD: "y",
+            HOST_FIELD: MANUAL_HOST,
+            REASON_FIELD: "configure the LAN address",
+        })
+    assert response.status_code == 302
+    with app.app_context():
+        from testorchestrator import settings as settings_mod
+        assert settings_mod.get(ENABLED_FIELD) is True
+        assert settings_mod.get(HOST_FIELD) == MANUAL_HOST
+
+
+def test_network_address_save_detected_candidate_valid(client, login_as,
+                                                       monkeypatch, app):
+    """A rendered detected-address choice is accepted and takes precedence."""
+    candidates = _stub_network_save_dependencies(monkeypatch)
+    login_as(ADMIN_ROLE)
+    response = client.post(
+        ADDRESS_SAVE_URL,
+        data={
+            ENABLED_FIELD: "y",
+            CANDIDATE_FIELD: candidates[0].address,
+            HOST_FIELD: MANUAL_HOST,
+            REASON_FIELD: "choose the detected address",
+        })
+    assert response.status_code == 302
+    with app.app_context():
+        from testorchestrator import settings as settings_mod
+        assert settings_mod.get(ENABLED_FIELD) is True
+        assert settings_mod.get(HOST_FIELD) == candidates[0].address
+
+
+def test_network_address_save_invalid_host_rejected(client, login_as,
+                                                    monkeypatch, app):
+    """Invalid input is a form/validation rejection, never a HTTP 500."""
+    _stub_network_save_dependencies(monkeypatch)
+    login_as(ADMIN_ROLE)
+    response = client.post(
+        ADDRESS_SAVE_URL,
+        data={
+            ENABLED_FIELD: "y",
+            HOST_FIELD: "https://tests.example.com",
+            REASON_FIELD: "attempt an invalid address",
+        },
+        follow_redirects=True)
+    assert response.status_code == 200
+    assert "External address rejected" in response.data.decode()
+    with app.app_context():
+        from testorchestrator import settings as settings_mod
+        assert settings_mod.get(ENABLED_FIELD) is False
+        assert settings_mod.get(HOST_FIELD) == ""
+
+
+def test_network_address_save_unknown_candidate_rejected(client, login_as,
+                                                         monkeypatch, app):
+    """Dynamic radio choices are populated before WTForms validation."""
+    _stub_network_save_dependencies(monkeypatch)
+    login_as(ADMIN_ROLE)
+    response = client.post(
+        ADDRESS_SAVE_URL,
+        data={
+            ENABLED_FIELD: "y",
+            CANDIDATE_FIELD: "192.0.2.99",
+            HOST_FIELD: MANUAL_HOST,
+            REASON_FIELD: "attempt an unknown candidate",
+        },
+        follow_redirects=True)
+    assert response.status_code == 200
+    assert "Invalid address settings." in response.data.decode()
+    with app.app_context():
+        from testorchestrator import settings as settings_mod
+        assert settings_mod.get(ENABLED_FIELD) is False
+        assert settings_mod.get(HOST_FIELD) == ""
