@@ -138,6 +138,11 @@ def _allocate_execution_sequence(connection) -> int:
 def _assign_execution_sequence(_mapper, connection, target):
     if target.recorded_at is None:
         target.recorded_at = utcnow_naive()
+    # Backup/restore reinserts immutable historical rows with their exact
+    # sequence already set. Normal product writes leave the column at its
+    # zero/None default and allocate the next gap-free value here.
+    if target.sequence:
+        return
     target.sequence = _allocate_execution_sequence(connection)
 
 

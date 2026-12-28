@@ -12,7 +12,7 @@
 {% endwith %}
 {% if fresh %}
 <p class="muted"><strong>Fresh installation detected.</strong> No setup has
-   completed yet — you can restore a settings backup now using the
+   completed yet — you can restore a backup now using the
    one-time setup token written to
    <code>&lt;instance&gt;/.restore-setup-token</code> on this machine
    (valid for one hour after first boot). Otherwise proceed to bootstrap
@@ -24,8 +24,8 @@
   <h2>External Arktos Drumlin storage</h2>
   <p class="error"><strong>Backup scope warning:</strong> {{ tm_storage.warning }}</p>
   <p class="muted">The archive records the destination configuration and
-  credential reference names, but object bytes in S3-compatible/external
-  storage require bucket versioning or replication managed by the administrator.</p>
+  credential reference names, but object bytes outside the default local product data directory
+  require filesystem backup, object versioning or replication managed by the administrator.</p>
 </section>
 {% endif %}
 
@@ -46,10 +46,12 @@
   <summary class="button">Create backup</summary>
   <div class="add-body">
     <p class="muted">One encrypted <code>.tobackup</code> file containing
-       the categories below. The passphrase <strong>cannot be recovered
-       if lost</strong> — without it the file cannot be restored. Anyone
-       holding both the file and the passphrase can read the included
-       secrets. The passphrase is never stored or logged.</p>
+       product configuration, Test Management database content and local
+       Test Management file objects in the categories below. The passphrase
+       <strong>cannot be recovered if lost</strong> — without it the file
+       cannot be restored. Anyone holding both the file and the passphrase
+       can read the included secrets. The passphrase is never stored or
+       logged.</p>
     <table class="audit-table">
       <thead><tr><th>Included category</th><th>Rows</th></tr></thead>
       <tbody>

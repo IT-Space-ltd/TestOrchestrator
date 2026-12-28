@@ -511,10 +511,10 @@ def create_app(config_object=Config) -> Flask:
     # operation works regardless of licence state. The only visible effect
     # of an absent/invalid licence is the "This version is not supported"
     # notice rendered on the login page (auth/routes.py).
-    # Bounded upload ceiling — settings-restore .tobackup uploads are the
-    # only portal file upload; 8 MiB is far above any realistic settings
-    # payload (backup.py enforces its own tighter parse bounds).
-    app.config.setdefault("MAX_CONTENT_LENGTH", 8 * 1024 * 1024)
+    # Bounded upload ceiling. Backup restore is the largest portal upload:
+    # format v2 can contain Drumlin database rows plus small default-local
+    # file objects, while backup.py enforces the same hard parse/payload cap.
+    app.config.setdefault("MAX_CONTENT_LENGTH", 64 * 1024 * 1024)
 
     _register_licence_routes(app)
 

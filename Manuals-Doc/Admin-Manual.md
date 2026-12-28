@@ -1945,8 +1945,8 @@ project visibility updates immediately.
 
 | Path | Why you need it — example |
 |---|---|
-| `data/testorchestrator.db` | The database: executions, results, users, settings, and import bookkeeping. Without it, history is gone. |
-| `data/` (the rest) | Evidence files (`imported-evidence/`, `remote-runs/`), `licence.json`, `certs/`, `secret.key`, and binding worktrees. Example: without `secret.key`, stored credentials cannot be decrypted. |
+| `data/testorchestrator.db` | The database: Orchestrator and Drumlin content, executions, results, users, settings, and import bookkeeping. Without it, history is gone. |
+| `data/` (the rest) | Evidence files (`imported-evidence/`, `remote-runs/`), Drumlin local attachments/generated documents/baselines, `licence.json`, `certs/`, `secret.key`, and binding worktrees. Example: without `secret.key`, stored credentials cannot be decrypted. |
 | `config/` | `web.env`, Buildbot credentials, and `master.cfg`. Example: without these, services cannot start with the same wiring after a restore. |
 
 > **Invoking toctl on a packaged install:** no `toctl` binary is on
@@ -2916,22 +2916,37 @@ What a complete backup contains (§8.1), expanded into an end-to-end
 procedure. **[doc-env — executed: real backup → restored instance
 verified below]**
 
-### 16.0 Portal settings backup & restore (2.6)
+### 16.0 Portal configuration and Drumlin backup & restore
 
 Administration → Settings → Backup & restore produces one encrypted
-`.tobackup` per backup — **settings only** (execution history/evidence
-stay with the instance). Administrator-only, recent re-authentication
-required, every action audited. The archive is AES-256-GCM with a
-scrypt-derived key from a user passphrase (min 12 chars, never stored or
-logged — unrecoverable if lost); the secret-store key travels inside the
-encrypted payload so restored credentials decrypt on the new host.
-Fresh installs restore via a one-time, local, time-limited setup token
-(`<instance>/.restore-setup-token`, 0600, 1 h) before setup completes —
-no unauthenticated network restore. Restores are staged
-(upload → validate → preview → confirm → apply → verify), atomic with
-automatic pre-restore safety backup, and revoke all restored sessions
-and API tokens. Full format, exclusions, restore matrix, and the
-clean-machine reinstall procedure: `docs/backup-restore.md`.
+`.tobackup` per backup. Format v2 contains the restorable product
+configuration and the complete Arktos Drumlin `tm_*` database table set —
+module settings, projects, specification and requirement versions, plans,
+builds, execution rows, attachments metadata, copy/link/intake history and
+related state — with exact object identities and execution sequence values.
+It also embeds checksum-verified bytes for live attachments, generated
+documents and object-stored baselines that use the default local product-data
+destination. Orchestrator execution history/evidence, audit/validation
+history, live process state and host-specific files remain outside the
+archive. Drumlin objects on separately configured mounted or object-storage
+destinations are recorded as metadata but their bytes are not embedded;
+protect those destinations with filesystem backup, object versioning or
+replication.
+
+Administrator-only, recent re-authentication required, every action audited.
+The archive is AES-256-GCM with a scrypt-derived key from a user passphrase
+(min 12 chars, never stored or logged — unrecoverable if lost); the
+secret-store key travels inside the encrypted payload so restored credentials
+decrypt on the new host. Fresh installs restore via a one-time, local,
+time-limited setup token (`<instance>/.restore-setup-token`, 0600, 1 h)
+before setup completes — no unauthenticated network restore. Restores are
+staged (upload → validate → preview → confirm → apply → verify), applied in
+one database transaction in foreign-key-safe order with automatic
+pre-restore safety backup, and revoke all restored sessions and API tokens.
+Pre-coverage format-v1 backups remain restorable; in replace mode existing
+Drumlin rows are carried forward rather than silently deleted. Full format,
+exclusions, compatibility rules and the clean-machine reinstall procedure:
+`docs/backup-restore.md`.
 
 ### 16.1 What to capture
 
@@ -3357,22 +3372,29 @@ around certificate validation.
 
 ### 25.1 Backup
 
-The backup page offers two actions. **Create & download** builds a
-verified backup archive (database plus instance content) and
-downloads it in one step — the archive carries its SHA256. **Upload
-& validate** accepts a backup archive and validates it without
-restoring: structure, checksums, version compatibility. Always
-validate an archive before trusting it as your restore source. The
-backup report page shows the last backup's content manifest and
-verification result.
+The backup page offers **Create & download** for administrators. It builds
+one encrypted `.tobackup` archive containing product configuration, the
+Arktos Drumlin database table set and bytes for Drumlin objects on the
+default local product-data destination, then downloads it in one step. The
+passphrase encrypts the archive and cannot be recovered later. The page shows
+the row count for every included section, the exclusion list and a prominent
+warning when Drumlin bytes reside outside the default local destination.
+**Upload & validate** decrypts and authenticates an archive without restoring
+it: format and size bounds, AEAD integrity, section/file checksums, Test
+Management completeness and version compatibility. Always validate an archive
+before trusting it as your restore source.
 
 ### 25.2 Restore
 
-The restore page lists what an uploaded archive would restore —
-**Apply restore** executes it. Restore replaces the current data;
-the pre-restore state is itself backed up automatically first.
-*Common mistake:* restoring onto a running system — stop the
-services first (§8), restore, then start.
+The validation preview lists the archive sections and row counts. **Apply
+restore** replaces the restorable configuration and Arktos Drumlin content in
+one database transaction; the pre-restore state is itself backed up
+automatically first when replacing an existing installation. Restore revokes
+restored sessions and bearer credentials, marks infrastructure for renewed
+verification, and writes restore evidence. It does not rewrite immutable
+audit, validation or Orchestrator execution history. *Common mistake:*
+restoring while executions are active — the product refuses replace mode in
+that state; wait for them to finish or cancel them first.
 
 ### 25.3 Operational logs, evidence retention and log export
 
@@ -3901,9 +3923,13 @@ original destination.
 
 ### 31.7 Backup, retention, and removal implications
 
-- The portal database backup contains metadata, checksums, destination rows,
-  and object references — **not** the object bytes. Back up/replicate the
-  bucket or container with object-storage-native mechanisms as well.
+- For Arktos Firn artifact evidence, the portal `.tobackup` contains
+  metadata, checksums, destination rows, and object references — **not** the
+  object bytes. Back up/replicate the bucket or container with
+  object-storage-native mechanisms as well. Arktos Drumlin objects on the
+  default local product-data destination are the documented exception in
+  §16.0; Drumlin objects on separately configured destinations follow the
+  same external-backup rule.
 - Keep destination configuration and secret-key material restorable. Without
   the database reference, encryption key, credential, bucket, and objects,
   historical evidence cannot be reassembled.
@@ -4375,13 +4401,18 @@ nor bypass automation licensing. In particular, resolving an automated
 For backup/restore, add Arktos Drumlin objects and destinations to the
 normal runbook rather than creating a separate procedure:
 
-- the database contains Arktos Drumlin metadata, immutable versions,
-  execution rows, copy jobs/reports, token hashes, audit rows, and file
-  metadata;
-- configured local/object destinations contain attachment,
-  generated-document and object-stored baseline bytes;
-- restore both together. Restoring only metadata produces broken-file
-  errors; restoring only files leaves no permission-checked index.
+- the encrypted portal backup contains the complete `tm_*` database table
+  set: module settings, metadata, immutable versions, execution rows, copy
+  jobs/reports, revoked-token history rows, storage state and file metadata;
+- it also embeds live attachment, generated-document and object-stored
+  baseline bytes that use the default local product-data destination;
+- separately configured local, mounted or object destinations still contain
+  their object bytes outside the portal archive and require filesystem
+  backup, object versioning or replication;
+- restore database metadata and external object protection together.
+  Restoring only metadata produces broken-file errors; restoring only files
+  leaves no permission-checked index. Central audit/validation evidence is
+  immutable instance history and is never rewritten by the portal restore.
 
 Monitor copy/export worker jobs, storage migration state, generated
 document disk use, evidence pruning, tracker/requirement-source

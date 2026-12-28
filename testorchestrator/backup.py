@@ -1,4 +1,4 @@
-"""Settings backup & restore (2.6 scope: settings only).
+"""Encrypted configuration + Test Management backup and restore.
 
 One encrypted ``.tobackup`` container per backup:
 
@@ -10,23 +10,28 @@ One encrypted ``.tobackup`` container per backup:
   ciphertext as GCM additional-authenticated-data, so header edits fail
   the authentication tag.
 - The plaintext payload is a single JSON document: ``manifest`` (section
-  names, row counts, per-section/per-file SHA-256, exclusion list),
-  ``sections`` (row dicts per config table) and ``files`` (currently only
-  ``secret.key`` — the Fernet key travels INSIDE the encrypted payload so
-  restored secrets stay decryptable on the new host).
+  names, row counts, per-section/per-file SHA-256, TM file metadata and the
+  exclusion list), ``sections`` (row dicts per restorable table), ``files``
+  (``secret.key`` inside the encrypted payload so restored secrets stay
+  decryptable) and ``tm_files`` (checksummed bytes for Drumlin objects on
+  the default local product-data destination).
+- Format v2 adds the complete dynamically catalogued ``tm_*`` table set in
+  foreign-key-safe order. Format v1 archives predate Test Management
+  coverage and remain restorable; in replace mode existing TM rows are
+  carried forward rather than silently destroyed.
 - No tar/zip: the whole payload is one bounded JSON document, so there is
-  no archive extraction surface (no traversal/links/bombs); section names
-  and file names are validated against a fixed allowlist anyway.
+  no archive extraction surface (no traversal/links/bombs); section names,
+  file names and TM file entry shape are validated before use.
 - Credentials never appear in plaintext outside the AEAD envelope. The
   passphrase is never stored or logged. Anyone holding file+passphrase
   can read the included secrets — documented in the Admin Manual.
 
-Excluded by design (see ``EXCLUDED``): executions/test_results/artifacts/
-outbox/import sessions (evidence & history stay with the instance), audit
-events, api_tokens/submit_tokens (revoked, not resurrected), resource
-reservations/locks, session data, exports, logs, temp files, TLS cert
-*files* (host-specific), the SQLite db file itself, and live process
-state.
+Excluded by design (see ``EXCLUDED``): Orchestrator executions/test
+results/artifacts/outbox/import sessions (evidence & history stay with the
+instance), audit events, active bearer credentials (revoked, not
+resurrected), resource reservations/locks, session data, exports, logs,
+temp files, TLS cert *files* (host-specific), the SQLite db file itself,
+and live process state.
 """
 
 import base64
@@ -37,7 +42,7 @@ import os
 import platform
 import secrets as _secrets
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
@@ -50,11 +55,11 @@ from .install_identity import BACKUP_FILE_PREFIX
 
 SECRET_KEY = 'secret.key'
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 MAGIC = b"TOBK"
-MAX_ARCHIVE_BYTES = 8 * 1024 * 1024   # aligned with MAX_CONTENT_LENGTH
+MAX_ARCHIVE_BYTES = 64 * 1024 * 1024  # aligned with MAX_CONTENT_LENGTH
 MAX_HEADER_BYTES = 64 * 1024
-MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
+MAX_PAYLOAD_BYTES = 64 * 1024 * 1024
 MAX_ROWS_PER_SECTION = 100_000
 # scrypt parameters — stored in the header; these defaults are the
 # interactive-login strength recommended by RFC 7914-era guidance
@@ -64,6 +69,8 @@ MIN_PASSPHRASE = 12
 SETUP_TOKEN_TTL = 3600          # one-time fresh-install token lifetime
 STAGE_TTL = 1800                # staged restore file lifetime
 REAUTH_WINDOW = 300             # recent-auth window for sensitive actions
+CORRUPT_TM_FILE_PAYLOAD = "corrupt TM file payload"
+CORRUPT_BACKUP_FORMAT_VERSION = "corrupt backup format version"
 
 
 class BackupError(RuntimeError):
@@ -72,13 +79,65 @@ class BackupError(RuntimeError):
 
 # ---------------------------------------------------------------- tables --
 
+TM_MODEL_MODULES = (
+    "models", "assign_models", "attachment_models", "exec_models",
+    "ers_models", "issue_models", "extension_models", "xml_models",
+    "baseline_models", "storage_models", "repo_models", "template_models",
+    "watch_models", "adoption_models", "api_models", "document_models",
+    "intake_models", "copy_models", "link_models",
+)
+
+
+def _tm_models():
+    """Every Drumlin table in foreign-key-safe insert order.
+
+    The model list deliberately comes from SQLAlchemy's metadata instead of
+    being a second hand-maintained table catalogue: a future TM migration
+    cannot silently fall outside backup scope merely because this module was
+    not edited in the same commit. Missing mappings or an unsortable graph
+    fail backup creation loudly rather than writing a partial archive.
+    """
+    import importlib
+    # Core tables are part of the same SQLAlchemy metadata and are referenced
+    # by TM ownership/token foreign keys. Importing them first also makes the
+    # catalogue robust when a maintenance path probes it outside a request.
+    importlib.import_module("testorchestrator.models")
+    importlib.import_module("testorchestrator.execution")
+    for module in TM_MODEL_MODULES:
+        importlib.import_module(f"testorchestrator.tm.{module}")
+    model_by_table = {}
+    for mapper in db.Model.registry.mappers:
+        table = getattr(mapper.class_, "__table__", None)
+        if table is not None and table.name.startswith("tm_"):
+            model_by_table[table.name] = mapper.class_
+    try:
+        tables = [table for table in db.metadata.sorted_tables
+                  if table.name.startswith("tm_")]
+    except Exception as exc:
+        raise BackupError(f"TM backup dependency graph is not restorable: {exc}") from exc
+    ordered = []
+    missing_classes = []
+    for table in tables:
+        model = model_by_table.get(table.name)
+        if model is None:
+            missing_classes.append(table.name)
+        else:
+            ordered.append((table.name, model))
+    unmapped = sorted(set(model_by_table) - {table.name for table in tables})
+    if missing_classes or unmapped:
+        names = sorted(missing_classes + unmapped)
+        raise BackupError(
+            "TM backup table catalogue is incomplete: " + ", ".join(names))
+    return ordered
+
+
 def _config_models():
-    """Config tables in FK-safe insert order (parents before children).
+    """Restorable tables in FK-safe insert order (parents before children).
     Imported lazily so this module stays importable pre-app."""
     from . import execution as ex
     from .models import User
     from .settings import Setting
-    return [
+    core = [
         ("settings", Setting),
         ("users", User),
         ("projects", ex.Project),
@@ -94,21 +153,26 @@ def _config_models():
         ("schedules", ex.Schedule),
         ("secret_refs", ex.SecretRef),
     ]
+    # TM tables depend on users but no core table depends on TM, so the
+    # concatenation remains a valid global parent-before-child ordering.
+    return core + _tm_models()
 
 
 ALLOWED_FILES = (SECRET_KEY,)
 
 EXCLUDED = [
-    ("executions/test_results/artifacts",
+    ("orchestrator executions/test_results/artifacts",
      "immutable evidence & run history — stays with the instance"),
-    ("outbox_events/import_sessions/resource_reservations",
+    ("outbox_events/orchestrator import_sessions/resource_reservations",
      "live process state — meaningless on another host"),
     ("api_tokens/submit_tokens",
-     "bearer credentials are revoked on restore, never resurrected"),
+     "active bearer credentials are revoked or removed, never resurrected; "
+     "TM token rows restore only as revoked history"),
     ("audit_events/audit_seals/audit_integrity_runs",
      "audit history and integrity evidence are never rewritten by a restore"),
     ("validation evidence tables",
-     "validation evidence is immutable instance history and is never rewritten by a restore"),
+     "validation evidence is immutable instance history and is never "
+     "rewritten by a restore"),
     ("TLS certificate files, exports, logs, session data, locks",
      "host-specific or temporary — regenerated on the new host"),
 ]
@@ -117,6 +181,8 @@ EXCLUDED = [
 def _cell(value):
     if isinstance(value, datetime):
         return {"__dt__": value.isoformat()}
+    if isinstance(value, date):
+        return {"__date__": value.isoformat()}
     if isinstance(value, enum.Enum):
         return {"__enum__": value.value}
     if isinstance(value, (bytes, bytearray)):
@@ -129,11 +195,86 @@ def _restore_cell(value, col_type):
         return value
     if "__dt__" in value:
         return datetime.fromisoformat(value["__dt__"])
+    if "__date__" in value:
+        return date.fromisoformat(value["__date__"])
     if "__enum__" in value:
         return col_type.enum_class(value["__enum__"])
     if "__b64__" in value:
         return base64.b64decode(value["__b64__"])
     return value
+
+
+def _hashable_json_value(value):
+    try:
+        hash(value)
+        return value
+    except TypeError:
+        return json.dumps(value, sort_keys=True, default=str)
+
+
+def _self_reference_columns(table) -> list[tuple[str, str]]:
+    references = []
+    for column in table.columns:
+        for foreign_key in column.foreign_keys:
+            if foreign_key.column.table is table:
+                references.append(
+                    (column.name, foreign_key.column.name))
+    return references
+
+
+def _primary_row_key(row, primary_columns):
+    return tuple(_hashable_json_value(row.get(column.name))
+                 for column in primary_columns)
+
+
+def _visit_row_for_insert(row, references, target_rows, state, ordered,
+                          primary_columns, table_name):
+    key = _primary_row_key(row, primary_columns)
+    if state.get(key) == "done":
+        return
+    if state.get(key) == "visiting":
+        raise BackupError(f"self-referential cycle in section {table_name}")
+    state[key] = "visiting"
+    for column_name, target_name in references:
+        parent_value = row.get(column_name)
+        if parent_value is None:
+            continue
+        parent = target_rows[target_name].get(
+            _hashable_json_value(parent_value))
+        if parent is not None and _primary_row_key(parent, primary_columns) != key:
+            _visit_row_for_insert(
+                parent, references, target_rows, state, ordered,
+                primary_columns, table_name)
+    state[key] = "done"
+    ordered.append(row)
+
+
+def _sort_rows_for_insert(model, rows):
+    """Topologically order rows inside self-referential tables.
+
+    Suites and requirement groups are trees using non-guessable string ids.
+    Database row iteration order is not a restoration contract, and copied or
+    imported payloads may not physically store parents first. Child rows are
+    therefore emitted after their same-table parent whenever such an edge is
+    present; a genuine cycle cannot satisfy foreign keys and fails loudly.
+    """
+    table = model.__table__
+    references = _self_reference_columns(table)
+    if not references or len(rows) < 2:
+        return rows
+    primary_columns = list(table.primary_key.columns)
+    target_rows = {}
+    for _column_name, target_name in references:
+        target_rows[target_name] = {
+            _hashable_json_value(row.get(target_name)): row
+            for row in rows
+        }
+    ordered, state = [], {}
+    for row in rows:
+        _visit_row_for_insert(
+            row, references, target_rows, state, ordered,
+            primary_columns, table.name)
+    return ordered
 
 
 def _row_dict(row):
@@ -166,6 +307,108 @@ def _fernet_key_path(app) -> Path:
     return _key_path(app)
 
 
+# ---------------------------------------------------------- TM file payload --
+
+def _tm_file_rows():
+    """Live local-object rows whose bytes belong in the encrypted payload."""
+    from .tm.attachment_models import TMAttachment
+    from .tm.baseline_models import BASELINE_STORAGE_OBJECT, TMBaseline
+    from .tm.document_models import TMGeneratedDocument
+    rows = []
+    attachments = TMAttachment.query.filter_by(file_state="stored").all()
+    rows.extend((row, "attachment") for row in attachments)
+    documents = TMGeneratedDocument.query.filter(
+        TMGeneratedDocument.storage_path.isnot(None),
+        TMGeneratedDocument.storage_path != "",
+        TMGeneratedDocument.file_deleted.is_(False)).all()
+    rows.extend((row, "document") for row in documents)
+    baselines = TMBaseline.query.filter_by(
+        storage_mode=BASELINE_STORAGE_OBJECT).filter(
+        TMBaseline.storage_path != "").all()
+    rows.extend((row, "baseline") for row in baselines)
+    return rows
+
+
+def _tm_file_key(purpose: str, object_id: str) -> str:
+    safe_purpose = "".join(ch for ch in purpose if ch.isalnum())[:16]
+    safe_object = "".join(ch for ch in object_id if ch.isalnum())[:64]
+    if not safe_purpose or not safe_object:
+        raise BackupError("invalid TM file payload identity")
+    return f"tm/{safe_purpose}/{safe_object}"
+
+
+def _read_tm_file_entry(row, purpose: str, ref: str):
+    """Read and verify one local object, returning payload/manifest entries."""
+    from .tm.storage_svc import open_object
+    if not ref:
+        raise BackupError(
+            f"TM {purpose} {row.id} has no local storage reference")
+    try:
+        with open_object(row, purpose) as stream:
+            raw = stream.read(MAX_PAYLOAD_BYTES + 1)
+    except Exception as exc:
+        raise BackupError(
+            f"TM {purpose} {row.id} bytes are unreadable — backup refused "
+            f"rather than writing incomplete data: {exc}") from exc
+    actual_size = len(raw)
+    actual_sha = hashlib.sha256(raw).hexdigest()
+    expected_sha = getattr(row, "checksum_sha256", "") or ""
+    expected_size = getattr(row, "size_bytes", None)
+    if expected_sha and actual_sha != expected_sha:
+        raise BackupError(
+            f"TM {purpose} {row.id} checksum mismatch — backup refused")
+    if expected_size is not None and int(expected_size) != actual_size:
+        raise BackupError(
+            f"TM {purpose} {row.id} size mismatch — backup refused")
+    key = _tm_file_key(purpose, row.id)
+    meta = {
+        "purpose": purpose, "object_id": row.id,
+        "storage_path": ref, "sha256": actual_sha,
+        "size_bytes": actual_size,
+    }
+    entry = dict(meta)
+    entry["data"] = base64.b64encode(raw).decode()
+    return key, entry, meta
+
+
+def collect_tm_files() -> tuple[dict, dict, dict]:
+    """Read checksummed default-local TM object bytes for the backup.
+
+    Only the product-data-directory pseudo-destination is embedded. External
+    and separately mounted/object-store destinations remain the administrator's
+    infrastructure backup responsibility (STO-10); their metadata and exact
+    destination identity are still in the row sections and storage manifest.
+    Missing or corrupt bytes fail the backup loudly — silently writing metadata
+    without its content would recreate the data-loss class this format is meant
+    to eliminate.
+    """
+    from .tm.storage_svc import LOCAL_DESTINATION
+    entries, manifest = {}, {}
+    external = []
+    for row, purpose in _tm_file_rows():
+        destination = (getattr(row, "storage_destination", "")
+                       or LOCAL_DESTINATION)
+        ref = getattr(row, "storage_path", "") or ""
+        if destination != LOCAL_DESTINATION:
+            external.append({"purpose": purpose, "object_id": row.id,
+                             "destination": destination})
+            continue
+        key, entry, meta = _read_tm_file_entry(row, purpose, ref)
+        entries[key] = entry
+        manifest[key] = meta
+    summary = {
+        "embedded_count": len(entries),
+        "embedded_bytes": sum(item["size_bytes"] for item in entries.values()),
+        "not_embedded_count": len(external),
+        "not_embedded": external[:100],
+        "warning": ("Bytes for Arktos Drumlin files outside the default local "
+                    "product data directory are not embedded; external object "
+                    "storage and mounted destinations require filesystem or "
+                    "object-store backup." if external else ""),
+    }
+    return entries, manifest, summary
+
+
 # ------------------------------------------------------------- manifest ---
 
 def section_counts() -> dict:
@@ -181,9 +424,11 @@ def tm_storage_manifest() -> dict:
     try:
         from .execution import ArtifactStore
         from .tm.storage_svc import LOCAL_DESTINATION, configured_destination
+        from .tm.storage_svc import DATABASE_DESTINATION
         ids = {
             "attachments": configured_destination("attachment"),
             "documents": configured_destination("document"),
+            "baselines": configured_destination("baseline"),
         }
         destinations = []
         external = False
@@ -192,12 +437,21 @@ def tm_storage_manifest() -> dict:
                 destinations.append({"id": destination_id, "kind": "local",
                                       "location": "product data directory"})
                 continue
+            if destination_id == DATABASE_DESTINATION:
+                # Database-resident baseline payloads are already inside the
+                # row sections; there is no separate object destination to
+                # describe or protect here.
+                continue
             store = db.session.get(ArtifactStore, destination_id)
             if store is None:
                 destinations.append({"id": destination_id, "kind": "missing",
                                       "location": "missing"})
                 continue
-            external = external or store.kind in ("s3", "gcs", "azure")
+            # Format v2 embeds bytes only for the default product-data local
+            # pseudo-destination. Every separately configured destination —
+            # mounted filesystem or object storage — requires infrastructure
+            # protection outside this row-level archive.
+            external = True
             cfg = dict(store.config())
             cfg.pop("credential", None)
             cfg.pop("secret", None)
@@ -211,9 +465,12 @@ def tm_storage_manifest() -> dict:
             "configured": True,
             "destinations": destinations,
             "selected": ids,
-            "warning": ("Arktos Drumlin files in external object storage "
-                        "are not part of this archive; bucket versioning or "
-                        "replication is the administrator's responsibility."
+            "warning": ("Arktos Drumlin files outside the default local "
+                        "product data directory are not embedded in this "
+                        "archive; external object storage and mounted "
+                        "destinations require filesystem backup, object "
+                        "versioning or replication managed by the "
+                        "administrator."
                         if external else ""),
         }
     except Exception as exc:
@@ -229,7 +486,8 @@ def _payload(app) -> dict:
     # The surrounding request already holds a transaction; pinning the
     # connection keeps every SELECT on the same snapshot.
     for name, model in _config_models():
-        rows = [_row_dict(r) for r in model.query.all()]
+        rows = _sort_rows_for_insert(
+            model, [_row_dict(r) for r in model.query.all()])
         if len(rows) > MAX_ROWS_PER_SECTION:
             raise BackupError(f"section {name} exceeds row bound")
         blob = json.dumps(rows, sort_keys=True).encode()
@@ -243,6 +501,7 @@ def _payload(app) -> dict:
         files[SECRET_KEY] = base64.b64encode(raw).decode()
         manifest_files[SECRET_KEY] = hashlib.sha256(raw).hexdigest()
     tm_storage = tm_storage_manifest()
+    tm_files, manifest_tm_files, tm_file_summary = collect_tm_files()
     return {
         "manifest": {
             "format_version": FORMAT_VERSION,
@@ -253,10 +512,13 @@ def _payload(app) -> dict:
             "sections": manifest_sections,
             "files": manifest_files,
             "tm_storage": tm_storage,
+            "tm_files": manifest_tm_files,
+            "tm_file_summary": tm_file_summary,
             "excluded": [{"items": i, "reason": r} for i, r in EXCLUDED],
         },
         "sections": sections,
         "files": files,
+        "tm_files": tm_files,
     }
 
 
@@ -273,7 +535,11 @@ def _derive(passphrase: str, kdf: dict) -> bytes:
 def create_backup(app, passphrase: str) -> bytes:
     if len(passphrase) < MIN_PASSPHRASE:
         raise BackupError(f"passphrase must be ≥{MIN_PASSPHRASE} characters")
-    payload = json.dumps(_payload(app), separators=(",", ":")).encode()
+    payload_data = _payload(app)
+    manifest = payload_data["manifest"]
+    _validate_tm_section_completeness(payload_data, manifest)
+    _validate_tm_file_completeness(payload_data, manifest)
+    payload = json.dumps(payload_data, separators=(",", ":")).encode()
     if len(payload) > MAX_PAYLOAD_BYTES:
         raise BackupError("payload exceeds size bound")
     salt, nonce = os.urandom(16), os.urandom(12)
@@ -317,6 +583,134 @@ def parse_header(data: bytes) -> dict:
     return header
 
 
+def _validate_section_checksums(payload: dict, manifest: dict) -> None:
+    sections = payload.get("sections", {})
+    for name, meta in manifest.get("sections", {}).items():
+        rows = sections.get(name)
+        if rows is None:
+            raise BackupError(f"manifest section {name} missing from payload")
+        digest = hashlib.sha256(
+            json.dumps(rows, sort_keys=True).encode()).hexdigest()
+        if digest != meta["sha256"]:
+            raise BackupError(f"checksum mismatch in section {name}")
+
+
+def _validate_payload_file_names(payload: dict) -> None:
+    for fname in payload.get("files", {}):
+        if fname not in ALLOWED_FILES:
+            raise BackupError(f"unexpected file entry {fname!r} in archive")
+
+
+def _tm_file_entry_bytes(key: str, entry: dict) -> bytes:
+    try:
+        return base64.b64decode(entry.get("data", ""), validate=True)
+    except (ValueError, TypeError):
+        raise BackupError(f"corrupt TM file entry {key!r}") from None
+
+
+def _tm_file_entry_matches_manifest(entry: dict, meta: dict) -> bool:
+    fields = ("purpose", "object_id", "storage_path", "size_bytes", "sha256")
+    return all(entry.get(field) == meta.get(field) for field in fields)
+
+
+def _validate_tm_file_entries(payload: dict, manifest: dict) -> None:
+    tm_entries = payload.get("tm_files", {})
+    tm_manifest = manifest.get("tm_files", {})
+    if not isinstance(tm_entries, dict) or not isinstance(tm_manifest, dict):
+        raise BackupError(CORRUPT_TM_FILE_PAYLOAD)
+    if set(tm_entries) != set(tm_manifest):
+        raise BackupError("TM file manifest does not match the payload")
+    for key, entry in tm_entries.items():
+        meta = tm_manifest[key]
+        if (not isinstance(key, str) or not isinstance(entry, dict)
+                or not isinstance(meta, dict)):
+            raise BackupError(CORRUPT_TM_FILE_PAYLOAD)
+        if not key.startswith("tm/") or key.count("/") != 2:
+            raise BackupError(f"unexpected TM file entry {key!r} in archive")
+        raw = _tm_file_entry_bytes(key, entry)
+        if not _tm_file_entry_matches_manifest(entry, meta):
+            raise BackupError(f"TM file manifest mismatch in {key!r}")
+        digest = hashlib.sha256(raw).hexdigest()
+        if len(raw) != meta.get("size_bytes") or digest != meta.get("sha256"):
+            raise BackupError(f"checksum mismatch in TM file entry {key!r}")
+
+
+def _validate_tm_section_completeness(payload: dict, manifest: dict) -> None:
+    try:
+        format_version = int(manifest.get("format_version", 1))
+    except (TypeError, ValueError):
+        raise BackupError(CORRUPT_BACKUP_FORMAT_VERSION) from None
+    if format_version < 2:
+        return
+    tm_names = {name for name, _model in _tm_models()}
+    present = {name for name in tm_names
+               if payload.get("sections", {}).get(name) is not None}
+    if present != tm_names:
+        _raise_incomplete_tm_sections(
+            sorted(tm_names - present) or sorted(tm_names))
+
+
+def _payload_section_rows(payload: dict, name: str) -> list:
+    rows = payload.get("sections", {}).get(name) or []
+    if not isinstance(rows, list):
+        raise BackupError(f"corrupt section {name} in backup payload")
+    return rows
+
+
+def _row_uses_default_local_storage(row: dict) -> bool:
+    return (row.get("storage_destination") or "local") == "local"
+
+
+def _attachment_needs_file(row: dict) -> bool:
+    return row.get("file_state") == "stored"
+
+
+def _document_needs_file(row: dict) -> bool:
+    return bool(row.get("storage_path")) and not row.get("file_deleted")
+
+
+def _baseline_needs_file(row: dict) -> bool:
+    return (row.get("storage_mode") == "object"
+            and bool(row.get("storage_path")))
+
+
+def _expected_tm_file_keys(payload: dict) -> set:
+    """Local live object identities implied by the v2 row sections."""
+    expected = set()
+    predicates = (
+        ("tm_attachments", "attachment", _attachment_needs_file),
+        ("tm_generated_documents", "document", _document_needs_file),
+        ("tm_baselines", "baseline", _baseline_needs_file),
+    )
+    for section, purpose, predicate in predicates:
+        for row in _payload_section_rows(payload, section):
+            if predicate(row) and _row_uses_default_local_storage(row):
+                expected.add(_tm_file_key(purpose, row.get("id") or ""))
+    return expected
+
+
+def _validate_tm_file_completeness(payload: dict, manifest: dict) -> None:
+    try:
+        format_version = int(manifest.get("format_version", 1))
+    except (TypeError, ValueError):
+        raise BackupError(CORRUPT_BACKUP_FORMAT_VERSION) from None
+    if format_version < 2:
+        return
+    actual = set(payload.get("tm_files") or {})
+    expected = _expected_tm_file_keys(payload)
+    if actual != expected:
+        missing = sorted(expected - actual)
+        unexpected = sorted(actual - expected)
+        detail = []
+        if missing:
+            detail.append("missing " + ", ".join(missing[:5]))
+        if unexpected:
+            detail.append("unexpected " + ", ".join(unexpected[:5]))
+        raise BackupError(
+            "incomplete Test Management file payload — "
+            + "; ".join(detail))
+
+
 def decrypt_backup(data: bytes, passphrase: str) -> dict:
     """Authenticate + decrypt + verify per-section checksums."""
     header = parse_header(data)
@@ -336,16 +730,11 @@ def decrypt_backup(data: bytes, passphrase: str) -> dict:
     except ValueError:
         raise BackupError("corrupt payload")
     manifest = payload.get("manifest", {})
-    for name, meta in manifest.get("sections", {}).items():
-        rows = payload.get("sections", {}).get(name)
-        if rows is None:
-            raise BackupError(f"manifest section {name} missing from payload")
-        if hashlib.sha256(json.dumps(
-                rows, sort_keys=True).encode()).hexdigest() != meta["sha256"]:
-            raise BackupError(f"checksum mismatch in section {name}")
-    for fname in payload.get("files", {}):
-        if fname not in ALLOWED_FILES:
-            raise BackupError(f"unexpected file entry {fname!r} in archive")
+    _validate_section_checksums(payload, manifest)
+    _validate_payload_file_names(payload)
+    _validate_tm_file_entries(payload, manifest)
+    _validate_tm_section_completeness(payload, manifest)
+    _validate_tm_file_completeness(payload, manifest)
     return payload
 
 
@@ -544,23 +933,192 @@ def _prepare_restored_row(name, raw_row, cols, now, report):
 
 
 def _restore_section(name, model, rows, now, report):
-    model.query.delete()
     cols = {c.name: c for c in model.__table__.columns}
+    if len(rows) > MAX_ROWS_PER_SECTION:
+        raise BackupError(f"section {name} exceeds row bound")
     inserted = 0
-    for raw_row in rows[:MAX_ROWS_PER_SECTION]:
+    for raw_row in _sort_rows_for_insert(model, rows):
         clean = _prepare_restored_row(name, raw_row, cols, now, report)
         db.session.add(model(**clean))
         inserted += 1
     report["restored"][name] = inserted
 
 
+def _raise_incomplete_tm_sections(missing):
+    raise BackupError(
+        "incomplete Test Management backup payload — missing sections: "
+        + ", ".join(missing))
+
+
+def _prepare_tm_sections_for_restore(sections, mode: str, report,
+                                    format_version: int):
+    """Return sections with all-or-nothing TM semantics applied.
+
+    v1 archives predate Drumlin backup coverage. On a fresh install their
+    absent TM sections are simply empty. In replace mode, however, treating
+    absence as empty would either wipe or orphan live TM rows while replacing
+    users. The only safe compatible interpretation is to carry the target
+    instance's current TM rows forward through the core-settings replacement.
+    New v2 archives must contain the complete dynamic TM section set; a
+    partial TM payload is refused before any table is touched.
+    """
+    tm_names = {name for name, _model in _tm_models()}
+    present = {name for name in tm_names if sections.get(name) is not None}
+    if format_version >= 2 and present != tm_names:
+        _raise_incomplete_tm_sections(
+            sorted(tm_names - present) or sorted(tm_names))
+    if present and present != tm_names:
+        _raise_incomplete_tm_sections(sorted(tm_names - present))
+    if present or mode != "replace":
+        return sections
+    carried = dict(sections)
+    carried_rows = 0
+    for name, model in _tm_models():
+        rows = [_row_dict(row) for row in model.query.all()]
+        if len(rows) > MAX_ROWS_PER_SECTION:
+            raise BackupError(f"current TM section {name} exceeds row bound")
+        carried[name] = rows
+        carried_rows += len(rows)
+    if carried_rows:
+        report["attention"].append(
+            "backup predates Test Management coverage; existing Test "
+            "Management rows on this instance were carried forward unchanged")
+    return carried
+
+
+def _delete_present_sections(sections):
+    """Delete child rows before parents across the combined core+TM graph."""
+    for name, model in reversed(_config_models()):
+        if sections.get(name) is not None:
+            model.query.delete()
+
+
 def _restore_sections(sections, now, report):
+    _delete_present_sections(sections)
     for name, model in _config_models():
         rows = sections.get(name)
         if rows is None:
             report["skipped"].append(f"{name}: absent in backup")
             continue
         _restore_section(name, model, rows, now, report)
+
+
+def _validated_tm_file_entries(payload):
+    entries = payload.get("tm_files") or {}
+    if not isinstance(entries, dict):
+        raise BackupError(CORRUPT_TM_FILE_PAYLOAD)
+    return entries
+
+
+def _safe_local_tm_file_path(purpose: str, ref: str) -> Path:
+    from .tm.storage_svc import local_root
+    root = local_root(purpose).resolve()
+    path = (root / ref).resolve()
+    if path != root and root not in path.parents:
+        raise BackupError(f"TM {purpose} storage path escapes the local root")
+    return path
+
+
+def _write_tm_local_file(purpose: str, ref: str, raw: bytes) -> None:
+    path = _safe_local_tm_file_path(purpose, ref)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.parent / (".restore-" + _secrets.token_hex(8))
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+        digest = hashlib.sha256()
+        with open(path, "rb") as verify:
+            for chunk in iter(lambda: verify.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if digest.hexdigest() != hashlib.sha256(raw).hexdigest():
+            raise BackupError(
+                f"restored TM {purpose} file verification failed")
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _tm_file_row_for_entry(key: str, entry: dict, models: dict):
+    purpose = entry.get("purpose")
+    model = models.get(purpose)
+    object_id = entry.get("object_id")
+    if model is None or not object_id:
+        raise BackupError(f"corrupt TM file entry {key!r}")
+    row = db.session.get(model, object_id)
+    if row is None:
+        raise BackupError(
+            f"TM file entry {key!r} has no restored metadata row")
+    return purpose, row
+
+
+def _tm_file_entry_matches_row(key: str, entry: dict, row) -> None:
+    from .tm.storage_svc import LOCAL_DESTINATION
+    destination = (getattr(row, "storage_destination", "")
+                   or LOCAL_DESTINATION)
+    if destination != LOCAL_DESTINATION:
+        raise BackupError(f"TM file entry {key!r} is not a local object")
+    storage_matches = ((getattr(row, "storage_path", "") or "")
+                       == entry.get("storage_path"))
+    checksum_matches = ((getattr(row, "checksum_sha256", "") or "")
+                        == entry.get("sha256"))
+    if not storage_matches or not checksum_matches:
+        raise BackupError(
+            f"TM file entry {key!r} does not match its metadata row")
+
+
+def _tm_file_bytes_for_row(key: str, entry: dict, row) -> bytes:
+    raw = _tm_file_entry_bytes(key, entry)
+    row_size = getattr(row, "size_bytes", None)
+    if len(raw) != entry.get("size_bytes"):
+        raise BackupError(f"corrupt TM file size in {key!r}")
+    if hashlib.sha256(raw).hexdigest() != entry.get("sha256"):
+        raise BackupError(f"checksum mismatch in TM file entry {key!r}")
+    if row_size is not None and int(row_size) != len(raw):
+        raise BackupError(
+            f"TM file entry {key!r} size does not match its metadata row")
+    return raw
+
+
+def _restore_tm_files(payload, report):
+    """Write embedded default-local TM object bytes after row validation.
+
+    File writes are the final mutation before the database commit: any error
+    rolls back row restoration. Keys are immutable content-identical object
+    locations, so replacing an existing local file with the same archived bytes
+    is idempotent. Files on external/mounted destinations are deliberately not
+    synthesized here; their rows are restored and the operator warning remains.
+    """
+    from .tm.attachment_models import TMAttachment
+    from .tm.baseline_models import TMBaseline
+    from .tm.document_models import TMGeneratedDocument
+    models = {"attachment": TMAttachment, "document": TMGeneratedDocument,
+              "baseline": TMBaseline}
+    # Validate and decode every entry before touching the filesystem. A
+    # metadata/checksum failure therefore cannot leave a half-restored file
+    # set behind the database rollback; only an actual I/O failure can still
+    # occur during the subsequent write phase.
+    pending = []
+    for key, entry in _validated_tm_file_entries(payload).items():
+        purpose, row = _tm_file_row_for_entry(key, entry, models)
+        _tm_file_entry_matches_row(key, entry, row)
+        raw = _tm_file_bytes_for_row(key, entry, row)
+        pending.append((purpose, row.storage_path, raw))
+    restored = {"count": 0, "bytes": 0}
+    for purpose, storage_path, raw in pending:
+        _write_tm_local_file(purpose, storage_path, raw)
+        restored["count"] += 1
+        restored["bytes"] += len(raw)
+    if restored["count"]:
+        report["restored"]["tm_local_files"] = restored["count"]
+        report["attention"].append(
+            f"restored {restored['count']} local Test Management file object(s) "
+            f"({restored['bytes']} bytes)")
 
 
 def _revoke_restored_environment(now):
@@ -571,6 +1129,11 @@ def _revoke_restored_environment(now):
     ex.ApiToken.query.update({ex.ApiToken.revoked_at: now})
     ex.SubmitToken.query.delete()
     ex.ResourceReservation.query.delete()
+    from .tm.api_models import TMAPIToken
+    # TM bearer tokens follow the same rule as Orchestrator tokens: rows are
+    # restored for audit continuity, but every credential is revoked.
+    TMAPIToken.query.filter(TMAPIToken.revoked_at.is_(None)).update(
+        {TMAPIToken.revoked_at: now}, synchronize_session=False)
     for runner in ex.Runner.query.all():
         runner.health = "unknown"          # environment may differ →
         runner.check_status = "pending"    # needs verification, not
@@ -596,17 +1159,26 @@ def apply_restore(app, payload: dict, mode: str,
     from .models import record_audit
     now = datetime.now(timezone.utc)
     report = {"restored": {}, "skipped": [], "attention": []}
-    sections = payload["sections"]
+    sections = dict(payload["sections"])
     valid_names = {n for n, _ in _config_models()}
     unknown = [n for n in sections if n not in valid_names]
     if unknown:
         report["skipped"].append(
             f"unrecognized sections ignored: {', '.join(unknown)}")
     _require_active_admin(sections.get("users", []))
+    try:
+        format_version = int(payload.get("manifest", {}).get("format_version", 1))
+    except (TypeError, ValueError):
+        raise BackupError(CORRUPT_BACKUP_FORMAT_VERSION) from None
+    sections = _prepare_tm_sections_for_restore(
+        sections, mode, report, format_version)
+    if format_version >= 2:
+        _validate_tm_file_completeness(payload, payload.get("manifest", {}))
 
     _enter_maintenance(app)
     try:
         _restore_sections(sections, now, report)
+        _restore_tm_files(payload, report)
         _revoke_restored_environment(now)
         restore_event = record_audit(
             actor, "backup.restore_applied",

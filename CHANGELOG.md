@@ -530,6 +530,19 @@
     automatic verification state may complete asynchronously. Equivalent
     endpoints are exposed through the REST API with OpenAPI documentation.
 
+- **Backup coverage for test management.** System backup archives now use
+  format v2 and include the complete Arktos Drumlin database table set —
+  module settings, projects, specification and requirement versions, plans,
+  builds, executions, attachments metadata, copy/link/intake history and
+  related state — with exact object identities and execution sequence values
+  preserved. Live attachments, generated documents and object-stored
+  baselines on the default local product-data destination are embedded with
+  checksum verification; files on separately configured storage destinations
+  remain explicitly warned as infrastructure-backup responsibility. Restore
+  uses foreign-key-safe ordering, rejects incomplete Test Management
+  payloads, and continues to accept pre-coverage backups without silently
+  deleting existing Drumlin data.
+
 ### Changed
 - **Arktos Cryosphere product rename.** The suite, modules, services, install locations,
   backup downloads, release artifacts, installers and documentation use the new product
