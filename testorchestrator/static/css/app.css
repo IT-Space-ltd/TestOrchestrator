@@ -519,8 +519,8 @@ a { color: var(--accent); }
   align-items: center;
   justify-content: center;
   gap: 1.5rem;
-  margin-left: -5rem;
-  padding: 3rem 2.5rem 3rem 7rem;
+  margin-left: 0;
+  padding: 3rem 2.5rem 3rem 4.5rem;
   background:
     radial-gradient(circle at 72% 24%, rgba(240, 232, 192, 0.14), transparent 28%),
     linear-gradient(145deg, #17324c 0%, #081a30 62%, #061425 100%);
@@ -530,7 +530,7 @@ a { color: var(--accent); }
 .login-brand-app {
   margin: 0;
   color: #ffffff;
-  font-size: clamp(1.8rem, 3vw, 2.35rem);
+  font-size: clamp(1.8rem, 3vw, 2.2rem);
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1.15;
@@ -569,6 +569,41 @@ a { color: var(--accent); }
   font-size: 1rem;
   text-align: center;
 }
+
+.password-change-panel h1 {
+  margin-bottom: 1.2rem;
+  font-size: clamp(1.9rem, 2.8vw, 2.2rem);
+}
+.password-change-copy,
+.password-requirements,
+.password-change-panel .flash {
+  width: min(100%, 19rem);
+  margin-left: auto;
+  margin-right: auto;
+  text-align: left;
+}
+.password-change-copy {
+  margin-top: 0;
+  margin-bottom: 1.2rem;
+  font-size: 0.98rem;
+}
+.password-change-panel .flash {
+  margin-top: 0;
+  margin-bottom: 1rem;
+}
+.password-requirements {
+  margin-top: 1rem;
+  margin-bottom: 0;
+  font-size: 0.9rem;
+}
+.password-change-panel .form-error {
+  font-size: 0.85rem;
+  text-align: left;
+}
+.password-change-panel .login-submit {
+  width: min(100%, 15rem);
+  white-space: nowrap;
+}
 @media (min-width: 100rem) and (min-height: 50rem) {
   .login-card {
     max-width: 72rem;
@@ -580,7 +615,10 @@ a { color: var(--accent); }
   }
   .login-form-panel form,
   .sso-options,
-  .login-licence-note { width: min(100%, 20rem); }
+  .login-licence-note,
+  .password-change-copy,
+  .password-requirements,
+  .password-change-panel .flash { width: min(100%, 20rem); }
   .login-form-panel .field { margin-bottom: 1rem; }
   .login-form-panel .field input:not([type=radio]):not([type=checkbox]):not([type=file]) {
     padding: 1.1rem 1.2rem;

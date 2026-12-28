@@ -30,7 +30,7 @@ DESCRIPTIONS = {
     "Screenshot-Doc/user/import-new.png": "Historical-result import start form",
     "Screenshot-Doc/user/import-preview-duplicates.png": "Import preview with new, duplicate, and ambiguous candidate decisions before confirmation",
     "Screenshot-Doc/user/execution-rlabs.png": "Synthetic rendering of a reportingLabs execution report document, not portal chrome",
-    "Screenshot-Doc/admin/install-bootstrap.png": "Fresh-install bootstrap account forced to replace its temporary password",
+    "Screenshot-Doc/admin/install-bootstrap.png": "Fresh-install bootstrap account forced to replace its temporary password in the shared split-panel authentication layout",
     "Screenshot-Doc/admin/install-dashboard.png": "Fresh installation dashboard immediately after bootstrap sign-in",
     "Screenshot-Doc/admin/install-users.png": "Fresh installation user administration containing only the bootstrap administrator",
     "Screenshot-Doc/admin/install-infrastructure.png": "Fresh installation Workers & Test Framework Runtimes page before targets are added",
@@ -70,7 +70,9 @@ def build_index() -> None:
         "Every image embedded in `User-Manual.md` and `Admin-Manual.md` is listed",
         "below. The complete set was recaptured or regenerated for the 2.9.0",
         "complete manual overhaul on **2026-12-27**; no pre-overhaul UI frame is",
-        "embedded in either manual. Browser frames came from disposable seeded",
+        "embedded in either manual. Scoped refreshes after that overhaul are",
+        "listed in the manifest refresh history, while unaffected frames retain",
+        "their overhaul capture evidence. Browser frames came from disposable seeded",
         "documentation instances of the current codebase through",
         "`Manuals-Doc/capture/capture_manual_overhaul.py`, using Chromium/",
         "Playwright at 1366×850 in the light theme. Terminal and report frames",
@@ -83,6 +85,8 @@ def build_index() -> None:
         f"({manifest['frame_count']} unique embedded assets). Recorded git",
         f"provenance: `{manifest['provenance']['head']}`",
         f"({'dirty working tree' if manifest['provenance']['dirty'] else 'clean working tree'}).",
+        f"Latest capture-pipeline run: `{manifest['captured_at']}`",
+        f"(`{manifest.get('capture_scope', 'complete-manual-overhaul')}`).",
         "",
         "The scripted completeness check in `tests/test_tm_manual_docs.py` reads",
         "the same manifest, resolves every Markdown image reference in both",
@@ -101,6 +105,10 @@ def build_index() -> None:
         "current user-creation controls, and current storage-provider controls.",
         "The scripted hash check remains the exhaustive control; the sampling",
         "pass is a human visual check, not a substitute for it.",
+        "A follow-up geometry pass on 2026-12-28 found the authentication inputs",
+        "visually colliding with the curved branding boundary. The shared",
+        "authentication layout was corrected, the affected frames refreshed, and",
+        "the browser regression suite now measures that boundary directly.",
         "",
         "Unembedded historical image files, if still present in the repository,",
         "are retired documentation artifacts. They are not provenance for the",
@@ -113,9 +121,20 @@ def build_index() -> None:
         "with the Mermaid 10.9.5 browser bundle and headless Chromium/",
         "Playwright.",
         "",
+    ]
+    refresh_history = manifest.get("refresh_history", [])
+    if refresh_history:
+        lines.extend(["### Scoped refresh history", ""])
+        for refresh in refresh_history:
+            frame_count = len(refresh.get("frames", []))
+            lines.append(
+                f"- `{refresh['captured_at']}` `{refresh['id']}`: refreshed "
+                f"{frame_count} frame(s) — {refresh['reason']}.")
+        lines.append("")
+    lines.extend([
         "| File | Shows | Capture type | SHA-256 |",
         "|---|---|---|---|",
-    ]
+    ])
     for row in frames:
         rel = row["file"]
         desc = DESCRIPTIONS.get(rel) or row.get("note") or "Current 2.9.0 documentation asset"

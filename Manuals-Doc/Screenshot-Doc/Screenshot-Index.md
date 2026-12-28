@@ -5,7 +5,9 @@
 Every image embedded in `User-Manual.md` and `Admin-Manual.md` is listed
 below. The complete set was recaptured or regenerated for the 2.9.0
 complete manual overhaul on **2026-12-27**; no pre-overhaul UI frame is
-embedded in either manual. Browser frames came from disposable seeded
+embedded in either manual. Scoped refreshes after that overhaul are
+listed in the manifest refresh history, while unaffected frames retain
+their overhaul capture evidence. Browser frames came from disposable seeded
 documentation instances of the current codebase through
 `Manuals-Doc/capture/capture_manual_overhaul.py`, using Chromium/
 Playwright at 1366×850 in the light theme. Terminal and report frames
@@ -16,8 +18,10 @@ demonstration-only.
 
 Capture manifest: `shots/t124-manual-overhaul-manifest.json`
 (112 unique embedded assets). Recorded git
-provenance: `cbd9931783444316048a7ab36f8be0857fd2386c`
+provenance: `7b346eeea66bd395cc122d83e86a45fa9d86dd79`
 (dirty working tree).
+Latest capture-pipeline run: `2026-12-28T23:07:32Z`
+(`auth-layout-refresh`).
 
 The scripted completeness check in `tests/test_tm_manual_docs.py` reads
 the same manifest, resolves every Markdown image reference in both
@@ -36,6 +40,10 @@ project tabs, Drumlin link card, dashboard counters, Evidence table,
 current user-creation controls, and current storage-provider controls.
 The scripted hash check remains the exhaustive control; the sampling
 pass is a human visual check, not a substitute for it.
+A follow-up geometry pass on 2026-12-28 found the authentication inputs
+visually colliding with the curved branding boundary. The shared
+authentication layout was corrected, the affected frames refreshed, and
+the browser regression suite now measures that boundary directly.
 
 Unembedded historical image files, if still present in the repository,
 are retired documentation artifacts. They are not provenance for the
@@ -48,6 +56,10 @@ sources and were re-verified during the overhaul. They are rendered
 with the Mermaid 10.9.5 browser bundle and headless Chromium/
 Playwright.
 
+### Scoped refresh history
+
+- `2026-12-28T23:07:32Z` `2026-12-28-auth-layout-refresh`: refreshed 5 frame(s) — split-panel authentication layout correction.
+
 | File | Shows | Capture type | SHA-256 |
 |---|---|---|---|
 | `architecture-diagram.png` | generated explanatory asset re-verified against current source; not application chrome — generated asset, not a UI capture; full path `Screenshot-Doc/admin/architecture-diagram.png`; source `architecture-diagram.mmd` | generated asset verified against committed Mermaid source | `817ca54f0ca36e0833c825ba405b91936ecf633b86922dfefae92ea505ea4860` |
@@ -58,7 +70,7 @@ Playwright.
 | `Screenshot-Doc/admin/evidence-prune.png` | synthetic terminal/report render inside the capture pipeline | generated terminal evidence render | `8d26baa719bcf8c982117dd09e7fc2f12755ecd71165f1685aba878fff69956b` |
 | `Screenshot-Doc/admin/health.png` | System health page for a populated installation | current-build browser capture | `8c27f9750a7665b634231e1bf79f8432bba7a6961a2247d519fa3cc8fee7c146` |
 | `Screenshot-Doc/admin/infrastructure.png` | Populated Workers & Test Framework Runtimes page with local, Buildbot, and SSH targets plus readiness states | current-build browser capture | `6a58b8acf47b019d747e07ba658eb865a91253facfa0938b31acb6c9da131567` |
-| `Screenshot-Doc/admin/install-bootstrap.png` | Fresh-install bootstrap account forced to replace its temporary password | current-build browser capture | `258de794216f0d4df7ae8fd05a51cd1d183ddc6111b72ac60999edefb0819859` |
+| `Screenshot-Doc/admin/install-bootstrap.png` | Fresh-install bootstrap account forced to replace its temporary password in the shared split-panel authentication layout | current-build browser capture | `2c92ed66a8cd6f16e488a4c75f3074a20dee67ad1a7fc71607fe5a91fa3f23fb` |
 | `Screenshot-Doc/admin/install-dashboard.png` | Fresh installation dashboard immediately after bootstrap sign-in | current-build browser capture | `b0f2138a7adef43ded64d2389e57f4d991e44c33fc1debdb571c80f9320270e0` |
 | `Screenshot-Doc/admin/install-health.png` | Fresh installation system-health page | current-build browser capture | `70ca307d2ab94317492ad9271fb6f30420e485f8de9c409b8f01f99dcd2967b9` |
 | `Screenshot-Doc/admin/install-infrastructure.png` | Fresh installation Workers & Test Framework Runtimes page before targets are added | current-build browser capture | `4ff428260640917f4cd0d015bc127ac17cee84a3724227ab15a931378ff7f084` |
@@ -86,8 +98,8 @@ Playwright.
 | `Screenshot-Doc/user/execution-rlabs.png` | Synthetic rendering of a reportingLabs execution report document, not portal chrome | generated report evidence render | `b4d116642c3582c4df17a6e82fd7bd1e18d67969f2f6d81b5230fd6f9a417df2` |
 | `Screenshot-Doc/user/import-new.png` | Historical-result import start form | current-build browser capture | `b84200d41d37e28e49b5dc8f02b51a51683041b33a6718ede5bc40f9ab3e72dd` |
 | `Screenshot-Doc/user/import-preview-duplicates.png` | Import preview with new, duplicate, and ambiguous candidate decisions before confirmation | current-build browser capture | `e3fc5ef88079d0a95f9b432e23aacfc2a440546ab46b4a851fa317f83ceb2d9a` |
-| `Screenshot-Doc/user/login-unsupported.png` | Current sign-in page with no application licence; the unsupported-version notice is informational and the form remains usable | current-build browser capture | `9e6c6a63f98c7e738380a5b05fa8e54f00d70ef4f3fe8fe81aa326b950a1960a` |
-| `Screenshot-Doc/user/login.png` | Current split-panel sign-in page with a valid synthetic documentation licence | current-build browser capture | `1b31ca8f3c079c4d26a347a6a28ee627f29ebe163d0fc979335d21573dc3aa61` |
+| `Screenshot-Doc/user/login-unsupported.png` | Current sign-in page with no application licence; the unsupported-version notice is informational and the form remains usable | current-build browser capture | `fc292820183220625bd36ead752a02766859b5f3fcbea065d6b20f4d8d2d3a7c` |
+| `Screenshot-Doc/user/login.png` | Current split-panel sign-in page with a valid synthetic documentation licence | current-build browser capture | `04ad40acc8f8f8a9a0c6b721a9ca69504b7bf5a4823feeb773b9a32af6524b54` |
 | `Screenshot-Doc/user/project-detail.png` | Project dashboard tab with the Arktos Drumlin link card, project navigation tabs, execution metrics, and trend chart | current-build browser capture | `a30bdf9e2315d92b4cacbcb316fb8c6ae23ee254bd81a4555030b3a9b5dea808` |
 | `Screenshot-Doc/user/project-inventory.png` | Project inventory tab with framework-aware discovered suites, collections, paths, and item metadata | current-build browser capture | `d2946adc687746715ab5af7102541d28ae466e69dd939e0f1b46a7093eea6cf6` |
 | `Screenshot-Doc/user/projects.png` | Project list as a Test Manager, including search, project cards, activity, and creation/edit controls | current-build browser capture | `54b62715fffa38061c4cc7f896e913dbbcc926af18a1d9f35055ed33d0a71e34` |
@@ -125,8 +137,8 @@ Playwright.
 | `shots/um-behave-01.png` | discovered Behave inventory | current-build browser capture | `27d217932c1bb08094a6478ddd8b5c9529f437b8a6920a88e1005e536b208dcf` |
 | `shots/um-bruno-01.png` | discovered Bruno inventory | current-build browser capture | `e8678c9040a3efd4b5050694a0a53e1791a3b7ea8237f539a13d3d0f6db57d57` |
 | `shots/um-first-run-01.png` | browser chrome illustration; no product data | generated visual illustration | `5b9c8168b84073c42f2136aff0b375e013155121257b4a87783eb8b300d72e4e` |
-| `shots/um-first-run-02.png` | numbered sign-in step: empty form | current-build browser capture | `1b31ca8f3c079c4d26a347a6a28ee627f29ebe163d0fc979335d21573dc3aa61` |
-| `shots/um-first-run-03.png` | numbered sign-in step: example username filled | current-build browser capture | `0b938099ecfea80e50cd58bfcd791bf313d3ca738f845ed59496752a5f322f1b` |
+| `shots/um-first-run-02.png` | numbered sign-in step: empty form | current-build browser capture | `04ad40acc8f8f8a9a0c6b721a9ca69504b7bf5a4823feeb773b9a32af6524b54` |
+| `shots/um-first-run-03.png` | numbered sign-in step: example username filled | current-build browser capture | `1b331d57de030ba821a524ba2b05ad47ba239d0ed4b1e16cb1143b142034b455` |
 | `shots/um-first-run-04.png` | fresh empty disposable installation | current-build browser capture | `b460cd20eddb3dd5a1adee27b84533b5b48c15170fe9c14a8269fc97ef2bb75d` |
 | `shots/um-first-run-05.png` | fresh empty disposable installation | current-build browser capture | `b460cd20eddb3dd5a1adee27b84533b5b48c15170fe9c14a8269fc97ef2bb75d` |
 | `shots/um-first-run-06.png` | new-project disclosure open with example name | current-build browser capture | `c9cf03e5fcf910d356ee9827c1b2f9c0072ca5e1f6567a3fb0b4790dbf9a3e19` |

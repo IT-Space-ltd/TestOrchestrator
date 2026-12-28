@@ -1,9 +1,10 @@
 {
   "overhaul_id": "2026-12-27-complete-manual-overhaul",
-  "captured_at": "2026-12-27T19:36:48Z",
+  "captured_at": "2026-12-28T23:07:32Z",
+  "capture_scope": "auth-layout-refresh",
   "base": "disposable seeded documentation instances",
   "provenance": {
-    "head": "cbd9931783444316048a7ab36f8be0857fd2386c",
+    "head": "7b346eeea66bd395cc122d83e86a45fa9d86dd79",
     "dirty": true
   },
   "viewport": "1366x850",
@@ -87,7 +88,7 @@
       "capture_kind": "browser",
       "url": "/login forced password change",
       "status": 200,
-      "sha256": "258de794216f0d4df7ae8fd05a51cd1d183ddc6111b72ac60999edefb0819859",
+      "sha256": "2c92ed66a8cd6f16e488a4c75f3074a20dee67ad1a7fc71607fe5a91fa3f23fb",
       "current_ui": true,
       "note": "bootstrap account forced-password state"
     },
@@ -339,7 +340,7 @@
       "capture_kind": "browser",
       "url": "/login",
       "status": 200,
-      "sha256": "9e6c6a63f98c7e738380a5b05fa8e54f00d70ef4f3fe8fe81aa326b950a1960a",
+      "sha256": "fc292820183220625bd36ead752a02766859b5f3fcbea065d6b20f4d8d2d3a7c",
       "current_ui": true,
       "note": "fresh disposable instance without an activated licence"
     },
@@ -348,7 +349,7 @@
       "capture_kind": "browser",
       "url": "/login?capture=licensed",
       "status": 200,
-      "sha256": "1b31ca8f3c079c4d26a347a6a28ee627f29ebe163d0fc979335d21573dc3aa61",
+      "sha256": "04ad40acc8f8f8a9a0c6b721a9ca69504b7bf5a4823feeb773b9a32af6524b54",
       "current_ui": true,
       "note": "fresh disposable instance with a synthetic valid documentation licence"
     },
@@ -690,7 +691,7 @@
       "capture_kind": "browser",
       "url": "/login?capture=first-empty",
       "status": 200,
-      "sha256": "1b31ca8f3c079c4d26a347a6a28ee627f29ebe163d0fc979335d21573dc3aa61",
+      "sha256": "04ad40acc8f8f8a9a0c6b721a9ca69504b7bf5a4823feeb773b9a32af6524b54",
       "current_ui": true,
       "note": "numbered sign-in step: empty form"
     },
@@ -699,7 +700,7 @@
       "capture_kind": "browser",
       "url": "/login?capture=first-filled",
       "status": 200,
-      "sha256": "0b938099ecfea80e50cd58bfcd791bf313d3ca738f845ed59496752a5f322f1b",
+      "sha256": "1b331d57de030ba821a524ba2b05ad47ba239d0ed4b1e16cb1143b142034b455",
       "current_ui": true,
       "note": "numbered sign-in step: example username filled"
     },
@@ -1019,5 +1020,23 @@
       "note": "seeded Drumlin/current-settings capture"
     }
   ],
-  "failures": []
+  "failures": [],
+  "refresh_history": [
+    {
+      "id": "2026-12-28-auth-layout-refresh",
+      "captured_at": "2026-12-28T23:07:32Z",
+      "reason": "split-panel authentication layout correction",
+      "frames": [
+        "Screenshot-Doc/admin/install-bootstrap.png",
+        "Screenshot-Doc/user/login-unsupported.png",
+        "Screenshot-Doc/user/login.png",
+        "shots/um-first-run-02.png",
+        "shots/um-first-run-03.png"
+      ],
+      "provenance": {
+        "head": "7b346eeea66bd395cc122d83e86a45fa9d86dd79",
+        "dirty": true
+      }
+    }
+  ]
 }

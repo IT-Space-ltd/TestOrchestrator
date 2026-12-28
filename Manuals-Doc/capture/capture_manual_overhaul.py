@@ -24,6 +24,15 @@ ROOT = Path(__file__).resolve().parents[2]
 MANUALS = ROOT / "Manuals-Doc"
 PASSWORD = "Documentation-Capture-12345!"
 OVERHAUL_ID = "2026-12-27-complete-manual-overhaul"
+AUTH_REFRESH_ID = "2026-12-28-auth-layout-refresh"
+AUTH_REFRESH_REASON = "split-panel authentication layout correction"
+AUTH_REFRESH_FRAMES = (
+    "Screenshot-Doc/admin/install-bootstrap.png",
+    "Screenshot-Doc/user/login-unsupported.png",
+    "Screenshot-Doc/user/login.png",
+    "shots/um-first-run-02.png",
+    "shots/um-first-run-03.png",
+)
 VIEWPORT = {"width": 1366, "height": 850}
 
 
@@ -732,7 +741,7 @@ def _terminal_captures(page, rows):
         _compose_html_capture(page, rows, rel, title, lines)
 
 
-def _capture_empty_instance(browser, rows):
+def _capture_empty_instance(browser, rows, *, auth_only=False):
     scratch = tempfile.mkdtemp(prefix="manual-empty-capture-")
     app = _create_empty_fixture_app(scratch, f"sqlite:///{scratch}/capture.db")
     server, thread, base = _serve(app)
@@ -764,6 +773,8 @@ def _capture_empty_instance(browser, rows):
         _record(rows, "Screenshot-Doc/admin/install-bootstrap.png", bootstrap,
                 "browser", "/login forced password change", 200,
                 "bootstrap account forced-password state")
+        if auth_only:
+            return
         with app.app_context():
             from testorchestrator.extensions import db
             from testorchestrator.models import User
@@ -970,6 +981,31 @@ def _capture_populated_instance(browser, rows):
         thread.join(timeout=5)
 
 
+def _merge_auth_refresh_rows(rows, captured_at):
+    manifest_path = MANUALS / "shots" / "t124-manual-overhaul-manifest.json"
+    if not manifest_path.is_file():
+        raise RuntimeError(f"cannot refresh auth frames without {manifest_path}")
+    prior = json.loads(manifest_path.read_text(encoding="utf-8"))
+    captured = sorted(row["file"] for row in rows)
+    expected = sorted(AUTH_REFRESH_FRAMES)
+    if captured != expected:
+        raise RuntimeError(
+            f"auth refresh captured {captured}, expected {expected}")
+    merged = {row["file"]: row for row in prior["frames"]}
+    for row in rows:
+        merged[row["file"]] = row
+    history = [entry for entry in prior.get("refresh_history", [])
+                 if entry.get("id") != AUTH_REFRESH_ID]
+    history.append({
+        "id": AUTH_REFRESH_ID,
+        "captured_at": captured_at,
+        "reason": AUTH_REFRESH_REASON,
+        "frames": list(AUTH_REFRESH_FRAMES),
+        "provenance": _git_provenance(),
+    })
+    return [merged[key] for key in sorted(merged)], history
+
+
 def _verify_generated_diagrams(rows):
     for rel in (
             "Screenshot-Doc/admin/architecture-diagram.png",
@@ -989,7 +1025,7 @@ def _verify_generated_diagrams(rows):
                 "generated explanatory asset re-verified against current source; not application chrome")
 
 
-def capture() -> int:
+def capture(auth_refresh_only=False) -> int:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
@@ -998,18 +1034,28 @@ def capture() -> int:
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         try:
-            _capture_empty_instance(browser, rows)
-            _capture_populated_instance(browser, rows)
+            if auth_refresh_only:
+                _capture_empty_instance(browser, rows, auth_only=True)
+            else:
+                _capture_empty_instance(browser, rows)
+                _capture_populated_instance(browser, rows)
         finally:
             browser.close()
-    _verify_generated_diagrams(rows)
+    if not auth_refresh_only:
+        _verify_generated_diagrams(rows)
     dedup = {}
     for row in rows:
         dedup[row["file"]] = row
     rows = [dedup[key] for key in sorted(dedup)]
+    captured_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    refresh_history = []
+    if auth_refresh_only:
+        rows, refresh_history = _merge_auth_refresh_rows(rows, captured_at)
     manifest = {
         "overhaul_id": OVERHAUL_ID,
-        "captured_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "captured_at": captured_at,
+        "capture_scope": ("auth-layout-refresh" if auth_refresh_only
+                          else "complete-manual-overhaul"),
         "base": "disposable seeded documentation instances",
         "provenance": _git_provenance(),
         "viewport": "1366x850",
@@ -1018,6 +1064,8 @@ def capture() -> int:
         "frames": rows,
         "failures": [],
     }
+    if refresh_history:
+        manifest["refresh_history"] = refresh_history
     out = MANUALS / "shots" / "t124-manual-overhaul-manifest.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
@@ -1027,8 +1075,11 @@ def capture() -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.parse_args()
-    return capture()
+    parser.add_argument(
+        "--auth-refresh-only", action="store_true",
+        help="recapture only the authentication frames and merge the existing manifest")
+    args = parser.parse_args()
+    return capture(auth_refresh_only=args.auth_refresh_only)
 
 
 if __name__ == "__main__":

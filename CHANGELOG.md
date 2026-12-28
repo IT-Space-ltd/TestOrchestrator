@@ -875,6 +875,12 @@
   exposing a separate broken settings page.
 
 ### Fixed
+- **Authentication layout alignment.** The forced bootstrap and normal
+  change-password screens now use the same branded split-panel layout as
+  sign-in, with a natural title/explanation/form/requirements order and
+  aligned fields, validation errors and actions. Sign-in inputs no longer
+  collide with the curved branding panel, and the affected manual captures
+  and printable editions were refreshed.
 - **Packaged-install version identity.** `/api/v1/ping` and the `flask diag`
   deployed-revision diagnostic now report the version and build stamped into
   the packaged payload's release metadata on both operating systems, consistent

@@ -146,7 +146,19 @@ def test_complete_manual_overhaul_provenance_covers_every_embedded_image():
     import json
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest.get("overhaul_id") == "2026-12-27-complete-manual-overhaul"
-    assert manifest.get("captured_at", "").startswith("2026-12-27")
+    from datetime import datetime
+    captured_at = datetime.strptime(
+        manifest.get("captured_at", ""), "%Y-%m-%dT%H:%M:%SZ")
+    assert captured_at.strftime("%Y-%m-%dT%H:%M:%SZ") == manifest["captured_at"]
+    refresh = manifest.get("refresh_history", [])[-1]
+    assert refresh["id"] == "2026-12-28-auth-layout-refresh"
+    assert set(refresh["frames"]) == {
+        "Screenshot-Doc/admin/install-bootstrap.png",
+        "Screenshot-Doc/user/login-unsupported.png",
+        "Screenshot-Doc/user/login.png",
+        "shots/um-first-run-02.png",
+        "shots/um-first-run-03.png",
+    }
     frames = {row.get("file"): row for row in manifest.get("frames", [])}
     references = set(_embedded_image_references())
     assert references, "manual image inventory unexpectedly empty"
