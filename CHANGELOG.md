@@ -735,6 +735,11 @@
     focus handling and Escape-to-cancel. The dialog is a progressive
     enhancement: without JavaScript a no-script inline form of the same fields remains
     available, and server-side validation remains authoritative either way.
+    The same confirmation step now covers SSH host-key approval, worker
+    password issuance, database migration controls, release status changes,
+    storage and capture policy forms, custom-field retirement and shared
+    report-filter deletion. A product-wide sweep keeps every mandatory-reason
+    browser mutation paired with a reason input.
   - **Version-history presentation.** Test-case and requirement version
     histories now use wide, clearly aligned tables with compact state badges,
     keyword or title context, single-column timestamps, readable change

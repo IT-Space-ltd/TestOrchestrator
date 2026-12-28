@@ -117,11 +117,16 @@
 <p><a class="button secondary" href="{{ url_for('portal.release_sync_preview', release_id=release.id) }}">Sync to repository</a></p>
 </section>
 <section class="card"><h2>Status</h2>
-<form method="post" action="{{ url_for('portal.release_status', release_id=release.id) }}" class="form-actions">
-  {{ plain_form.csrf_token }}
+<div class="form-actions">
   {% for s in ["draft","in_progress","released","archived"] %}
-  <button type="submit" name="status" value="{{ s }}"
-          class="button status-btn status-{{ s }}">{{ s }}</button>
+  <form method="post" action="{{ url_for('portal.release_status', release_id=release.id) }}" class="inline">
+    {{ plain_form.csrf_token }}
+    <input type="hidden" name="status" value="{{ s }}">
+    {{ reason_ui.reason_confirm(s, "Set release status to " ~ s,
+            'Changing release status alters the current release workflow state; execution history is kept.',
+            button_class="button status-btn status-" ~ s,
+            confirm_label="Set " ~ s) }}
+  </form>
   {% endfor %}
-</form></section>
+</div></section>
 {% endblock %}

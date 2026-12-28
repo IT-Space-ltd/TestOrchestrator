@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Database · {{ product_display_name }}{% endblock %}
 {% block content_class %}wide{% endblock %}
 {% block head_extra %}{% if pg_state.phase == 'migrating' %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
@@ -59,16 +60,22 @@
   <div class="field"><label for="pg-rootcert">TLS root certificate file (optional)</label>
     <input id="pg-rootcert" name="sslrootcert" value="{{ pg_config.pg_target_sslrootcert }}">
     <small>Server-side filesystem path used for verify-ca/verify-full.</small></div>
-  <div class="btn-row"><button class="button primary" type="submit">Save connection</button></div>
+  <div class="btn-row">{{ reason_ui.reason_confirm("Save connection", "Save PostgreSQL connection",
+          'Saving stores this PostgreSQL target configuration and credential reference for the migration workflow; the running application backend does not switch yet.',
+          button_class="button primary", confirm_label="Save connection") }}</div>
 </form>
 <div class="btn-row">
   <form method="post" action="{{ url_for('system.database_pg_test') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button class="button secondary" type="submit">Test connection</button>
+    {{ reason_ui.reason_confirm("Test connection", "Test PostgreSQL connection",
+            'Testing opens a diagnostic connection to the configured PostgreSQL target without changing the running application backend.',
+            button_class="button secondary", confirm_label="Test connection") }}
   </form>
   <form method="post" action="{{ url_for('system.database_pg_initialize') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button class="button secondary" type="submit">Initialize PostgreSQL tables through Alembic</button>
+    {{ reason_ui.reason_confirm("Initialize PostgreSQL tables through Alembic", "Initialize PostgreSQL tables",
+            'Initialization creates the application schema on the configured empty PostgreSQL target through the migration chain; the running application backend does not switch yet.',
+            button_class="button secondary", confirm_label="Initialize tables") }}
   </form>
 </div>
 {% if pg_state.connection_test %}
@@ -108,7 +115,9 @@
   <label><input type="checkbox" name="confirm" value="yes" required>
     I understand that writes will be suspended, the migration may take time,
     and a restart is required for activation.</label>
-  <div class="btn-row"><button class="button primary" type="submit">Migrate SQLite Data to PostgreSQL</button></div>
+  <div class="btn-row">{{ reason_ui.reason_confirm("Migrate SQLite Data to PostgreSQL", "Migrate SQLite data to PostgreSQL",
+          'Migration suspends application writes, copies all application tables to the verified PostgreSQL target, and requires explicit activation before use.',
+          button_class="button primary", confirm_label="Start migration") }}</div>
 </form>
 {% elif pg_state.phase not in ['migrated','activation-pending-restart','active'] %}
 <p class="muted">The migration button becomes available after the connection test
@@ -144,7 +153,9 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label><input type="checkbox" name="confirm" value="yes" required>
     I have reviewed the verification and understand that web and worker restart is required.</label>
-  <div class="btn-row"><button class="button primary" type="submit">Activate PostgreSQL on next restart</button></div>
+  <div class="btn-row">{{ reason_ui.reason_confirm("Activate PostgreSQL on next restart", "Activate PostgreSQL on next restart",
+          'Activation stages the verified PostgreSQL target as the database for the next web and worker restart. Current processes keep using SQLite until restarted.',
+          button_class="button primary", confirm_label="Activate PostgreSQL") }}</div>
 </form>
 {% else %}
 <p><span class="badge accent">activation pending restart</span>
@@ -156,7 +167,9 @@
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   <label><input type="checkbox" name="confirm" value="yes" required>
     Abandon this migration and resume SQLite. The PostgreSQL target is preserved unchanged and is not cleaned.</label>
-  <div class="btn-row"><button class="button danger" type="submit">Abandon migration / cancel activation</button></div>
+  <div class="btn-row">{{ reason_ui.reason_confirm("Abandon migration / cancel activation", "Abandon PostgreSQL migration",
+          'Abandoning keeps SQLite active and leaves the PostgreSQL target preserved but unused. Copied data is not cleaned automatically.',
+          button_class="button danger", confirm_label="Abandon migration") }}</div>
 </form>
 </section>
 {% endif %}

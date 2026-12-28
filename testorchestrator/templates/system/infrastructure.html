@@ -101,8 +101,10 @@ license them.</p>
           <form method="post" action="{{ url_for('system.approve_hostkey', runner_id=r.id) }}" class="inline">
             {{ runner_form.csrf_token }}
             <input type="hidden" name="fingerprint" value="{{ r.check_error }}">
-            <button type="submit" class="button sm"
-              title="Pin the displayed host key — verify it matches the host's known key first">Approve host key</button>
+            {{ reason_ui.reason_confirm("Approve host key", "Approve SSH host key",
+                    'Pinning this host key allows SSH dispatch to trust this host. Verify the fingerprint against the host before approving it.',
+                    button_class="button sm", confirm_label="Approve host key",
+                    summary_title="Pin the displayed host key — verify it matches the host's known key first") }}
           </form>
           {% endif %}
         </td>
@@ -117,7 +119,10 @@ license them.</p>
           {% if r.target_type == "buildbot-worker" %}
           <form method="post" action="{{ url_for('system.issue_bb_secret', runner_id=r.id) }}" class="inline">
             {{ runner_form.csrf_token }}
-            <button type="submit" class="button secondary sm" title="(Re)issue the Buildbot worker password — shown once">Issue password</button>
+            {{ reason_ui.reason_confirm("Issue password", "Issue Buildbot worker password",
+                    'Issuing a new password replaces the existing worker credential. The old password stops working and the new password is shown once.',
+                    button_class="button secondary sm", confirm_label="Issue password",
+                    summary_title="(Re)issue the Buildbot worker password — shown once") }}
           </form>
           {% endif %}
           <form method="post" action="{{ url_for('system.drain_runner', runner_id=r.id) }}" class="inline">

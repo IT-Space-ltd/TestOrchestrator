@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% macro custom_field_form(action, prefix, submit_label, cf_types, cf_objects, f=none, uses=0) %}
 <form method="post" class="sectioned-form form-layout-wide">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -133,11 +134,13 @@
       <td>{{ row.uses }}</td><td>{{ row.projects }}</td>
       <td>
         {% if not row.field.retired %}
-        <form method="post" class="inline" data-confirm="Retire this field? Values stay visible in history.">
+        <form method="post" class="inline">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="action" value="retire">
           <input type="hidden" name="field_id" value="{{ row.field.id }}">
-          <button type="submit" class="button danger sm">Retire</button>
+          {{ reason_ui.reason_confirm('Retire', 'Retire custom field ' ~ row.field.label,
+              'Retiring this field is audited. Existing values stay visible in history.',
+              confirm_label='Retire field', button_class='button danger sm') }}
         </form>
         {% else %}<span class="muted">retired</span>{% endif %}
       </td>

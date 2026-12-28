@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "tm/_issues.html" as issue_ui %}
 {% import "tm/_execution_progress.html" as progress_ui %}
+{% import "shared/_reason_confirm.html" as reason_ui %}
 {% block title %}Reports · {{ plan.identifier }}{% endblock %}
 {% block content_class %}content-wide{% endblock %}
 {% block content %}
@@ -135,7 +136,9 @@
         <input type="hidden" name="report" value="query_metrics">
         <input type="hidden" name="action" value="delete_filter">
         <input type="hidden" name="preset_id" value="{{ preset.id }}">
-        <button type="submit" class="button secondary">Delete</button>
+        {{ reason_ui.reason_confirm('Delete', 'Delete saved filter set',
+            'Deleting this shared report filter set is audited.',
+            confirm_label='Delete filter set', button_class='button danger sm') }}
       </form>
       {% endif %}
     </li>{% endfor %}
