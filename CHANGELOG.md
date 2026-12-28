@@ -875,6 +875,12 @@
   exposing a separate broken settings page.
 
 ### Fixed
+- **Portable object storage keys.** Drumlin attachments, generated documents
+  and baselines on filesystem destinations now use forward-slash logical
+  object keys on every operating system. Legacy Windows backslash keys remain
+  readable after moving or restoring data, orphan inventory compares canonical
+  keys, backup restore normalizes them, and path traversal containment
+  recognizes both separator spellings.
 - **Audit clock-tick anomaly correction.** Equal server-clock ticks on
   coarse-grained platforms no longer create false backwards-clock audit
   anomalies or consume extra chain sequence numbers. Equal timestamps remain

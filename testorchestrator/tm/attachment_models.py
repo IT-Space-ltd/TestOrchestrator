@@ -21,6 +21,7 @@ from pathlib import Path
 from flask import current_app
 
 from ..extensions import db
+from ..storage import portable_object_key
 from .models import new_id, tm_setting, utcnow
 from .storage_svc import (LOCAL_DESTINATION, PURPOSE_ATTACHMENT,
                           TMStorageError, TMStorageObjectMissing,
@@ -139,7 +140,7 @@ def attachment_file_path(attachment) -> Path:
         raise AttachmentValidationError(
             "attachment bytes are not on the local default destination")
     root = attachment_root().resolve()
-    path = (root / attachment.storage_path).resolve()
+    path = (root / portable_object_key(attachment.storage_path)).resolve()
     if path != root and root not in path.parents:
         raise AttachmentValidationError("stored attachment path escapes root")
     return path

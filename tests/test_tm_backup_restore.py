@@ -1,5 +1,6 @@
 """Backup/restore coverage for the Test Management data set (T127)."""
 
+import copy
 import hashlib
 from datetime import date
 from pathlib import Path
@@ -298,4 +299,48 @@ def test_format_v2_backup_with_missing_local_file_entry_is_refused(
     fresh = _fresh_target(tmp_path)
     with fresh.app_context(), pytest.raises(
             bk.BackupError, match="incomplete Test Management file payload"):
+        bk.apply_restore(fresh, payload, "fresh", "backup-test")
+
+
+def test_restore_normalizes_legacy_windows_storage_keys(
+        app, tmp_path, tm_seed):
+    payload = _payload(app)
+    attachment_row = payload["sections"]["tm_attachments"][0]
+    canonical_key = attachment_row["storage_path"]
+    legacy_key = canonical_key.replace("/", "\\")
+    attachment_row["storage_path"] = legacy_key
+    file_key = f"tm/attachment/{tm_seed['attachment']}"
+    payload["tm_files"][file_key]["storage_path"] = legacy_key
+    payload["manifest"]["tm_files"][file_key]["storage_path"] = legacy_key
+
+    fresh = _fresh_target(tmp_path)
+    with fresh.app_context():
+        report = bk.apply_restore(fresh, payload, "fresh", "backup-test")
+        attachment = TMAttachment.query.one()
+        assert attachment.storage_path == canonical_key
+        assert "\\" not in attachment.storage_path
+        assert attachment_file_path(attachment).read_bytes() == ATTACHMENT_BYTES
+    assert any("tm_attachments: normalized 1 legacy Windows storage key"
+               in item for item in report["attention"])
+
+
+def test_restore_refuses_entries_colliding_at_one_portable_key(
+        app, tmp_path, tm_seed):
+    payload = _payload(app)
+    source_row = payload["sections"]["tm_attachments"][0]
+    colliding_row = copy.deepcopy(source_row)
+    colliding_row["id"] = "collisionattachment0000000001"
+    colliding_row["storage_path"] = source_row["storage_path"].replace("/", "\\")
+    payload["sections"]["tm_attachments"].append(colliding_row)
+
+    source_file_key = f"tm/attachment/{tm_seed['attachment']}"
+    colliding_file_key = f"tm/attachment/{colliding_row['id']}"
+    colliding_entry = copy.deepcopy(payload["tm_files"][source_file_key])
+    colliding_entry["object_id"] = colliding_row["id"]
+    colliding_entry["storage_path"] = colliding_row["storage_path"]
+    payload["tm_files"][colliding_file_key] = colliding_entry
+
+    fresh = _fresh_target(tmp_path)
+    with fresh.app_context(), pytest.raises(
+            bk.BackupError, match="collide at one portable storage location"):
         bk.apply_restore(fresh, payload, "fresh", "backup-test")

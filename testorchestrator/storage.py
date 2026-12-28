@@ -85,6 +85,18 @@ def run_bounded(fn, timeout=STORE_IO_TIMEOUT_S):
             from None
 
 
+def portable_object_key(key: str) -> str:
+    """Canonical logical object-key form.
+
+    Storage keys are portable identifiers, not host-native filesystem paths:
+    slash is the separator in databases, backups, object stores and migration
+    reports on every operating system. Accepting a legacy Windows backslash
+    spelling at the backend boundary keeps objects written before this
+    normalization readable after the data directory moves across platforms.
+    """
+    return str(key or "").replace("\\", "/")
+
+
 def _approved_roots(key: str):
     """Administrator-approved filesystem roots — config list, not a
     user-supplied arbitrary path."""
@@ -120,7 +132,7 @@ class _FSStore:
         self.root = root / (subdir or "")
 
     def _dst(self, key: str) -> Path:
-        dst = (self.root / key).resolve()
+        dst = (self.root / portable_object_key(key)).resolve()
         if not _under(dst, [self.root]):
             raise StoreError("key escapes store root")
         return dst
@@ -151,7 +163,7 @@ class _FSStore:
         if sha256_file(dst) != h.hexdigest() or \
                 dst.stat().st_size != src.stat().st_size:
             raise StoreError("post-write verification failed")
-        return str(dst.relative_to(self.root))
+        return dst.relative_to(self.root).as_posix()
 
     def path(self, ref: str) -> Path:
         return self._dst(ref)
@@ -183,17 +195,18 @@ class _FSStore:
         if sha256_file(src) != sha256_file(dst) or \
                 src.stat().st_size != dst.stat().st_size:
             raise StoreError("post-copy verification failed")
-        return str(dst.relative_to(self.root))
+        return dst.relative_to(self.root).as_posix()
 
     def list_keys(self, prefix: str = "") -> list[str]:
         root = self.root.resolve()
+        prefix = portable_object_key(prefix)
         if not root.is_dir():
             return []
         out = []
         for path in root.rglob("*"):
             if not path.is_file() or path.name.startswith(".to-"):
                 continue
-            ref = str(path.relative_to(root))
+            ref = path.relative_to(root).as_posix()
             if not prefix or ref.startswith(prefix):
                 out.append(ref)
         return sorted(out)

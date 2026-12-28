@@ -13,6 +13,7 @@ import io
 
 from ..extensions import db
 from ..logs import emit as emit_operational
+from ..storage import portable_object_key
 from ..models import User, record_audit
 from .document_builders import (build_report_content,
                                 build_requirement_specification_content,
@@ -47,7 +48,7 @@ def generated_document_path(document) -> Path:
     if (getattr(document, "storage_destination", "local") or "local") != "local":
         raise ValueError("document bytes are not on the local default destination")
     root = generated_document_root().resolve()
-    path = (root / document.storage_path).resolve()
+    path = (root / portable_object_key(document.storage_path)).resolve()
     if path != root and root not in path.parents:
         raise ValueError("stored document path escapes root")
     return path

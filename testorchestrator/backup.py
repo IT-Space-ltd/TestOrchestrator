@@ -52,6 +52,7 @@ from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from .branding import PRODUCT_DISPLAY_NAME
 from .extensions import db
 from .install_identity import BACKUP_FILE_PREFIX
+from .storage import portable_object_key
 
 SECRET_KEY = 'secret.key'
 
@@ -70,6 +71,17 @@ SETUP_TOKEN_TTL = 3600          # one-time fresh-install token lifetime
 STAGE_TTL = 1800                # staged restore file lifetime
 REAUTH_WINDOW = 300             # recent-auth window for sensitive actions
 CORRUPT_TM_FILE_PAYLOAD = "corrupt TM file payload"
+
+# Logical object-key columns carried in TM backup sections. Restore is a
+# supported cross-platform migration boundary, so legacy Windows separator
+# spellings are canonicalized here even though pre-fix archives remain valid.
+TM_STORAGE_KEY_FIELDS = {
+    "tm_attachments": ("storage_path",),
+    "tm_generated_documents": ("storage_path",),
+    "tm_baselines": ("storage_path",),
+    "tm_storage_deletions": ("storage_path",),
+    "tm_storage_migration_items": ("source_key", "target_key"),
+}
 CORRUPT_BACKUP_FORMAT_VERSION = "corrupt backup format version"
 
 
@@ -711,6 +723,32 @@ def _validate_tm_file_completeness(payload: dict, manifest: dict) -> None:
             + "; ".join(detail))
 
 
+def _validate_tm_file_key_uniqueness(payload: dict) -> None:
+    """Reject representation-only key collisions before restoring rows.
+
+    Windows backups may spell the same logical object key with backslashes.
+    Canonicalizing those spellings must never make two distinct metadata rows
+    overwrite one another's bytes.
+    """
+    predicates = (
+        ("tm_attachments", "attachment", _attachment_needs_file),
+        ("tm_generated_documents", "document", _document_needs_file),
+        ("tm_baselines", "baseline", _baseline_needs_file),
+    )
+    seen = {}
+    for section, purpose, predicate in predicates:
+        for row in _payload_section_rows(payload, section):
+            if not (predicate(row) and _row_uses_default_local_storage(row)):
+                continue
+            canonical = portable_object_key(row.get("storage_path") or "")
+            location = (purpose, canonical)
+            if location in seen:
+                raise BackupError(
+                    "TM file entries collide at one portable storage "
+                    f"location: {seen[location]!r} and {row.get('id')!r}")
+            seen[location] = row.get("id") or ""
+
+
 def decrypt_backup(data: bytes, passphrase: str) -> dict:
     """Authenticate + decrypt + verify per-section checksums."""
     header = parse_header(data)
@@ -913,6 +951,10 @@ def _restore_row_cells(raw_row, cols):
 
 def _prepare_restored_row(name, raw_row, cols, now, report):
     clean = _restore_row_cells(raw_row, cols)
+    for field in TM_STORAGE_KEY_FIELDS.get(name, ()):
+        value = clean.get(field)
+        if value:
+            clean[field] = portable_object_key(value)
     if name == "schedules":
         note = _rearm_schedule(raw_row, now)
         if note:
@@ -937,10 +979,19 @@ def _restore_section(name, model, rows, now, report):
     if len(rows) > MAX_ROWS_PER_SECTION:
         raise BackupError(f"section {name} exceeds row bound")
     inserted = 0
+    normalized_keys = 0
+    key_fields = TM_STORAGE_KEY_FIELDS.get(name, ())
     for raw_row in _sort_rows_for_insert(model, rows):
         clean = _prepare_restored_row(name, raw_row, cols, now, report)
+        normalized_keys += sum(
+            1 for field in key_fields
+            if raw_row.get(field) and clean.get(field) != raw_row.get(field))
         db.session.add(model(**clean))
         inserted += 1
+    if normalized_keys:
+        report["attention"].append(
+            f"{name}: normalized {normalized_keys} legacy Windows storage "
+            "key(s) to portable forward-slash form")
     report["restored"][name] = inserted
 
 
@@ -1013,7 +1064,7 @@ def _validated_tm_file_entries(payload):
 def _safe_local_tm_file_path(purpose: str, ref: str) -> Path:
     from .tm.storage_svc import local_root
     root = local_root(purpose).resolve()
-    path = (root / ref).resolve()
+    path = (root / portable_object_key(ref)).resolve()
     if path != root and root not in path.parents:
         raise BackupError(f"TM {purpose} storage path escapes the local root")
     return path
@@ -1063,8 +1114,9 @@ def _tm_file_entry_matches_row(key: str, entry: dict, row) -> None:
                    or LOCAL_DESTINATION)
     if destination != LOCAL_DESTINATION:
         raise BackupError(f"TM file entry {key!r} is not a local object")
-    storage_matches = ((getattr(row, "storage_path", "") or "")
-                       == entry.get("storage_path"))
+    storage_matches = (
+        portable_object_key(getattr(row, "storage_path", "") or "")
+        == portable_object_key(entry.get("storage_path")))
     checksum_matches = ((getattr(row, "checksum_sha256", "") or "")
                         == entry.get("sha256"))
     if not storage_matches or not checksum_matches:
@@ -1104,11 +1156,19 @@ def _restore_tm_files(payload, report):
     # set behind the database rollback; only an actual I/O failure can still
     # occur during the subsequent write phase.
     pending = []
+    canonical_locations = {}
     for key, entry in _validated_tm_file_entries(payload).items():
         purpose, row = _tm_file_row_for_entry(key, entry, models)
         _tm_file_entry_matches_row(key, entry, row)
         raw = _tm_file_bytes_for_row(key, entry, row)
-        pending.append((purpose, row.storage_path, raw))
+        canonical_path = portable_object_key(row.storage_path)
+        location = (purpose, canonical_path)
+        if location in canonical_locations:
+            raise BackupError(
+                "TM file entries collide at one portable storage location: "
+                f"{canonical_locations[location]!r} and {key!r}")
+        canonical_locations[location] = key
+        pending.append((purpose, canonical_path, raw))
     restored = {"count": 0, "bytes": 0}
     for purpose, storage_path, raw in pending:
         _write_tm_local_file(purpose, storage_path, raw)
@@ -1174,6 +1234,7 @@ def apply_restore(app, payload: dict, mode: str,
         sections, mode, report, format_version)
     if format_version >= 2:
         _validate_tm_file_completeness(payload, payload.get("manifest", {}))
+        _validate_tm_file_key_uniqueness(payload)
 
     _enter_maintenance(app)
     try:

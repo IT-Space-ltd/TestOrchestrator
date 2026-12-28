@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from ..extensions import db
 from ..logs import emit as emit_operational
+from ..storage import portable_object_key
 from .attachment_models import TMAttachment
 from .baseline_models import (BASELINE_STORAGE_DATABASE,
                               BASELINE_STORAGE_OBJECT, TMBaseline)
@@ -74,7 +75,8 @@ def queue_storage_deletion(row, object_kind: str) -> TMStorageDeletion:
                          getattr(row, "title", "") or row.id)[:255]
     existing.storage_destination = (
         getattr(row, "storage_destination", "") or LOCAL_DESTINATION)[:64]
-    existing.storage_path = (getattr(row, "storage_path", "") or "")[:512]
+    existing.storage_path = portable_object_key(
+        getattr(row, "storage_path", "") or "")[:512]
     if existing.status == "completed":
         # IDs are random and never reused, so this is defensive only.
         existing.status = "pending"
@@ -298,7 +300,7 @@ def _item_for(migration, kind: str, row) -> TMStorageMigrationItem:
         BASELINE_STORAGE_DATABASE if isinstance(row, TMBaseline)
         and row.storage_mode == BASELINE_STORAGE_DATABASE else LOCAL_DESTINATION)
     item.target_destination = migration.to_destination
-    item.source_key = row.storage_path or ""
+    item.source_key = portable_object_key(row.storage_path or "")
     item.checksum_sha256 = row.checksum_sha256 or ""
     item.size_bytes = int(row.size_bytes or 0)
     item.status = "pending"
@@ -384,7 +386,8 @@ def _failure_item(migration, kind, row, old_destination, old_ref):
         project_id=row.project_id,
         filename=(getattr(row, "filename", "") or getattr(row, "title", "")
                   or getattr(row, "name", "") or row.id),
-        source_destination=old_destination, source_key=old_ref,
+        source_destination=old_destination,
+        source_key=portable_object_key(old_ref),
         target_destination=migration.to_destination,
         checksum_sha256=row.checksum_sha256 or "",
         size_bytes=int(row.size_bytes or 0))

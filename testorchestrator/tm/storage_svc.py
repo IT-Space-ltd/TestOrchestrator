@@ -21,7 +21,8 @@ from pathlib import Path
 from flask import current_app
 
 from ..extensions import db
-from ..storage import StoreError, backend_for, run_bounded
+from ..storage import (StoreError, backend_for, portable_object_key,
+                       run_bounded)
 from .models import tm_set_setting, tm_setting
 
 LOCAL_DESTINATION = "local"
@@ -546,7 +547,8 @@ def _collect_live_integrity_references(report):
         for row in query.options(lazyload("*")).yield_per(500):
             destination = (getattr(row, "storage_destination", "")
                            or LOCAL_DESTINATION)
-            ref = getattr(row, "storage_path", "") or ""
+            ref = portable_object_key(
+                getattr(row, "storage_path", "") or "")
             references.setdefault((destination, purpose), set()).add(ref)
             _check_integrity_row(report, row, purpose, destination, ref)
             db.session.expunge(row)
@@ -564,9 +566,10 @@ def _add_deletion_references(references):
             TMStorageDeletion.storage_path).filter(
             TMStorageDeletion.status.in_(("pending", "failed"))).yield_per(500)
         for destination, object_kind, storage_path in deletion_rows:
+            key = portable_object_key(storage_path)
             references.setdefault(
                 (destination or LOCAL_DESTINATION,
-                 purpose_for_object_kind(object_kind)), set()).add(storage_path)
+                 purpose_for_object_kind(object_kind)), set()).add(key)
     except Exception:
         pass
 
@@ -590,9 +593,10 @@ def _add_verified_migration_references(references):
                    TMStorageMigration.remove_after_verification.is_(False))
             ).yield_per(500)
         for destination, object_kind, storage_path in migration_rows:
+            key = portable_object_key(storage_path)
             references.setdefault(
                 (destination or LOCAL_DESTINATION,
-                 purpose_for_object_kind(object_kind)), set()).add(storage_path)
+                 purpose_for_object_kind(object_kind)), set()).add(key)
     except Exception:
         pass
 
@@ -638,7 +642,7 @@ def _known_integrity_keys(references, destination, purpose):
 
 
 def _remote_logical_key(backend, key):
-    logical = key
+    logical = portable_object_key(key)
     prefix = (getattr(backend, "prefix", "") or "").strip("/")
     if prefix and logical.startswith(prefix + "/"):
         logical = logical[len(prefix) + 1:]
@@ -657,7 +661,8 @@ def _remote_key_in_tm_scope(backend, key) -> bool:
 def _record_unmatched_integrity_keys(report, references, backend,
                                      destination, purpose, keys):
     known = _known_integrity_keys(references, destination, purpose)
-    for key in keys:
+    for raw_key in keys:
+        key = portable_object_key(raw_key)
         if destination != LOCAL_DESTINATION and \
                 not _remote_key_in_tm_scope(backend, key):
             continue
