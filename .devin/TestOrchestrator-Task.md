@@ -134,13 +134,14 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T121 | FINAL-REGRESSION: produce the consolidated release-readiness report ~/regression-2.9.0/REPORT.md from the Linux and Windows evidence | done | 6 | Done: regenerated consolidated release-readiness report outside the repository at ~/regression-2.9.0/REPORT.md sha256 98cd0a9747d73fbd2ba6d2ecafa1d491a2c12998586da4273c6899c50dc119a1, sidecar matches. The report freshly consolidates final T119 Linux evidence at commit 3e0c7b80c01d8a53f6bafda198bade369ec7bfcb and final T120 Windows evidence at commit dc2451a56c72b7ee48c6bd48f4ded52d58a7c46a, covering release/deployed-revision identity, final controller and portal worker artifact/input hashes, VM details, archive integrity, Linux 1388/1388 terminal rows and Windows 1406/1406 terminal rows, W1-W18 detail, the complete defect register with severity/reproduction/OS-specificity, worker-onboarding evidence reconciliation, Linux-versus-Windows differences and verbatim repository guard outputs. Recommendation is clearly NOT READY because major unresolved defects affect network settings, worker-onboarding UI, Windows upgrade, backup scope, audit clock handling and storage keys, and because packaged Linux evidence is not at the same final commit as Windows. Memory-capped row validation passed: 134137 bytes, sha256 98cd0a9747d73fbd2ba6d2ecafa1d491a2c12998586da4273c6899c50dc119a1, Linux 187 PASS/1199 AUTOMATED/2 FAIL, Windows 198 PASS/1195 AUTOMATED/13 FAIL, 10 Linux and 14 Windows areas, links/archives/artifact hashes/guards OK. External verification PASSED 2026-12-27T17:03:12+01:00: Jinja parse and fresh-SQLite migration chain passed, regression core 1104 passed in 1028.41s with 158 warnings limited to pre-existing deprecation/test-collection categories; syntax and SonarLint gates skipped because no Python file changed. Caveats: report-only row intentionally changed no product source, docs, changelog or tracker; Linux package tested at 3e0c7b80 while Windows final package tested at dc2451a56c72, so exact-final-commit cross-platform packaged evidence remains incomplete; AUTOMATED rows are suite-level evidence with documented provenance caveats; no new product execution was performed by consolidation. |
 | T124 | DOCS: complete manual overhaul — recapture EVERY screenshot from the current build, rewrite every stale section, document all new functions in detail | done | 3 | Finalized complete manual overhaul: all 112 unique embedded User/Admin manual images are covered by the 2026-12-27 overhaul manifest with SHA-256 provenance, current_ui true, no missing files, no hash mismatches and no unembedded frames. Manuals were rewritten for current 2.9.0 Firn/Drumlin/admin workflows; print editions regenerated after final image corrections (User 113 pages/19 outlines, Admin 106 pages/34). Implementation also fixed the duplicate release-detail helper regression and repaired the SonarLint scanner for newest-extension/on-demand-analyzer environments. External heavyweight verification PASSED 2026-12-27T19:59:32+01:00: py_compile of six changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1113 passed in 980.88s (158 pre-existing deprecation/test-collection warnings), SonarLint 518 files with 0 file errors, no Major-or-higher findings and no findings in changed Python files; scan-wide gate-passing findings were four Minor/Low python:S7504 diagnostics in unchanged files plus one pre-existing blocker secrets:S6693 test SSH-key finding in tests/test_infra.py outside changed-file gate scope. Finalize corrected and regenerated nine synthetic terminal/illustration frames with explicit illustrative labels and accurate current/legacy names, rebuilt manifest/index, and decoupled the print-rendering regression from ignored generated print HTML by rendering to a temporary path, then passed focused checks: manual docs plus changelog 14 passed in 0.52s, scanner tests 12 passed in 0.14s, py_compile, 112/112 manifest audit and git diff --check. Caveats: synthetic seeded single-browser Chromium 1366x850 light-theme evidence, not customer/multi-browser/pixel-diff evidence; terminal/report frames are generated renders; manual sampling is a documented visual sample only; source checkout lacks release-built worker installer binaries so the manual documents that boundary; print HTML/PDF artifacts are outside version control; migration evidence is fresh SQLite although no schema migration was added. |
 | T125 | FIX (major, both OS): Network address save fails with HTTP 500 — D-LNX-001/D-WIN-009 | done | 2 | Done: fixed HTTP 500 by constructing AddressForm through a shared helper that populates detected candidate choices before validation on GET render and POST save; candidate/manual precedence and mandatory reason auditing unchanged. Regression tests cover valid manual/candidate saves plus invalid-host and unknown-candidate rejection with settings unchanged; sweep found all other dynamic-choice forms populated before validation. External verification PASSED 2026-12-28T12:55:18+01:00: py_compile, all-template Jinja parse and fresh-SQLite migration chain passed; memory-capped regression core 1114 passed in 953.21s with 158 warnings limited to pre-existing deprecation/test-collection categories; SonarLint scanned 518 files with 0 file errors and no findings in the two changed Python files, while scan-wide gate-passing findings remain four Minor/Low python:S7504 diagnostics in unchanged pre-existing files plus one pre-existing blocker secrets:S6693 test SSH-key finding in tests/test_infra.py outside the changed-file gate scope. Caveats: route tests stub host-interface detection and Caddy apply and use Flask test-client evidence rather than live NIC/Caddy, browser-pixel or fresh packaged Linux/Windows VM evidence; migration evidence is fresh SQLite although no schema migration was added. |
-| T126 | FIX (major, both OS): worker password issuance and SSH host-key approval impossible through the UI — missing mandatory reason inputs — D-LNX-004/D-LNX-005 | pending | 0 |  |
+| T126 | FIX (major, both OS): worker password issuance and SSH host-key approval impossible through the UI — missing mandatory reason inputs — D-LNX-004/D-LNX-005 | verify | 3 | Implemented shared audited-reason confirmation for SSH host-key approval and worker password issuance; swept and fixed missing database, release, storage/capture-policy, custom-field-retire and report-filter reason forms. Repair corrected the stale template-lint expectation because custom-field retirement is a mandatory-reason deletion and must use the audited confirmation rather than plain data-confirm; plain data-confirm coverage is now pinned to backup restore. Also decomposed new endpoint-sweep helpers without changing their 57-endpoint scan result. Focused repair checks: py_compile, tests/test_tm_reason_confirmation_ui.py 9 passed, tests/test_tm_template_lint.py 5 passed. |
 | T127 | FIX (major, cross-platform): backup/restore omits Drumlin module settings and TM data — D-WIN-005 | pending | 0 |  |
 | T128 | FIX (major, Windows): 2.8.2→2.9.0 upgrade leaves Buildbot pointed at deleted legacy paths — D-WIN-004 | pending | 0 |  |
 | T129 | FIX (major, Windows): equal clock ticks create false backwards-clock audit anomalies — D-WIN-002 | pending | 0 |  |
 | T130 | FIX (major, Windows): TM filesystem object keys use backslashes — D-WIN-003 | pending | 0 |  |
 | T131 | FIX (minors batch): ping version empty, legacy cert/Server naming, tray red dot, missing extension example, packaged-test reason protocol — D-LNX-002/003/006/007, D-WIN-006/007/008 | pending | 0 |  |
 | T132 | FIX+DOCS: first password-change screen layout is broken — fix alignment in the product, then recapture the manual frames | pending | 0 |  |
+| T133 | QUALITY: full-codebase SonarLint sweep after the defect-fix batch — fix all findings, refresh the justified baseline | pending | 0 |  |
 
 ## Task details
 
@@ -3475,3 +3476,33 @@ Required:
   pipeline, update the Screenshot Index provenance, and regenerate
   the print editions — per the user's explicit sequencing: product
   fix first, documents second.
+
+### T133
+
+User directive 2026-12-28: "after the fix execute the SonarLint and
+fix any issues it found."
+
+Context: SonarLint runs in every row's verification, but the gate
+only fails unbaselined Major-or-higher findings in CHANGED files.
+T101 did the last whole-codebase cleanup; since then ~30 rows of new
+code landed (settings navigation, drag-drop, progress charts,
+cross-project reports, e2e integration, manual capture pipeline,
+data-flow diagrams, the regression defect fixes T125-T132).
+
+Required:
+
+- Run the whole-codebase scan exactly as the verification gate does
+  (.devin/run-capped.sh .venv/bin/python tools/sonar_scan.py check
+  --workspace . --progress) — but evaluate ALL findings in ALL files,
+  not only changed-file Major+.
+- Fix everything down through Minor severity where the finding is
+  real; where a finding is genuinely justified (false positive or
+  deliberate design), document the justification and pin it in
+  tools/sonar-baseline.json per the established baseline rules —
+  the baseline never suppresses Major-or-higher, and every entry
+  needs a reason. The goal is a small, honest, fully-justified
+  baseline, same standard as T101.
+- Pay attention to whether the fix batch itself (T125-T131) or the
+  manual capture/documentation tooling introduced findings.
+- Fixing, never scanner-weakening: tools/sonar_scan.py and the gate
+  configuration are load-bearing and may not be relaxed to pass.
