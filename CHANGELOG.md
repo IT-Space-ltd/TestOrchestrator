@@ -875,6 +875,12 @@
   exposing a separate broken settings page.
 
 ### Fixed
+- **Audit clock-tick anomaly correction.** Equal server-clock ticks on
+  coarse-grained platforms no longer create false backwards-clock audit
+  anomalies or consume extra chain sequence numbers. Equal timestamps remain
+  contemporaneous audit evidence ordered by the gap-free chain sequence,
+  while strictly earlier server clocks still create chained anomaly records
+  and critical alarms.
 - **Network address settings save.** Saving an external/LAN address no
   longer fails with HTTP 500; manual addresses and detected server-address
   choices validate correctly, and invalid input leaves the existing settings

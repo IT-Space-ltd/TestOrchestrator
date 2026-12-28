@@ -1257,11 +1257,17 @@ def _queue_clock_anomaly(sequence: int, occurred_at, actual_now,
 
 
 def _monotonic_audit_time() -> tuple[object, bool, object, object | None]:
-    """Return (write timestamp, backwards-clock flag, actual now, last time)."""
+    """Return (write timestamp, backwards-clock flag, actual now, last time).
+
+    Equal clock ticks are valid contemporaneous evidence, especially on
+    platforms with coarse timer granularity. Only a strictly earlier server
+    clock is a backwards-clock anomaly; ties are ordered by the authoritative
+    audit sequence rather than by fabricating a later wall-clock instant.
+    """
     from .audit_integrity import latest_chain_occurred_at
     actual = utcnow()
     last = latest_chain_occurred_at()
-    if last is not None and actual <= last:
+    if last is not None and actual < last:
         return last + timedelta(microseconds=1), True, actual, last
     return actual, False, actual, last
 

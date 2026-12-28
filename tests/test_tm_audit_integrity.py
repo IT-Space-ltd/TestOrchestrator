@@ -11,8 +11,9 @@ from sqlalchemy import text
 from testorchestrator import modules
 from testorchestrator.audit_foundation import write_audit_record
 from testorchestrator.audit_integrity import (
-    CHAIN_START_EVENT_CODE, ZERO_HASH, compute_record_hash,
-    create_audit_seal, evaluate_audit_chain, perform_integrity_verification)
+    CHAIN_START_EVENT_CODE, ZERO_HASH, canonical_datetime,
+    compute_record_hash, create_audit_seal, evaluate_audit_chain,
+    perform_integrity_verification)
 from testorchestrator.extensions import db
 from testorchestrator.logs import OperationalLog
 from testorchestrator.models import AuditEvent, AuditIntegrityRun, AuditSeal, User
@@ -165,6 +166,36 @@ def test_clock_never_goes_backwards_and_anomaly_is_chained(app, monkeypatch):
         assert ordinary.occurred_at > first.occurred_at
         assert evaluate_audit_chain().status == "verified"
         assert OperationalLog.query.filter_by(details="clock_anomaly").count() == 1
+
+
+def test_equal_clock_ticks_are_not_backwards_or_anomalous(app, monkeypatch):
+    with app.app_context():
+        initial = write_audit_record(
+            "admin", "system.operation", "before equal clock tick",
+            object_type="test", object_id="clock-equal-seed")
+        db.session.commit()
+        tick = initial.occurred_at
+        if tick.tzinfo is None:
+            tick = tick.replace(tzinfo=timezone.utc)
+
+        import testorchestrator.audit_foundation as foundation
+        monkeypatch.setattr(foundation, "utcnow", lambda: tick)
+        first_equal = write_audit_record(
+            "admin", "system.operation", "first equal clock tick",
+            object_type="test", object_id="clock-equal-first")
+        second_equal = write_audit_record(
+            "admin", "system.operation", "second equal clock tick",
+            object_type="test", object_id="clock-equal-second")
+        db.session.commit()
+
+        assert canonical_datetime(first_equal.occurred_at) == canonical_datetime(tick)
+        assert canonical_datetime(second_equal.occurred_at) == canonical_datetime(tick)
+        assert second_equal.sequence_no == first_equal.sequence_no + 1
+        assert second_equal.previous_hash == first_equal.record_hash
+        assert AuditEvent.query.filter_by(
+            event_code="audit.clock_anomaly").count() == 0
+        assert OperationalLog.query.filter_by(details="clock_anomaly").count() == 0
+        assert evaluate_audit_chain().status == "verified"
 
 
 def test_identity_pseudonymisation_does_not_break_verification(app):
