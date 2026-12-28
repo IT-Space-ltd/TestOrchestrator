@@ -70,6 +70,7 @@ APP_COPY = [
     "testorchestrator", "migrations", "wsgi.py", "run_worker.py",
     REQUIREMENTS_TXT, "release", "deploy", "scripts", "docs",
     "Manuals-Doc", "assets", "README.md", "CHANGELOG.md", "install.sh",
+    "examples",
     # distributed ingestion client — /system/integrations/client
     # resolves <payload>/tools/ingest-client/to_ingest.py (ci_routes.py);
     # omitted it 404s on Windows installs exactly as on pre-fix Linux

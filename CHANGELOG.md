@@ -875,6 +875,32 @@
   exposing a separate broken settings page.
 
 ### Fixed
+- **Packaged-install version identity.** `/api/v1/ping` and the `flask diag`
+  deployed-revision diagnostic now report the version and build stamped into
+  the packaged payload's release metadata on both operating systems, consistent
+  with `/healthz` and the About page, instead of an empty version on exactly
+  the installs whose identity matters. Installers now treat the stamped release
+  metadata as a required payload file.
+- **Product naming in generated certificates and the HTTP Server header.** The
+  locally generated certificate authority and leaf are issued as "Arktos
+  Cryosphere Local CA" / "Arktos Cryosphere", and the HTTPS listener identifies
+  itself as Arktos Cryosphere. Existing installations keep their already-issued
+  certificates — they remain valid, and the identity rolls over the next time
+  the certificate is deliberately regenerated or replaced (documented in the
+  Administrator Manual).
+- **Windows worker tray status dot.** The tray status refresh no longer exits
+  during the startup window before the icon becomes visible, which froze the
+  dot red while the worker was running; the controller now polls through the
+  pre-visible phase and still stops cleanly on Quit.
+- **Documented extension example ships in the payload.** The installable
+  example extension referenced by the extension interface documentation is now
+  part of the packaged payload on both operating systems, enforced by the same
+  build-time payload-contract gates as every other installed root.
+- **Packaged validation tests follow mandatory audit reasoning.** The shipped
+  project-access, credential-scope and retention acceptance tests now submit
+  required audit reasons with mutation requests, so packaged validation agrees
+  with the product's correct HTTP 400 enforcement instead of failing its own
+  protocol.
 - **Portable object storage keys.** Drumlin attachments, generated documents
   and baselines on filesystem destinations now use forward-slash logical
   object keys on every operating system. Legacy Windows backslash keys remain

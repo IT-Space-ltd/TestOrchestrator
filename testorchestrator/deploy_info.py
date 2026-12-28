@@ -30,6 +30,34 @@ def _git(root: Path, *args: str) -> str:
         return ""
 
 
+def _read_marker(path: Path) -> str:
+    if not path.is_file():
+        return ""
+    return path.read_text().strip()
+
+
+def _git_dirty(module_dir: Path, git_head: str) -> str:
+    if not git_head:
+        return ""
+    return "yes" if _git(module_dir, "status", "--porcelain", "-uno") else "no"
+
+
+def _release_metadata(module_dir: Path) -> dict:
+    import json
+    try:
+        return json.loads(
+            (module_dir.parent / "release" / "release.json")
+            .read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _release_build_stamp(release: dict) -> str:
+    stamp = " ".join(str(release.get(key) or "")
+                     for key in ("build", "source_rev", "built_at")).strip()
+    return " ".join(stamp.split())[:200]
+
+
 def deployed_revision() -> dict:
     """Identity of the code this process imported, best-effort.
 
@@ -42,24 +70,29 @@ def deployed_revision() -> dict:
         return dict(_cache)
     import testorchestrator
     module_dir = Path(testorchestrator.__file__).resolve().parent
+    git_head = _git(module_dir, "rev-parse", "HEAD")
     info = {
         "module_path": str(module_dir),
-        "git_head": _git(module_dir, "rev-parse", "HEAD"),
+        "git_head": git_head,
         "git_branch": _git(module_dir, "rev-parse",
                            "--abbrev-ref", "HEAD"),
-        "git_dirty": "",
-        "version_file": "",
-        "build_stamp": "",
+        "git_dirty": _git_dirty(module_dir, git_head),
+        "version_file": _read_marker(module_dir / "VERSION"),
+        "build_stamp": _read_marker(module_dir.parent / "BUILD")[:200],
     }
-    if info["git_head"]:
-        info["git_dirty"] = _git(module_dir, "status",
-                                 "--porcelain", "-uno") and "yes" or "no"
-    vf = module_dir / "VERSION"
-    if vf.is_file():
-        info["version_file"] = vf.read_text().strip()
-    bs = module_dir.parent / "BUILD"
-    if bs.is_file():
-        info["build_stamp"] = bs.read_text().strip()[:200]
+    if not info["version_file"] or not info["build_stamp"]:
+        # Packaged payloads carry no VERSION/BUILD marker files — the
+        # deployed-revision identity is release/release.json, stamped
+        # per-build with version/build/source_rev by every package
+        # builder. Falling back to it keeps /api/v1/ping, flask diag
+        # and execution snapshots consistent with /healthz instead of
+        # reporting an empty version on exactly the installs whose
+        # identity matters most.
+        release = _release_metadata(module_dir)
+        info["version_file"] = (
+            info["version_file"] or str(release.get("version") or ""))
+        info["build_stamp"] = (
+            info["build_stamp"] or _release_build_stamp(release))
     _cache = dict(info)
     return info
 

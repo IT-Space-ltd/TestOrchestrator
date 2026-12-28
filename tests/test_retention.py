@@ -177,6 +177,7 @@ def test_run_requires_preview_first(app, client, tmp_path):
         db.session.add(p); db.session.commit()
         pid = p.id
     r = client.post(f"/projects/{pid}/retention/run",
+                    data={"reason": "acceptance retention sweep"},
                     follow_redirects=True)
     assert b"Run the preview first" in r.data
 
@@ -202,7 +203,8 @@ def test_policy_route_and_expired_badge(app, client, tmp_path):
         db.session.commit()
         pid, eid = p.id, ex.id
     r = client.post(f"/projects/{pid}/retention",
-                    data={"artifact_days": "30", "metadata_days": "180"},
+                    data={"artifact_days": "30", "metadata_days": "180",
+                          "reason": "acceptance retention policy"},
                     follow_redirects=True)
     assert r.status_code == 200
     with app.app_context():

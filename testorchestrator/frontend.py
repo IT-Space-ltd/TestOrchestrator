@@ -225,7 +225,7 @@ def serve(app, settings: dict) -> Frontend:
             # Mask the Server header — parity with Caddy's `-Server`.
             # Cheroot's default accept backlog (5) drops simultaneous
             # connection bursts -> client SYN retransmit stalls ~1-2 s.
-            srv = WSGIServer(bind, gated, server_name="TestOrchestrator",
+            srv = WSGIServer(bind, gated, server_name="Arktos Cryosphere",
                              request_queue_size=128)
             srv.ssl_adapter = adapter
             srv.prepare()
@@ -244,7 +244,7 @@ def serve(app, settings: dict) -> Frontend:
         for bind in (("::", http_port), ("0.0.0.0", http_port)):
             try:
                 rsrv = WSGIServer(bind, _redirect_app(target),
-                                  server_name="TestOrchestrator",
+                                  server_name="Arktos Cryosphere",
                                   request_queue_size=128)
                 rsrv.prepare()
                 servers.append(rsrv)

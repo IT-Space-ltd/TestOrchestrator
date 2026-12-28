@@ -67,6 +67,7 @@ INCLUDE = [
     ("README.md", "docs"),
     ("CHANGELOG.md", "docs"),
     ("Manuals-Doc", "docs"),  # user+admin manuals ship inside the build (2.7.0)
+    ("examples", "docs"),  # documented extension example referenced by the ESI spec
     ("assets", "app"),
     ("3rdparty/python-runtime", "python-runtime"),
     ("3rdparty/python-wheels", "python-deps"),

@@ -112,8 +112,22 @@ def _refresh_loop(icon, base: Image.Image) -> None:
     """Cheap background poll — schtasks query every POLL_SECONDS on a
     daemon thread, icon/title/menu update only on a state change, so
     the tray event loop never blocks. On success and on failure the
-    dot and text follow _state() (unknown -> red + saying tooltip)."""
-    while icon.visible:
+    dot and text follow _state() (unknown -> red + saying tooltip).
+
+    W17: the watcher starts BEFORE icon.run() — for a while
+    ``icon.visible`` is False simply because the event loop has not
+    come up yet. Treating that as a stop signal exits the thread
+    immediately and the dot freezes in whatever state the launcher
+    first drew (red while the worker is Running). ``visible`` only
+    becomes a stop signal once it has been True: before that the loop
+    keeps polling, and if the run never happens the daemon thread
+    dies with the process anyway."""
+    became_visible = False
+    while True:
+        if icon.visible:
+            became_visible = True
+        elif became_visible:
+            return
         st = _state()
         if st != _STATE["current"]:
             _STATE["current"] = st
@@ -155,10 +169,12 @@ def main() -> None:
         pystray.MenuItem("Quit", _quit),
     )
     _STATE["current"] = _state()
-    image = _dot_icon(image, _STATE["current"] == "running")
-    icon = pystray.Icon("to-bb-worker", image, TITLE, menu)
+    base = image
+    icon = pystray.Icon("to-bb-worker",
+                        _dot_icon(base, _STATE["current"] == "running"),
+                        TITLE, menu)
     icon.title = _title_for(_STATE["current"])
-    _start_watcher(icon, image)
+    _start_watcher(icon, base)
     icon.run()
 
 

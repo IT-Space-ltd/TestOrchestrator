@@ -205,7 +205,8 @@ def test_manual_runtime_create_records_pending(client, app, monkeypatch):
     resp = client.post("/system/infrastructure/runtimes", data={
         "name": "rt-manual", "runner_id": rid,
         "runtime_kind": "kre", "executable_path": "/x",
-        "credential_ref": "k-man"}, follow_redirects=True)
+        "credential_ref": "k-man",
+        "reason": "acceptance runtime registration"}, follow_redirects=True)
     assert resp.status_code == 200
     with app.app_context():
         scope = json.loads(
@@ -233,7 +234,8 @@ def test_runtime_edit_records_pending(client, app, monkeypatch):
         db.session.commit()
     rt_id = "rt1"
     resp = client.post(f"/system/runtimes/{rt_id}/edit",
-                       data={"name": "t", "credential_ref": "k-edit"},
+                       data={"name": "t", "credential_ref": "k-edit",
+                             "reason": "acceptance runtime edit"},
                        follow_redirects=True)
     assert resp.status_code == 200
     with app.app_context():
@@ -260,7 +262,8 @@ def test_scope_edit_route_audits_and_role_gates(client, app, monkeypatch):
         "scope": json.dumps({
             "grants": [{"project_ids": ["p1"], "runtime_ids": [],
                         "runner_ids": []}],
-            "pending": []})}, follow_redirects=True)
+            "pending": []}),
+        "reason": "acceptance scope administration"}, follow_redirects=True)
     assert resp.status_code == 200
     with app.app_context():
         row = SecretRef.query.filter_by(name="k-scope").first()
@@ -307,7 +310,8 @@ def test_invalid_secret_kind_visible_rejection_no_persistence(client, app, monke
     secret_value = "SYNTHETIC-INVALID-KIND-123"
     resp = client.post("/system/secrets", data={
         "name": "bad-kind", "kind": "generic",
-        "value": secret_value, "description": ""}, follow_redirects=True)
+        "value": secret_value, "description": "",
+        "reason": "acceptance invalid-kind probe"}, follow_redirects=True)
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
     assert "Credential kind must be one of" in body
@@ -318,7 +322,8 @@ def test_invalid_secret_kind_visible_rejection_no_persistence(client, app, monke
     valid_value = "SYNTHETIC-VALID-KIND-456"
     resp = client.post("/system/secrets", data={
         "name": "good-kind", "kind": "runtime",
-        "value": valid_value, "description": ""}, follow_redirects=True)
+        "value": valid_value, "description": "",
+        "reason": "acceptance credential storage"}, follow_redirects=True)
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
     assert "Credential good-kind stored." in body

@@ -290,7 +290,8 @@ def test_user_access_editor_roundtrip_and_audit(client, env):
     assert b"Project access" in r.data
     assert b"P2" in r.data
     r = client.post(f"/system/users/{uid}/access",
-                    data={"project_ids": [env["p1"], env["p2"]]})
+                    data={"project_ids": [env["p1"], env["p2"]],
+                          "reason": "acceptance scope widening"})
     assert r.status_code in (302, 200)
     with client.application.app_context():
         assert set(_user("ta").assigned_project_ids()) == {
@@ -321,7 +322,8 @@ def test_project_access_view_roundtrip(client, env):
     with client.application.app_context():
         tn_id = _user("tn").id
     client.post(f"/projects/{env['p1']}/access",
-                data={"user_ids": [str(tn_id)]})
+                data={"user_ids": [str(tn_id)],
+                      "reason": "acceptance access review"})
     with client.application.app_context():
         assert env["p1"] in _user("tn").assigned_project_ids()
         # ta's assignment was NOT silently widened/narrowed — it was

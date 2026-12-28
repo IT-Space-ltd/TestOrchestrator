@@ -27,6 +27,7 @@ PAYLOAD_DIRECTORIES = (
     "Manuals-Doc",
     "assets",
     "tests",
+    "examples",
 )
 
 PAYLOAD_FILES = (
@@ -63,5 +64,6 @@ REQUIRED_PAYLOAD_FILES = (
     "3rdparty/reporting_labs/LICENSE",
     "docs/validation-pack/README.md",
     *GX_TEST_FILES,
+    "release/release.json",
     "release/installation-manifest.json",
 )

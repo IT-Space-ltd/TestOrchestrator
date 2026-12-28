@@ -192,6 +192,7 @@ def ping():
     return jsonify(ok=True,
                    version=rev.get("version_file") or
                            rev.get("git_head", "")[:12],
+                   build=(rev.get("build_stamp", "").split() or [""])[0],
                    module_path=rev.get("module_path", ""))
 
 

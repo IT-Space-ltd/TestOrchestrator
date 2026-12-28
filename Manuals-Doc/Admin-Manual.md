@@ -1633,6 +1633,15 @@ separate deliberate step after **Test connection** displays the key.
   import a certificate; listener changes use staged apply +
   rollback. The Waitress app binds loopback only — it is never meant
   to face the network directly.
+- The generated local CA and leaf are issued as
+  "Arktos Cryosphere Local CA" / "Arktos Cryosphere". Installations created before the
+  2.9.0 rename keep their existing "TestOrchestrator"-named
+  certificate — it remains fully valid (the name of a private local
+  CA is cosmetic; trust comes from importing the CA certificate, not
+  from its name). Nothing breaks and nothing is regenerated behind
+  your back: the identity rolls over to the new name the next time
+  you deliberately regenerate or replace the certificate in
+  **Network & certificates**.
 
 ![Network & certificates](Screenshot-Doc/admin/network.png)
 

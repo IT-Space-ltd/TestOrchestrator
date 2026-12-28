@@ -214,7 +214,7 @@ def import_pem(
 def generate_local(
     hosts: list,
     cert_dir: Path,
-    common_name: str = "TestOrchestrator Local CA",
+    common_name: str = "Arktos Cryosphere Local CA",
 ) -> dict:
     """Mode A: per-install CA + leaf signed for the selected SANs.
 
@@ -268,7 +268,7 @@ def generate_local(
         x509.CertificateBuilder()
         .subject_name(
             x509.Name(
-                [x509.NameAttribute(NameOID.COMMON_NAME, "TestOrchestrator")]
+                [x509.NameAttribute(NameOID.COMMON_NAME, "Arktos Cryosphere")]
             )
         )
         .issuer_name(ca_cert.subject)
