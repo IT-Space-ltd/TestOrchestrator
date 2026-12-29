@@ -143,8 +143,13 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T132 | FIX+DOCS: first password-change screen layout is broken — fix alignment in the product, then recapture the manual frames | done | 2 | Done: bootstrap forced and normal change-password screens now share the branded split-panel sign-in shell with natural reading order, aligned labels/inputs/action, contained validation errors/flashes and mobile stacking. Sign-in input collision with the curved brand panel was confirmed as a real clipping defect and corrected while retaining the design. Chromium coverage verifies 1366/800/769px clearance, order, geometry, error state, normal flash and 390px stacking. Capture pipeline auth-refresh recaptured all 5 affected embedded auth frames; Screenshot Index/manifest provenance updated; print PDFs regenerated (User 113 pages/19 outlines, Admin 107 pages/34). External verification PASSED 2026-12-29T00:46:07+01:00: py_compile of 4 changed Python files, all-template Jinja parse, fresh-SQLite migration chain, regression core 1157 passed in 947.95s with 162 pre-existing warnings, and memory-capped SonarLint scanned 522 files with 0 file errors/no findings in the 4 changed Python files; scan-wide gate-passing leftovers remain four Minor/Low python:S7504 diagnostics in unchanged files plus one pre-existing blocker secrets:S6693 in unchanged tests/test_infra.py outside changed-file scope. Focused implementation checks passed browser tests 3, manual docs 10, changelog 4; finalize confirmed generated PDF page/outline counts. No schema migration. Caveats: seeded headless-Chromium light-theme geometry rather than multi-browser pixel diffs; print artifacts are generated/ignored outside version control; migration evidence is fresh SQLite although no migration was needed. |
 | T133 | QUALITY: full-codebase SonarLint sweep after the defect-fix batch — fix all findings, refresh the justified baseline | done | 3 | Done: whole-codebase SonarLint sweep finalized. The pre-fix 522-file scan had 4 minor/low python:S7504 findings plus 1 blocker secrets:S6693; all were fixed rather than baselined. Audit/operational verification registries and ingest/TM API rate windows collect expired keys before post-iteration deletion; the SSH CRLF regression uses a generated disposable RSA key and proves the LF-normalized stored key parses. First external verification exposed one repair-induced critical python:S3776 in ingest rate limiting; repair extracted pruning/bucket helpers, with no scanner weakening and no baseline entry. tools/sonar-baseline.json remains empty. Final external verification PASSED 2026-12-29T02:09:20+01:00: py_compile of 6 changed Python files, all-template Jinja parse, fresh-SQLite migration chain, regression core 1157 passed in 949.89s with 162 pre-existing warnings, and memory-capped SonarLint scanned 522 files with 0 file errors and 0 diagnostics. Focused implementation feedback: memory-capped tests/test_tm_resource_lifecycle.py 33 passed, tests/test_tm_changelog.py 4 passed, generated-key parse smoke passed. No schema migration. Caveats: static analysis covers the configured Python scan roots rather than runtime/platform behavior; warnings are pre-existing deprecation/test-collection noise; migration evidence is fresh SQLite although no migration was needed. |
 | T134 | FINAL-REGRESSION confirmation: full Linux VM regression re-run at the final post-fix commit | done | 2 | Done: Linux confirmation regression finalized at exact pinned commit b70c2f57e2858e7caef7ec648e4065af55d3ad5a on a disposable Ubuntu 26.04.1 LTS Multipass VM. Matrix 1463 inventory rows all executed-mapped: 211 PASS, 1251 AUTOMATED, 1 FAIL, 0 BLOCKED/PENDING; coverage 1463/1463. T119 fixed defects re-verified fixed at this commit, including Linux backup-v2 scope. New defects: D-LNX-008 major failed-discovery NameError in gitsync failure preservation and D-LNX-009 minor SQLite downgrade constraint failure. Final browser runs: Chromium 46 passed/1 skipped/0 failed/errors and Firefox 46 passed/1 skipped/0 failed/errors out of 47 tests each; framework-cell repair run 25 passed. Packaged TM core 1150 passed/7 skipped/0 failed/errors; Firn non-TM failure/error inventory is fully classified in defects.md and coverage-report.md. Evidence zip ~/regression-2.9.0-confirm/arktos-cryosphere-2.9.0-linux-confirmation-evidence.zip sha256 8d1babac0690ced1a8e8c9971795da3a24b317404e95ff24d550d90378173a71; finalize corrected only the coverage-report Ubuntu-version typo and regenerated the manifest/archive, preserving the pre-correction archive at sha256 b5eee10a9d643c1bfe28571b6eb9629b08c2ccbf44d3cfafc505497a90494cd1. VM deleted/purged with no VM row, qemu process or SSH tunnel residue. External verification PASSED 2026-12-29T16:58:03+01:00: Jinja parse, fresh-SQLite migration chain and regression core 1157 passed in 937.54s; Python syntax and SonarLint gates skipped because no Python files changed. Caveats: not release-ready because D-LNX-008 remains major and D-LNX-009 minor; parameterized route/API coverage is suite-level rather than per-endpoint provenance; per-field live settings cycles were representative plus TM editable groups, with remaining keys covered by packaged regression evidence; Delta scale timings were not remeasured; browser execution used the documented test-only modal-reason overlay; evidence covers Ubuntu 26.04.1 LTS x86_64 only. |
-| T135 | FINAL-REGRESSION confirmation: full Windows VM regression re-run at the same final post-fix commit | pending | 0 |  |
+| T135 | FINAL-REGRESSION confirmation: full Windows VM regression re-run at the same final post-fix commit | in_progress | 1 |  |
 | T136 | FINAL-REGRESSION: regenerate the consolidated release-readiness report from confirmation evidence | pending | 0 |  |
+| T137 | FIX (major): failed-discovery NameError in gitsync failure preservation — D-LNX-008 | pending | 0 |  |
+| T138 | FIX (minor): SQLite downgrade constraint failure — D-LNX-009 | pending | 0 |  |
+| T139 | FINAL-REGRESSION certification: full Linux VM regression at the final green-candidate commit | pending | 0 |  |
+| T140 | FINAL-REGRESSION certification: full Windows VM regression at the same final green-candidate commit | pending | 0 |  |
+| T141 | FINAL-REGRESSION: final release-readiness report from the certification evidence | pending | 0 |  |
 
 ## Task details
 
@@ -3568,3 +3573,80 @@ Windows differences, and the release recommendation. The
 recommendation rules are unchanged: no "ready" while any blocker or
 unexplained BLOCKED row exists; waivers must be explicit. Do not
 modify the repository beyond task bookkeeping.
+
+### T137
+
+Found by the T134 Linux confirmation regression at commit b70c2f57:
+the failed-discovery error-handling path in gitsync failure
+preservation raises NameError (evidence:
+~/regression-2.9.0-confirm/linux/defects.md and the classified
+failure inventory). Error-handling paths that themselves crash are
+doubly harmful: the original failure is masked and operators get no
+preserved evidence. Read the exact defect entry first, write a
+failing regression test reproducing the NameError along the same
+path, fix the root cause, and audit neighboring failure-preservation
+paths for the same class of defect — error handlers rarely get
+exercised, so sweep rather than spot-fix.
+
+### T138
+
+Found by the T134 Linux confirmation regression: a SQLite downgrade
+path hits a constraint failure (evidence:
+~/regression-2.9.0-confirm/linux/defects.md). Investigate the exact
+entry first; downgrade tooling is recovery-critical even if minor in
+severity — a failed downgrade during a rollback attempt leaves
+installations stranded. Fix honestly or, if the correct resolution
+is that downgrade is unsupported past a migration boundary, make the
+failure explicit and documented rather than a raw constraint error.
+
+### T139
+
+User directive 2026-12-29: "when we have a full green, I want
+another full e2e test on linux and windows." This is the LINUX half
+of that final certification pass.
+
+PREREQUISITE GATE before any work: every known defect from the
+T134/T135 confirmation cycle must already be fixed at the pinned
+commit — check the task queue history and the regression defect
+registers (~/regression-2.9.0-confirm/). If any confirmed-cycle
+defect is still open, STOP and report rather than certifying
+known-broken code.
+
+Otherwise execute the COMPLETE Linux regression exactly as T119
+specified (read that row: COMMON HARD RULES, memory constraint with
+wait semantics, phases L0-L4, inventory coverage, evidence rules),
+at the same final commit that T140 will pin — record and verify it.
+Fresh evidence under ~/regression-2.9.0-final/linux/, zip with
+SHA-256, VM destroyed with residue check. Explicitly re-verify every
+defect fixed since the first regression with original reproduction
+steps. The acceptance goal of this run is a fully green matrix —
+any FAIL is release-relevant truth, report it honestly, never
+massage rows to green.
+
+### T140
+
+User directive 2026-12-29 — the WINDOWS half of the final
+certification pass. Same prerequisite gate as T139 (no open
+confirmation-cycle defects). Execute the COMPLETE Windows regression
+exactly as T120 specified (read that row: COMMON HARD RULES, memory
+constraint, SETUP, W1-W18 mandatory, Windows-specific rows), one VM
+at a time after the Linux VM is torn down, at EXACTLY the same
+commit as T139 — verify before building. Fresh evidence under
+~/regression-2.9.0-final/windows/, zip with SHA-256, VM destroyed
+with residue check. Re-verify every fixed defect with original
+reproduction steps. Fully green is the goal; honesty about any FAIL
+matters more than the goal.
+
+### T141
+
+User directive 2026-12-29. Produce the final consolidated release
+report at ~/regression-2.9.0-final/REPORT.md from the certification
+evidence of T139/T140 — same content requirements as T121/T136
+(commit identity uniform across both OS, artifacts with SHA-256,
+coverage, result tables, full defect-resolution register showing
+every defect ever found by the regression programme with its final
+verified status, Linux/Windows differences, explicit release
+recommendation). If the certification matrices are fully green and
+coverage is complete, this is the document that may honestly say
+READY — otherwise it says exactly what stands between here and
+ready. Archive the superseded reports alongside.
