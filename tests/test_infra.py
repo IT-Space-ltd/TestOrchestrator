@@ -1,9 +1,11 @@
 """Secrets store, user management, role scoping, Git export tests."""
 
+import io
 import json
 import stat
 from pathlib import Path
 
+import paramiko
 import pytest
 
 from testorchestrator import gitsync
@@ -13,6 +15,7 @@ from testorchestrator.extensions import db
 from testorchestrator.models import Role, User
 from testorchestrator.secrets_store import (SecretError, list_secret_meta,
                                             read_secret, store_secret)
+from tests.ssh_test_server import generate_client_key
 
 
 # ---------- secrets (§12) ----------
@@ -32,17 +35,19 @@ def test_secret_roundtrip_and_no_plaintext(app, tmp_path, monkeypatch):
         assert b"s3cr3t" not in raw
 
 
-def test_ssh_key_crlf_normalized_on_store(app):
+def test_ssh_key_crlf_normalized_on_store(app, tmp_path):
     """ISS-021: HTML forms submit textarea newlines as CRLF — a pasted
     OpenSSH/PEM private key must be LF-normalized at storage or both
     OpenSSH and paramiko reject it ('error in libcrypto')."""
-    key_body = ("-----BEGIN OPENSSH PRIVATE KEY-----\n"
-                "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAAB\n"
-                "-----END OPENSSH PRIVATE KEY-----\n")
+    key_path = tmp_path / "id_rsa"
+    generate_client_key(key_path)
+    key_body = key_path.read_text()
     with app.app_context():
         store_secret(app, "ssh-crlf", "ssh",
                      key_body.replace("\n", "\r\n"))
-        assert read_secret(app, "ssh-crlf") == key_body
+        stored_key = read_secret(app, "ssh-crlf")
+        assert stored_key == key_body
+        paramiko.RSAKey.from_private_key(io.StringIO(stored_key))
         # non-ssh kinds are stored verbatim — no hidden mangling
         store_secret(app, "git-crlf", "git", "line1\r\nline2")
         assert read_secret(app, "git-crlf") == "line1\r\nline2"

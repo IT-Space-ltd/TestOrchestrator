@@ -153,6 +153,9 @@ def test_finished_verification_state_registries_are_bounded():
         now = time.monotonic()
         module._RUNNING["running"] = {
             "status": "running", "started_at": "now"}
+        module._RUNNING["expired"] = {
+            "status": "finished", "finished_at": "then",
+            "_finished_monotonic": now - module._FINISHED_STATE_TTL_S - 1}
         for index in range(module._FINISHED_STATE_MAX + 5):
             module._RUNNING[f"finished-{index}"] = {
                 "status": "finished", "finished_at": "now",
@@ -160,6 +163,7 @@ def test_finished_verification_state_registries_are_bounded():
         with module._RUNNING_LOCK:
             module._prune_finished_running_states(now)
         assert "running" in module._RUNNING
+        assert "expired" not in module._RUNNING
         assert len(module._RUNNING) <= module._FINISHED_STATE_MAX + 1
         module._RUNNING.clear()
 

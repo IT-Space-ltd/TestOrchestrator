@@ -952,14 +952,17 @@ _FINISHED_STATE_MAX = 100
 def _prune_finished_running_states(now: float | None = None) -> None:
     now = time.monotonic() if now is None else now
     finished = []
-    for key, state in list(_RUNNING.items()):
+    expired = []
+    for key, state in _RUNNING.items():
         if state.get("status") == "running":
             continue
         finished_at = state.get("_finished_monotonic")
         if finished_at is None or now - finished_at >= _FINISHED_STATE_TTL_S:
-            _RUNNING.pop(key, None)
+            expired.append(key)
         else:
             finished.append((finished_at, key))
+    for key in expired:
+        _RUNNING.pop(key, None)
     overflow = len(finished) - _FINISHED_STATE_MAX
     if overflow > 0:
         for _finished_at, key in sorted(finished)[:overflow]:

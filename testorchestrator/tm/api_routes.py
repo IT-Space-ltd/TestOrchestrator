@@ -309,11 +309,14 @@ _RATE_WINDOWS_MAX_KEYS = 4096
 
 
 def _prune_rate_windows(now: float) -> None:
-    for key, window in list(_rate_windows.items()):
+    expired_keys = []
+    for key, window in _rate_windows.items():
         while window and now - window[0] >= 60.0:
             window.popleft()
         if not window:
-            _rate_windows.pop(key, None)
+            expired_keys.append(key)
+    for key in expired_keys:
+        _rate_windows.pop(key, None)
     if len(_rate_windows) <= _RATE_WINDOWS_MAX_KEYS:
         return
     by_age = sorted(

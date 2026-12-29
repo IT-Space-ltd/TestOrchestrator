@@ -48,24 +48,37 @@ def _error(status, kind, message):
     return jsonify(error=kind, message=message), status
 
 
+def _prune_attempts(now: float) -> None:
+    expired_keys = []
+    for existing_key, existing in _attempts.items():
+        while existing and now - existing[0] > RATE_LIMIT_WINDOW_S:
+            existing.popleft()
+        if not existing:
+            expired_keys.append(existing_key)
+    for existing_key in expired_keys:
+        _attempts.pop(existing_key, None)
+
+
+def _attempt_bucket(key: str):
+    dq = _attempts.get(key)
+    if dq is not None:
+        return dq
+    if len(_attempts) >= _RATE_KEYS_MAX:
+        return None
+    dq = deque()
+    _attempts[key] = dq
+    return dq
+
+
 def _rate_limited(key: str) -> bool:
     global _attempts_next_prune
     now = time.monotonic()
     with _attempts_lock:
         if _attempts_next_prune is None or now >= _attempts_next_prune:
-            for existing_key, existing in list(_attempts.items()):
-                while existing and now - existing[0] > RATE_LIMIT_WINDOW_S:
-                    existing.popleft()
-                if not existing:
-                    _attempts.pop(existing_key, None)
+            _prune_attempts(now)
             _attempts_next_prune = now + RATE_LIMIT_WINDOW_S
-        dq = _attempts.get(key)
-        if dq is None:
-            if len(_attempts) >= _RATE_KEYS_MAX:
-                return True
-            dq = deque()
-            _attempts[key] = dq
-        if len(dq) >= RATE_LIMIT_MAX_CALLS:
+        dq = _attempt_bucket(key)
+        if dq is None or len(dq) >= RATE_LIMIT_MAX_CALLS:
             return True
         dq.append(now)
     return False

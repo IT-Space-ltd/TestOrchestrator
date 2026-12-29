@@ -833,6 +833,12 @@
     review, system administration, REST API and validation reporting were
     removed through behavior-preserving exception-handling and comprehension
     cleanup; the justified-finding baseline remains empty.
+  - **Final post-remediation static-analysis sweep:** the defect-fix and
+    documentation batch was re-evaluated across the application and test
+    Python tree. Remaining maintainability diagnostics in rate-limit and
+    background-registry pruning were fixed, and the SSH credential regression
+    no longer embeds private-key material; the justified-finding baseline
+    remains empty.
 
 - **Documentation and release evidence.** Manuals, diagrams and acceptance evidence are
   refreshed for the 2.9.0 product surface.
