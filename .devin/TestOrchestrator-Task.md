@@ -142,6 +142,9 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T131 | FIX (minors batch): ping version empty, legacy cert/Server naming, tray red dot, missing extension example, packaged-test reason protocol — D-LNX-002/003/006/007, D-WIN-006/007/008 | done | 3 | Done: packaged-install minor defect batch finalized. /api/v1/ping and flask diag deployed-revision evidence now fall back to per-build stamped release/release.json when VERSION/BUILD markers are absent, exposing real version/build consistent with /healthz; release.json is required payload. Generated local CA/leaf certificates and the Cheroot Server header use Arktos Cryosphere; existing certificates remain valid and roll over only on deliberate regeneration/replacement, documented in the Administrator Manual. The Windows tray watcher survives the pre-visible startup window, refreshes without double-dotting the base icon and exits after visibility loss/Quit. examples/extensions/tm_example_extension is included by the Linux bundle, shared payload contract and Windows staging under payload gates. Shipped project-access/secret-scope/retention tests submit >=10-character audit reasons. The Sonar repair extracted deploy-info helpers and removed manual global module mutation after first-pass findings. Focused feedback: tests/test_tm_minor_regressions.py 11 passed, validation-support 22 passed, product-rename-packaging 8 passed, changelog 4 passed; the finalize changelog-only addition rechecked changelog 4 passed in 0.19s. External verification PASSED 2026-12-28T23:03:25+01:00: py_compile of 12 changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1154 passed in 998.30s with 162 pre-existing deprecation/test-collection warnings, and memory-capped SonarLint scanned 521 files with 0 file errors/no Major-or-higher findings in the 12 changed Python files; scan-wide gate-passing leftovers are four Minor/Low python:S7504 diagnostics in unchanged files plus one pre-existing blocker secrets:S6693 in unchanged tests/test_infra.py outside changed-file scope. No schema migration. Caveats: packaging evidence is source/contract-level; no fresh Linux/Windows VM install, compiled installer execution or live tray run was performed; tray lifecycle was tested with a Linux fake pre-visible icon rather than native Windows; existing-certificate coexistence is documented but was not rehearsed in a packaged VM. |
 | T132 | FIX+DOCS: first password-change screen layout is broken — fix alignment in the product, then recapture the manual frames | done | 2 | Done: bootstrap forced and normal change-password screens now share the branded split-panel sign-in shell with natural reading order, aligned labels/inputs/action, contained validation errors/flashes and mobile stacking. Sign-in input collision with the curved brand panel was confirmed as a real clipping defect and corrected while retaining the design. Chromium coverage verifies 1366/800/769px clearance, order, geometry, error state, normal flash and 390px stacking. Capture pipeline auth-refresh recaptured all 5 affected embedded auth frames; Screenshot Index/manifest provenance updated; print PDFs regenerated (User 113 pages/19 outlines, Admin 107 pages/34). External verification PASSED 2026-12-29T00:46:07+01:00: py_compile of 4 changed Python files, all-template Jinja parse, fresh-SQLite migration chain, regression core 1157 passed in 947.95s with 162 pre-existing warnings, and memory-capped SonarLint scanned 522 files with 0 file errors/no findings in the 4 changed Python files; scan-wide gate-passing leftovers remain four Minor/Low python:S7504 diagnostics in unchanged files plus one pre-existing blocker secrets:S6693 in unchanged tests/test_infra.py outside changed-file scope. Focused implementation checks passed browser tests 3, manual docs 10, changelog 4; finalize confirmed generated PDF page/outline counts. No schema migration. Caveats: seeded headless-Chromium light-theme geometry rather than multi-browser pixel diffs; print artifacts are generated/ignored outside version control; migration evidence is fresh SQLite although no migration was needed. |
 | T133 | QUALITY: full-codebase SonarLint sweep after the defect-fix batch — fix all findings, refresh the justified baseline | done | 3 | Done: whole-codebase SonarLint sweep finalized. The pre-fix 522-file scan had 4 minor/low python:S7504 findings plus 1 blocker secrets:S6693; all were fixed rather than baselined. Audit/operational verification registries and ingest/TM API rate windows collect expired keys before post-iteration deletion; the SSH CRLF regression uses a generated disposable RSA key and proves the LF-normalized stored key parses. First external verification exposed one repair-induced critical python:S3776 in ingest rate limiting; repair extracted pruning/bucket helpers, with no scanner weakening and no baseline entry. tools/sonar-baseline.json remains empty. Final external verification PASSED 2026-12-29T02:09:20+01:00: py_compile of 6 changed Python files, all-template Jinja parse, fresh-SQLite migration chain, regression core 1157 passed in 949.89s with 162 pre-existing warnings, and memory-capped SonarLint scanned 522 files with 0 file errors and 0 diagnostics. Focused implementation feedback: memory-capped tests/test_tm_resource_lifecycle.py 33 passed, tests/test_tm_changelog.py 4 passed, generated-key parse smoke passed. No schema migration. Caveats: static analysis covers the configured Python scan roots rather than runtime/platform behavior; warnings are pre-existing deprecation/test-collection noise; migration evidence is fresh SQLite although no migration was needed. |
+| T134 | FINAL-REGRESSION confirmation: full Linux VM regression re-run at the final post-fix commit | pending | 0 |  |
+| T135 | FINAL-REGRESSION confirmation: full Windows VM regression re-run at the same final post-fix commit | pending | 0 |  |
+| T136 | FINAL-REGRESSION: regenerate the consolidated release-readiness report from confirmation evidence | pending | 0 |  |
 
 ## Task details
 
@@ -3506,3 +3509,62 @@ Required:
   manual capture/documentation tooling introduced findings.
 - Fixing, never scanner-weakening: tools/sonar_scan.py and the gate
   configuration are load-bearing and may not be relaxed to pass.
+
+### T134
+
+User directive 2026-12-29: confirmation regression after the defect
+fix batch. Execute the COMPLETE Linux regression exactly as specified
+in T119 — read that row's full detail and apply every rule and phase
+verbatim (COMMON HARD RULES, memory constraint with the corrected
+wait semantics, L0-L4 phases, inventory coverage, evidence layout).
+Differences for this confirmation run:
+
+- The release commit is the current final feature/2.9.0 head — the
+  SAME commit must be used for the Windows confirmation (T135); record
+  it explicitly and do not start building until both rows can pin it.
+- Explicitly re-verify every fixed defect from the register as its own
+  evidence row, with the original reproduction steps: D-LNX-001
+  (network save), D-LNX-002 (ping version), D-LNX-003 (cert/Server
+  naming), D-LNX-004/005 (reason forms), D-LNX-006/007 (packaging/test
+  minors), plus the cross-platform scope of D-WIN-005 backup v2
+  (round-trip a seeded TM project on Linux too — the first run did not
+  disprove the scope defect on Linux).
+- All evidence fresh: do not reuse or copy first-run evidence rows.
+  Output under ~/regression-2.9.0-confirm/linux/ (outside the
+  repository), zip with SHA-256 at the end.
+- Inventory coverage requirement identical: every function and every
+  setting mapped, coverage figure reported.
+
+### T135
+
+User directive 2026-12-29. Execute the COMPLETE Windows regression
+exactly as specified in T120 — read that row's full detail and apply
+every rule verbatim (COMMON HARD RULES, memory constraint, SETUP,
+W1-W18 mandatory rows, Windows-specific rows). One VM at a time: the
+Linux confirmation VM (T134) must be torn down first. Differences:
+
+- EXACTLY the same release commit as T134 — verify the commit matches
+  before building; if the branch moved, stop and report rather than
+  silently testing a different commit.
+- Explicitly re-verify every fixed Windows defect with the original
+  reproduction steps: D-WIN-002 (equal clock ticks), D-WIN-003
+  (backslash keys), D-WIN-004 (upgrade legacy paths — the full
+  2.8.2->final upgrade), D-WIN-005 (backup Drumlin round-trip),
+  D-WIN-006 (tray dot), D-WIN-007/008 (naming/ping), D-WIN-009
+  (network save).
+- Evidence fresh under ~/regression-2.9.0-confirm/windows/, zip with
+  SHA-256; VM destroyed and residue confirmed absent at the end.
+
+### T136
+
+User directive 2026-12-29. Regenerate ~/regression-2.9.0/REPORT.md
+(same report location; archive the superseded one alongside like last
+time) from the confirmation-run evidence of T134/T135 — same required
+contents as T121 (read that row): commit identity now uniform across
+both OS, artifacts with SHA-256, coverage per OS, result tables,
+defect register resolution status (every original defect now either
+verified-fixed with fresh evidence or honestly still-open), Linux/
+Windows differences, and the release recommendation. The
+recommendation rules are unchanged: no "ready" while any blocker or
+unexplained BLOCKED row exists; waivers must be explicit. Do not
+modify the repository beyond task bookkeeping.
