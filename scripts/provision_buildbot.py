@@ -148,20 +148,159 @@ def _print_provision_plan(a, home, master_dir, local_dir, disp_dir,
               + ", ".join(str(x) for x in s[1:]))
 
 
+def _lexists(path: Path) -> bool:
+    return os.path.lexists(os.fspath(path))
+
+
+def _is_junction(path: Path) -> bool:
+    probe = getattr(os.path, "isjunction", None)
+    if probe is None:
+        return False
+    try:
+        return bool(probe(path))
+    except OSError:
+        return False
+
+
+def _iter_reparse_points(root: Path):
+    """Yield (path, is_junction) below root without following either kind."""
+    stack = [Path(root)]
+    while stack:
+        directory = stack.pop()
+        try:
+            entries = tuple(os.scandir(directory))
+        except OSError:
+            continue
+        for entry in entries:
+            path = Path(entry.path)
+            try:
+                junction = _is_junction(path)
+                if entry.is_symlink() or junction:
+                    yield path, junction
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    stack.append(path)
+            except OSError:
+                continue
+
+
+def _remove_reparse_point(path: Path, junction: bool) -> None:
+    if junction:
+        os.rmdir(path)
+        return
+    try:
+        path.unlink()
+    except OSError as unlink_error:
+        try:
+            os.rmdir(path)
+        except OSError:
+            raise unlink_error
+
+
+def _rewrite_migrated_reparse_links(home, replacements, exempt=()) -> list:
+    """Retarget symlinks/junctions whose textual target crosses the rename.
+
+    Windows symlink text is absolute and does not move with the data tree;
+    a dangling migrated link must be rewritten before Buildbot is allowed to
+    load its tac/config. Only canonical legacy prefixes are rewritten.
+    """
+    home = Path(home)
+    exempt_paths = {Path(path) for path in exempt}
+    changed = []
+    for path, junction in _iter_reparse_points(home):
+        if path in exempt_paths:
+            continue
+        try:
+            original = os.readlink(path)
+        except OSError:
+            continue
+        rewritten = INSTALL_IDENTITY.rewrite_path_references(
+            original, replacements)
+        if rewritten == original:
+            continue
+        directory = junction or os.path.isdir(os.path.expandvars(rewritten))
+        try:
+            _remove_reparse_point(path, junction)
+            path.symlink_to(rewritten, target_is_directory=directory)
+        except OSError as exc:
+            raise RuntimeError(
+                f"cannot retarget migrated filesystem link {path}: {exc}"
+            ) from exc
+        changed.append(str(path.relative_to(home)))
+    return changed
+
+
+def _rewrite_json_config(path: Path, replacements, label: str,
+                         changed: list) -> None:
+    if path.is_symlink() or not path.is_file():
+        return
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    migrated = INSTALL_IDENTITY.rewrite_value_paths(data, replacements)
+    if migrated != data:
+        path.write_text(json.dumps(migrated, indent=1), encoding="utf-8")
+        changed.append(label)
+
+
+def _path_identity(path, relative_to: Path) -> str:
+    expanded = os.path.expandvars(str(path))
+    if not os.path.isabs(expanded):
+        expanded = os.fspath(relative_to / expanded)
+    return os.path.normcase(os.path.normpath(expanded))
+
+
+def _link_targets_real(link: Path, real: Path) -> bool:
+    try:
+        target = os.readlink(link)
+    except OSError:
+        return False
+    return _path_identity(target, link.parent) == \
+        _path_identity(real, link.parent)
+
+
+def _ensure_master_cfg_link(home: Path, master_dir: Path) -> bool:
+    """Force an existing master's generated config entry to the current home.
+
+    The master config is generated-only content. A pre-rename symlink may be
+    dangling even after textual migration (and a pre-rename shim may still
+    embed the old absolute path), so canonically recreate it rather than
+    trusting either representation. The shim fallback in _link_master_cfg is
+    retained for Windows hosts where symlink creation is denied.
+    """
+    real = home / MASTER_CFG
+    link = master_dir / MASTER_CFG
+    if link.is_symlink() and _link_targets_real(link, real):
+        return False
+    if _is_junction(link) or (link.is_dir() and not link.is_symlink()):
+        raise RuntimeError(
+            f"cannot provision master configuration: {link} is a directory")
+    if link.is_symlink() or _lexists(link):
+        _remove_reparse_point(link, _is_junction(link))
+    _link_master_cfg(real, link)
+    return True
+
+
 def _migrate_persisted_state_paths(home, master_dir, local_dir, disp_dir,
                                    targets_path):
     """Canonicalize operational paths carried forward by a rename upgrade.
 
     ``create-master``/``create-worker`` bake their basedir into every
     ``buildbot.tac`` and the portal bakes staging/artifact directories into
-    ``targets.json``. Moving the state tree is therefore insufficient: the
-    master executes the tac before it can read the fresh master.cfg. Rewrite
-    only the canonical pre-rename install prefixes, preserving credentials
-    and target state exactly as they were.
+    ``targets.json`` and per-run dispatcher specs. Moving the state tree is
+    therefore insufficient: the master executes the tac before it can read
+    the fresh master.cfg. Rewrite canonical pre-rename install prefixes in
+    those persisted configs and in filesystem links carried by the move.
     """
     replacements = INSTALL_IDENTITY.install_path_replacements(
         buildbot_home=str(home))
     changed = []
+    master_cfg_link = master_dir / MASTER_CFG
+    for relpath in _rewrite_migrated_reparse_links(
+            home, replacements, exempt=(master_cfg_link,)):
+        changed.append(f"filesystem link {relpath}")
+
     for label, basedir in (("master", master_dir), ("local worker", local_dir),
                            ("ssh dispatcher", disp_dir)):
         tac = basedir / "buildbot.tac"
@@ -174,19 +313,17 @@ def _migrate_persisted_state_paths(home, master_dir, local_dir, disp_dir,
             tac.write_text(rewritten, encoding="utf-8")
             changed.append(f"{label} buildbot.tac")
 
-    if targets_path.is_file():
-        try:
-            target_data = json.loads(
-                targets_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            target_data = None
-        if target_data is not None:
-            migrated = INSTALL_IDENTITY.rewrite_value_paths(
-                target_data, replacements)
-            if migrated != target_data:
-                targets_path.write_text(json.dumps(migrated, indent=1),
-                                        encoding="utf-8")
-                changed.append("targets.json")
+    _rewrite_json_config(targets_path, replacements, "targets.json", changed)
+    run_specs = home / "run-specs"
+    if run_specs.is_dir():
+        for spec_path in sorted(run_specs.glob("*.json")):
+            _rewrite_json_config(
+                spec_path, replacements,
+                f"run spec {spec_path.name}", changed)
+
+    if (master_dir / "buildbot.tac").is_file() \
+            and _ensure_master_cfg_link(home, master_dir):
+        changed.append("master/master.cfg canonical link")
     if changed:
         print("[buildbot] migrated pre-rename path references: "
               + ", ".join(changed))
@@ -203,8 +340,17 @@ def _write_provision_state(a, home, master_dir, local_dir, disp_dir,
     master_cfg_src = repo / "deploy" / "buildbot" / MASTER_CFG
     # Install or refresh the shipped template; the JSON data files are
     # separate state and are never overwritten. master.cfg itself is
-    # generated-only content.
-    shutil.copy2(master_cfg_src, home / MASTER_CFG)
+    # generated-only content. Never copy through a migrated symlink: the
+    # canonical home-level file must be real, not a write through a link
+    # carried from the pre-rename tree.
+    master_cfg_dest = home / MASTER_CFG
+    if master_cfg_dest.is_symlink():
+        _remove_reparse_point(master_cfg_dest, _is_junction(master_cfg_dest))
+    elif master_cfg_dest.is_dir():
+        raise RuntimeError(
+            f"cannot provision master configuration: "
+            f"{master_cfg_dest} is a directory")
+    shutil.copy2(master_cfg_src, master_cfg_dest)
 
     _secrets = {
         "api_user": "to-api",

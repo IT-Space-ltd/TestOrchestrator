@@ -990,15 +990,19 @@
   paths.** Moving a pre-rename installation to the Arktos Cryosphere layout
   now also rewrites the persisted path references that survived inside
   database settings, Buildbot master and worker configurations, target
-  routing state and operator-preserved environment entries — including
-  escaped Windows path spellings — so the master and its local workers start
-  against the renamed data tree on both Windows and Linux instead of relying
-  on Linux compatibility links or failing silently on Windows. Installers
-  now verify that the Buildbot master actually opened its listener ports
-  after the services start — the Windows installer aborts with an explicit
-  error and the Linux readiness check reports the failure — and the worker
-  setup recreates a worker configuration whose embedded directory drifted
-  across the rename.
+  routing state, per-run dispatcher state and operator-preserved environment
+  entries — including escaped Windows path spellings — so the master and its
+  local workers start against the renamed data tree on both Windows and Linux
+  instead of relying on Linux compatibility links or failing silently on
+  Windows. Filesystem links and junctions carried across the move are
+  retargeted, and the master's generated configuration entry is recreated at
+  the canonical location with its no-privilege compatibility shim when needed,
+  so an unassisted upgrade no longer stops on a dangling absolute link.
+  Installers now verify that the Buildbot master actually opened its listener
+  ports after the services start — the Windows installer aborts with an
+  explicit error and the Linux readiness check reports the failure — and the
+  worker setup recreates a worker configuration whose embedded directory
+  drifted across the rename.
 
 ### Security
 - **Application security review hardening.** Git evidence checkouts reject
