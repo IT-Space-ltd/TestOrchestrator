@@ -40,7 +40,7 @@ hr { border: 0; border-top: 1px solid #b9c3cc; margin: 6mm 0; }
 '''
 
 def render(md_path: Path, html_path: Path, title: str):
-    text = md_path.read_text()
+    text = md_path.read_text(encoding="utf-8")
     # Mermaid sources are for the GitHub web renderer; the print edition carries
     # the rendered PNG copies instead, so the raw diagram source is dropped here
     # rather than dumped as pages of illegible code.
@@ -54,11 +54,11 @@ def render(md_path: Path, html_path: Path, title: str):
     if missing:
         raise RuntimeError(f'{md_path}: unresolved internal links: {", ".join(missing)}')
     doc = f'''<!doctype html><html><head><meta charset="utf-8"><title>{html.escape(title)}</title><style>{CSS}</style></head><body>{body}</body></html>'''
-    html_path.write_text(doc)
+    html_path.write_text(doc, encoding="utf-8")
 
 def toc_titles(md_path: Path):
     titles={}
-    for line in md_path.read_text().splitlines():
+    for line in md_path.read_text(encoding="utf-8").splitlines():
         m=re.match(r'- \[(.+?)\]\(#([^)]+)\)',line.strip())
         if m:
             title=re.sub(r'[*`]','',m.group(1))
@@ -101,7 +101,7 @@ def add_pdf_outlines(pdf: Path, md_path: Path):
 def build(repo: Path, outdir: Path):
     outdir.mkdir(parents=True, exist_ok=True)
     import json as _json
-    _ver = _json.loads((repo/'release'/'release.json').read_text())['version']
+    _ver = _json.loads((repo/'release'/'release.json').read_text(encoding="utf-8"))['version']
     jobs=[('User-Manual.md',f'Arktos-Cryosphere-{_ver}-User-Manual.pdf',f'Arktos Cryosphere {_ver} — User Manual'),('Admin-Manual.md',f'Arktos-Cryosphere-{_ver}-Admin-Manual.pdf',f'Arktos Cryosphere {_ver} — Administrator Manual')]
     results=[]
     for srcname,pdfname,title in jobs:
@@ -114,7 +114,7 @@ def build(repo: Path, outdir: Path):
                " b=p.chromium.launch(headless=True); page=b.new_page(viewport={'width':1440,'height':900}); page.goto(sys.argv[1],wait_until='networkidle'); page.pdf(path=sys.argv[2],format='A4',print_background=True,prefer_css_page_size=True,display_header_footer=True,header_template='<div></div>',footer_template='<div style=\"font-size:8px;width:100%;text-align:center;color:#667\"><span class=\"pageNumber\"></span> / <span class=\"totalPages\"></span></div>',margin={'top':'0','bottom':'0','left':'0','right':'0'}); b.close()"
         subprocess.run([sys.executable,'-c',code,html_path.resolve().as_uri(),str(pdf)],check=True)
         outlines=add_pdf_outlines(pdf,src)
-        info=subprocess.check_output(['pdfinfo',str(pdf)],text=True)
+        info=subprocess.check_output(['pdfinfo',str(pdf)],text=True,encoding="utf-8")
         pages=int(re.search(r'^Pages:\s+(\d+)',info,re.M).group(1))
         results.append((pdf,pages,outlines))
     return results

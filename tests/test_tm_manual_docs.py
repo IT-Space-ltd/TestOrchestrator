@@ -1,7 +1,11 @@
 """Regression checks for the 2.9.0 manual refresh."""
 
+import ast
 import hashlib
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -301,3 +305,49 @@ def test_print_edition_rendering_omits_mermaid_source_dumps(tmp_path):
         if "```mermaid" in source:
             assert "flowchart LR" not in rendered
             assert "flowchart TD" not in rendered
+
+
+def test_print_builder_text_io_is_explicit_utf8():
+    builder_path = ROOT / "Manuals-Doc" / "build_manual_pdfs.py"
+    tree = ast.parse(_text(builder_path), filename=str(builder_path))
+    missing = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        name = node.func.attr
+        if name not in {"read_text", "write_text", "check_output"}:
+            continue
+        encoding = next((kw.value for kw in node.keywords if kw.arg == "encoding"), None)
+        if not (isinstance(encoding, ast.Constant) and encoding.value == "utf-8"):
+            missing.append((name, node.lineno))
+    assert not missing, f"locale-dependent text operations: {missing}"
+
+
+def test_print_builder_handles_utf8_manuals_under_non_utf8_locale(tmp_path):
+    source = tmp_path / "Unicode-Manual.md"
+    output = tmp_path / "Unicode-Manual.print.html"
+    source.write_bytes(
+        "# Unicode — “print” ☃\n\nSnowman ☃ and emoji 💡.\n".encode("utf-8"))
+    script = (
+        "import importlib.util,sys;"
+        "from pathlib import Path;"
+        "spec=importlib.util.spec_from_file_location('build_manual_pdfs',sys.argv[3]);"
+        "module=importlib.util.module_from_spec(spec);"
+        "spec.loader.exec_module(module);"
+        "module.render(Path(sys.argv[1]),Path(sys.argv[2]),'Locale regression');"
+        "module.toc_titles(Path(sys.argv[1]))"
+    )
+    env = os.environ.copy()
+    env.update({
+        "LC_ALL": "C",
+        "PYTHONCOERCECLOCALE": "0",
+        "PYTHONUTF8": "0",
+    })
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(source), str(output),
+         str(ROOT / "Manuals-Doc" / "build_manual_pdfs.py")],
+        capture_output=True, env=env, text=True, encoding="utf-8", timeout=30)
+    assert result.returncode == 0, result.stderr
+    rendered = output.read_text(encoding="utf-8")
+    assert "Unicode — “print” ☃" in rendered
+    assert "Snowman ☃ and emoji 💡." in rendered

@@ -881,6 +881,11 @@
   exposing a separate broken settings page.
 
 ### Fixed
+- **Manual print editions are locale-independent.** The printable manual
+  builder now reads UTF-8 manuals and release metadata and writes print HTML
+  explicitly as UTF-8, including the PDF-inspection text decode, so manual
+  print generation no longer fails on Windows installs whose default encoding
+  is cp1252.
 - **Windows HTTPS service resilience.** Aborted TLS clients can no
   longer terminate the web tier when Windows rejects connection
   shutdown with WinError 10022. The close is logged as connection
