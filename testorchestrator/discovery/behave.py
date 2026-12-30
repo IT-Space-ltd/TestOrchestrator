@@ -4,6 +4,8 @@ file-level `path` and scenario `path:LINE` (behave's native
 selector — exact, disambiguates duplicate names by line).
 Scenario-outline examples expansion requires native dry-run and is
 a candidate, not selectable."""
+from pathlib import Path
+
 from .base import Item, Result, glob_match, iter_files, \
     read_text_bounded, rel_posix, setting
 from . import gherkin

@@ -881,6 +881,12 @@
   exposing a separate broken settings page.
 
 ### Fixed
+- **Git source-discovery failure preservation.** Failed Katalon inventory
+  discovery now records the actionable failed state and preserves the prior
+  inventory instead of crashing inside its error handler. Fetching or cloning a
+  source binding remains separate from inventory validation. The neighboring
+  static-discovery sweep also corrected Behave feature files without an
+  explicit title so they inventory by filename instead of failing discovery.
 - **Authentication layout alignment.** The forced bootstrap and normal
   change-password screens now use the same branded split-panel layout as
   sign-in, with a natural title/explanation/form/requirements order and

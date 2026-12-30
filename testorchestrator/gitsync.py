@@ -622,8 +622,7 @@ def discover_project(binding, sha: str = "") -> dict:
         binding = db.session.get(type(binding), binding.id)
         binding.discovery_status = "failed"
         binding.discovery_error = str(exc)[:512]
-        if commit:
-            db.session.commit()
+        db.session.commit()
         out["error"] = str(exc)[:512]
         return out
 
