@@ -881,6 +881,10 @@
   exposing a separate broken settings page.
 
 ### Fixed
+- **Windows HTTPS service resilience.** Aborted TLS clients can no
+  longer terminate the web tier when Windows rejects connection
+  shutdown with WinError 10022. The close is logged as connection
+  cleanup, the socket is closed, and the listener continues serving.
 - **SQLite migration rollback reliability.** The affected database downgrades
   now use constraint-aware table rebuilds where SQLite cannot drop a
   foreign-key-bearing column directly. Operational-log rollback preserves

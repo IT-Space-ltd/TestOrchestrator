@@ -29,6 +29,8 @@ import ssl
 import threading
 from pathlib import Path
 
+from cheroot.server import HTTPConnection
+
 log = logging.getLogger(__name__)
 
 FRONTEND_ENV = "TO_FRONTEND"
@@ -103,6 +105,39 @@ class _HostGate:
             )
             return [b"421 Misdirected Request"]
         return self.app(environ, start_response)
+
+
+_WSAEINVAL = 10022
+
+
+def _is_wsaeinvalid_shutdown(exc: OSError) -> bool:
+    """Windows reports WSAEINVAL when shutdown() loses the race with a
+    peer-aborted TLS connection; Python may expose it as winerror or errno."""
+    return _WSAEINVAL in {getattr(exc, "winerror", None), exc.errno}
+
+
+class _AbortResilientHTTPConnection(HTTPConnection):
+    """Cheroot connection cleanup hardened for routine client TLS aborts.
+
+    Cheroot 11.1.2 correctly treats reset/not-connected shutdown outcomes as
+    benign, but not Windows WSAEINVAL. Letting that one client-side close race
+    escape the worker finally-block sets the whole server interrupt flag. It
+    is already too late to send a useful FIN either way, so log the cleanup
+    failure and let the normal socket close proceed.
+    """
+
+    def _close_kernel_socket(self):
+        try:
+            super()._close_kernel_socket()
+        except OSError as exc:
+            if not _is_wsaeinvalid_shutdown(exc):
+                raise
+            self.server.error_log(
+                "client connection cleanup: Windows rejected shutdown after "
+                "a peer-aborted connection (WinError 10022); closing the "
+                "socket and continuing to serve",
+                level=logging.INFO,
+            )
 
 
 def _redirect_app(target: str):
@@ -227,6 +262,7 @@ def serve(app, settings: dict) -> Frontend:
             # connection bursts -> client SYN retransmit stalls ~1-2 s.
             srv = WSGIServer(bind, gated, server_name="Arktos Cryosphere",
                              request_queue_size=128)
+            srv.ConnectionClass = _AbortResilientHTTPConnection
             srv.ssl_adapter = adapter
             srv.prepare()
             bound = True
@@ -246,6 +282,7 @@ def serve(app, settings: dict) -> Frontend:
                 rsrv = WSGIServer(bind, _redirect_app(target),
                                   server_name="Arktos Cryosphere",
                                   request_queue_size=128)
+                rsrv.ConnectionClass = _AbortResilientHTTPConnection
                 rsrv.prepare()
                 servers.append(rsrv)
                 break
