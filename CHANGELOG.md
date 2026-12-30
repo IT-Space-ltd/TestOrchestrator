@@ -919,7 +919,12 @@
 - **Windows worker tray status dot.** The tray status refresh no longer exits
   during the startup window before the icon becomes visible, which froze the
   dot red while the worker was running; the controller now polls through the
-  pre-visible phase and still stops cleanly on Quit.
+  pre-visible phase and still stops cleanly on Quit. Worker state is read from
+  the installation's own process evidence rather than depending on the
+  interactive session having permission to query the boot-time Scheduled Task,
+  so an ordinary logon session correctly tracks the SYSTEM worker running in
+  session 0. The windowless tray also detaches subprocess input so scheduler
+  control and fallback queries no longer fail on invalid standard handles.
 - **Documented extension example ships in the payload.** The installable
   example extension referenced by the extension interface documentation is now
   part of the packaged payload on both operating systems, enforced by the same

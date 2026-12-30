@@ -1070,10 +1070,12 @@ running work to another target — pinned runs fail visibly.
    **Stop** / **Quit** (Quit only closes the icon; the worker keeps
    running under its Scheduled Task). The icon carries a small
    status dot at its bottom-right corner: **green** when the
-   worker's Scheduled Task is running (the process is alive — this
-   says nothing about master connectivity), **red** when it is not,
-   and red with a "status check failed" note when the status query
-   itself fails. The tooltip and the first menu line spell out
+   installation's worker process is alive across the session boundary
+   (the tray uses system-wide process evidence first — this says
+   nothing about master connectivity), **red** when it is not, and
+   red with a "status check failed" note only when neither that
+   process inventory nor the fallback Scheduled Task query can be
+   read. The tooltip and the first menu line spell out
    "Running" / "Not running", so colour is never the only cue. The
    indicator refreshes every two seconds while the tray is open.
 4. The target shows `Awaiting registration` until the worker connects
