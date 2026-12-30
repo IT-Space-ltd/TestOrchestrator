@@ -392,7 +392,10 @@ def downgrade():
                  "ix_operational_logs_event_code", "ix_operational_logs_instance_id",
                  "ix_operational_logs_sequence_no"):
         op.drop_index(name, table_name="operational_logs")
-    for column in ("record_hash", "previous_hash", "message_full_hash",
-                   "message_truncated", "actor_user_id", "outcome", "event_code",
-                   "product_version", "instance_id", "sequence_no"):
-        op.drop_column("operational_logs", column)
+    with op.batch_alter_table("operational_logs", schema=None) as batch_op:
+        batch_op.drop_constraint("fk_operational_logs_actor_user_id",
+                                 type_="foreignkey")
+        for column in ("record_hash", "previous_hash", "message_full_hash",
+                       "message_truncated", "actor_user_id", "outcome", "event_code",
+                       "product_version", "instance_id", "sequence_no"):
+            batch_op.drop_column(column)

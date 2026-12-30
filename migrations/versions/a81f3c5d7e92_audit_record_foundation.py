@@ -142,7 +142,6 @@ def downgrade():
                      "ix_audit_events_event_code", "ix_audit_events_actor_user_id",
                      "ix_audit_events_sequence_no"):
             batch_op.drop_index(name)
-        batch_op.drop_constraint("fk_audit_events_actor_user_id", type_="foreignkey")
         for name in ("record_hash", "previous_hash", "is_legacy", "content_hash",
                      "content_reference", "changes_json", "reason", "token_id",
                      "session_id", "request_id", "source", "outcome", "project_id",

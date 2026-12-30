@@ -103,10 +103,11 @@ def downgrade() -> None:
     bind = op.get_bind()
     cols = {c["name"] for c in _inspect(
         bind).get_columns("discovered_items")}
-    for name in ("framework_project_id", "framework", "node_id",
-                 "granularity", "selectable"):
-        if name in cols:
-            op.drop_column("discovered_items", name)
+    with op.batch_alter_table("discovered_items") as bop:
+        for name in ("framework_project_id", "framework", "node_id",
+                     "granularity", "selectable"):
+            if name in cols:
+                bop.drop_column(name)
     if "framework_projects" in _inspect(bind).get_table_names():
         op.drop_index("ix_framework_projects_binding",
                       table_name="framework_projects")

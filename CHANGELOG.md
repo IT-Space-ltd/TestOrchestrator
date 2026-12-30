@@ -881,6 +881,12 @@
   exposing a separate broken settings page.
 
 ### Fixed
+- **SQLite migration rollback reliability.** The affected database downgrades
+  now use constraint-aware table rebuilds where SQLite cannot drop a
+  foreign-key-bearing column directly. Operational-log rollback preserves
+  pre-existing rows and unrelated indexes, and neighboring audit and
+  framework-discovery rollback paths no longer interrupt recovery with raw
+  constraint errors.
 - **Git source-discovery failure preservation.** Failed Katalon inventory
   discovery now records the actionable failed state and preserves the prior
   inventory instead of crashing inside its error handler. Fetching or cloning a
