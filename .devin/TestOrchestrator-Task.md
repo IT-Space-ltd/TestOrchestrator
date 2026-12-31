@@ -158,6 +158,9 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T147 | FIX (major, Windows): Git/Katalon repo-relative case and suite paths use backslashes — D-WIN-014 | pending | 0 |  |
 | T148 | ANALYSIS: build the test-coverage extension plan — measure current coverage, inventory gaps, prioritize by regression evidence | pending | 0 |  |
 | T149 | FEATURE: implement the test-coverage extension — minimum 85% coverage of every function, pytest-bdd behavioral flows plus unit tests | pending | 0 |  |
+| T150 | FINAL-REGRESSION rerun cycle 3: full Linux VM regression at post-fix post-coverage commit | pending | 0 |  |
+| T151 | FINAL-REGRESSION rerun cycle 3: full Windows VM regression at the same commit | pending | 0 |  |
+| T152 | FINAL-REGRESSION: cycle-3 report — and self-perpetuating continuation until fully green | pending | 0 |  |
 
 ## Task details
 
@@ -3810,3 +3813,66 @@ T148 extension list.
   growth in honest increments beats one heroic incomplete row.
 - Watch memory: coverage instrumentation inflates RSS; heavy
   measurement runs go through run-capped.sh like everything else.
+
+### T150
+
+User directive 2026-12-31: "Then rerun again, until we won't have
+any issues. I mean the tests as we did now." — the full VM regression
+cycles repeat until a completely clean run. This is cycle 3 LINUX.
+
+Execute the COMPLETE Linux regression exactly as T119 specified (read
+that row for the COMMON HARD RULES, memory constraint with wait
+semantics, phases L0-L4, inventory coverage, evidence rules) at the
+same final commit T151 pins. IMPORTANT additions informed by the
+previous cycles:
+
+- Include the licence activation persistence probe on Linux too —
+  D-WIN-013 escaped cycle-2 Linux only because the probe was missing;
+  check the T146 fix with the exact reproduction.
+- Include any new probes previous cycles taught us: backup v2
+  round-trip, unassisted upgrade, activation persistence, cross-module
+  trigger round trip, and probes for every defect fixed in T142-T147.
+- Fresh evidence under ~/regression-2.9.0-c3/linux/, zip with SHA-256,
+  VM destroyed with residue check.
+- Prerequisite gate as before: no known open defects at the pinned
+  commit; if any exist, stop and report rather than certify.
+
+### T151
+
+Cycle 3 WINDOWS, per the user directive that full regression cycles
+repeat until completely clean. Execute the COMPLETE Windows
+regression exactly as T120 specified (COMMON HARD RULES, memory
+constraint, SETUP, W1-W18 mandatory, Windows rows) after the Linux
+VM is torn down, at EXACTLY the T150 commit. Re-verify every fix
+with original reproduction steps — especially D-WIN-013 licence
+activation persistence and D-WIN-014 repo path separators, whose
+fixes land in T146/T147 — plus the full historical register.
+Evidence under ~/regression-2.9.0-c3/windows/, zip with SHA-256, VM
+destroyed with residue check.
+
+### T152
+
+User directive 2026-12-31: regression cycles repeat UNTIL NO ISSUES
+REMAIN. Produce the cycle-3 report at ~/regression-2.9.0-c3/REPORT.md
+with the usual contents (uniform commit identity, artifacts+SHA-256,
+coverage, result tables, complete defect-resolution register,
+Linux/Windows differences, explicit recommendation).
+
+THE SELF-PERPETUATION RULE — this is the important part:
+
+- If the cycle-3 matrices are NOT fully green or any new defect or
+  unresolved BLOCKED row exists: before marking this row done, queue
+  through taskfile.sh (a) one fix row per new/open defect with exact
+  reproduction from the evidence, then (b) a fresh certification
+  cycle — Linux row, Windows row, and a report row carrying THIS
+  SAME self-perpetuation instruction verbatim — positioned after the
+  fix rows in table order (use insert-after correctly; a prior cycle
+  was wasted because fixes landed after the certification rows).
+- If the same defect survives a dedicated fix cycle unfixed a second
+  time, or the defect count stops decreasing across cycles, do NOT
+  spin: report the stall honestly in the row notes and stop the
+  chain — converging is required, not just iterating.
+- If the matrices ARE fully green with complete coverage: the report
+  may say READY, no continuation rows are queued, and the regression
+  programme is complete. That is the terminal condition the user
+  asked for.
