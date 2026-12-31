@@ -103,7 +103,7 @@ def _scan_source_file(path, base, exc, found_exe, exe_pats, res):
         return
     res.items.append(Item(
         kind="suite", path=rel, name=path.stem,
-        parent=str(path.parent.relative_to(base)),
+        parent=rel_posix(path.parent, base),
         node_id=rel, granularity="file",
         selectable=bool(exe_pats) and found_exe,
         warnings="" if found_exe else

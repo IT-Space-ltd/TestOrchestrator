@@ -881,6 +881,14 @@
   exposing a separate broken settings page.
 
 ### Fixed
+- **Portable Git repository paths.** Repository-relative test case, suite,
+  collection, framework-inventory, authoring, release and imported-report
+  paths are now stored and matched with forward slashes on every operating
+  system. Windows-style backslash spellings in existing rows and posted
+  selections remain readable and are reconciled to the same logical object,
+  so Windows-synced bindings can be consumed by Linux controllers without
+  duplicate or missing targets. Normalized framework roots remain
+  containment-checked inside the repository checkout.
 - **Licence activation persistence.** Cryptographically valid licences added
   through Admin → Licence are now committed atomically with their audit record
   before success is shown; audit failure refuses the activation instead of

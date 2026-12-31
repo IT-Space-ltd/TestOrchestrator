@@ -111,7 +111,7 @@ def _parse_robot_file(p, base, rel, res):
         return False
     res.items.append(Item(
         kind="suite", path=rel, name=p.stem,
-        parent=str(p.parent.relative_to(base)),
+        parent=rel_posix(p.parent, base),
         node_id=rel, granularity="file", selectable=True,
         tags=f"{len(tests)} tests"))
     for test in tests:

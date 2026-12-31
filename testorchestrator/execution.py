@@ -12,6 +12,7 @@ import uuid
 from datetime import datetime, timezone
 
 from .extensions import db
+from .repo_paths import canonical_repo_path
 
 DISCOVERED_ITEMS_ID = 'discovered_items.id'
 ALL_DELETE_ORPHAN = 'all, delete-orphan'
@@ -1028,7 +1029,8 @@ class DiscoveredItem(db.Model):
     def members(self) -> list:
         import json as _j
         try:
-            return _j.loads(self.members_json or "[]")
+            return [canonical_repo_path(member)
+                    for member in _j.loads(self.members_json or "[]")]
         except Exception:
             return []
 
@@ -1105,12 +1107,22 @@ class FrameworkProject(db.Model):
         except Exception:
             return []
 
-    def test_roots(self) -> list: return self._list("test_roots_json")
+    def _repo_path_list(self, col: str) -> list:
+        return [canonical_repo_path(value) for value in self._list(col)]
+
+    def test_roots(self) -> list:
+        return self._repo_path_list("test_roots_json")
     def include(self) -> list: return self._list("include_json")
     def exclude(self) -> list: return self._list("exclude_json")
-    def feature_roots(self) -> list: return self._list("feature_roots_json")
-    def stepdef_roots(self) -> list: return self._list("stepdef_roots_json")
-    def support_roots(self) -> list: return self._list("support_roots_json")
+    def feature_roots(self) -> list:
+        return self._repo_path_list("feature_roots_json")
+
+    def stepdef_roots(self) -> list:
+        return self._repo_path_list("stepdef_roots_json")
+
+    def support_roots(self) -> list:
+        return self._repo_path_list("support_roots_json")
+
     def discovery_warnings(self) -> list:
         return self._list("discovery_warnings_json")
 
@@ -1185,7 +1197,8 @@ class ImportCandidate(db.Model):
         return json.loads(self.warnings_json or "[]")
 
     def run_dirs(self) -> list:
-        return json.loads(self.run_dirs_json or "[]")
+        return [canonical_repo_path(path)
+                for path in json.loads(self.run_dirs_json or "[]")]
 
 
 class ImportLock(db.Model):
@@ -1232,10 +1245,13 @@ class AuthoringDraft(db.Model):
                            onupdate=utcnow)
 
     def members(self) -> list:
-        return json.loads(self.members_json or "[]")
+        return [canonical_repo_path(member)
+                for member in json.loads(self.members_json or "[]")]
 
     def settings(self) -> dict:
         return json.loads(self.settings_json or "{}")
 
     def member_cfg(self) -> dict:
-        return json.loads(self.member_cfg_json or "{}")
+        return {canonical_repo_path(ref): cfg
+                for ref, cfg in json.loads(
+                    self.member_cfg_json or "{}").items()}

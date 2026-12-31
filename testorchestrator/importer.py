@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import posixpath
 import re
 import shutil
 from dataclasses import dataclass, field
@@ -30,6 +31,7 @@ from .execution import (Artifact, Execution, ExecutionState,
                         GitBinding, ImportCandidate, ImportSession,
                         Outcome, Project, Suite, TestResult, utcnow)
 from .extensions import db
+from .repo_paths import canonical_repo_path, repo_rel_posix
 from .results import ParsedRun, parse_junit
 
 EXECUTION_UUID = 'execution.uuid'
@@ -178,7 +180,7 @@ def _scan_run_dir_files(pi, run_dir, scan_root):
                                "truncated")
             break
         try:
-            pi.files.append((f, str(f.relative_to(scan_root))))
+            pi.files.append((f, repo_rel_posix(f, scan_root)))
         except ValueError:
             continue
         if f.suffix.lower() == ".xml" and f.parent == run_dir:
@@ -582,7 +584,7 @@ def _materialize_import_checkout(binding, revision, staging):
 def _preview_scan_root(staging, binding, result_dir):
     base = staging
     if binding.subdirectory:
-        base = staging / binding.subdirectory
+        base = staging / canonical_repo_path(binding.subdirectory)
     root = (base / result_dir).resolve() if result_dir else base
     if not _within_directory(root, base.resolve()) or not root.is_dir():
         raise ImportFailure(f"result directory {result_dir!r} not found "
@@ -625,9 +627,8 @@ def _collection_run_dir(pi, base):
     pi.warnings.append(
         f"{len(pi.run_dirs)} report dirs share "
         f"execution.uuid — imported as one collection run")
-    rels = [str(d.relative_to(base)) for d in pi.run_dirs]
-    pi.rel_dir = str(Path(__import__("os").path.commonpath(
-        rels))) or "."
+    rels = [repo_rel_posix(d, base) for d in pi.run_dirs]
+    pi.rel_dir = posixpath.commonpath(rels) or "."
 
 
 def _add_import_candidate(session, project_id, seq, pi, base):
@@ -637,7 +638,7 @@ def _add_import_candidate(session, project_id, seq, pi, base):
     db.session.add(ImportCandidate(
         session_id=session.id, seq=seq, run_dir=pi.rel_dir,
         run_dirs_json=json.dumps(
-            [str(d.relative_to(base)) for d in pi.run_dirs]),
+            [repo_rel_posix(d, base) for d in pi.run_dirs]),
         decision=decision, match_execution_id=match_id,
         run_uuid=ru, content_hash=ch,
         suite_name=(pi.suite_keys[0][0] if pi.suite_keys
@@ -663,7 +664,8 @@ def create_preview(project: Project, binding: GitBinding,
     session = ImportSession(
         project_id=project.id, binding_id=binding.id,
         revision_input=revision, resolved_sha="",
-        result_dir=result_dir, created_by=user)
+        result_dir=canonical_repo_path(result_dir).strip("/"),
+        created_by=user)
     db.session.add(session)
     db.session.flush()                    # id for staging path
     staging = staging_root() / session.id
@@ -677,7 +679,7 @@ def create_preview(project: Project, binding: GitBinding,
         session.error = "no result directories (no parseable JUnit XML)"
         db.session.commit()
         raise ImportFailure(session.error)
-    parsed = [parse_run_dir(rd, str(rd.relative_to(base)), base)
+    parsed = [parse_run_dir(rd, repo_rel_posix(rd, base), base)
               for rd in run_dirs]
     groups, ordered = _group_collection_runs(parsed)
     for i, key in enumerate(ordered):
@@ -738,7 +740,9 @@ def _create_execution(project, session, cand, pi, user) -> Execution:
         source_repo=(db.session.get(GitBinding, session.binding_id).url
                      if session.binding_id else ""),
         source_commit=session.resolved_sha,
-        source_path=str(Path(session.result_dir or ".") / cand.run_dir),
+        source_path=posixpath.join(
+            canonical_repo_path(session.result_dir or ""),
+            canonical_repo_path(cand.run_dir)).lstrip("/"),
         started_at=_parse_ts(min(pi.timestamps) if pi.timestamps
                              else "") or cand.started_at,
         finished_at=_parse_ts(max(pi.timestamps) if pi.timestamps
@@ -920,8 +924,9 @@ def _reparse_candidate(base: Path, cand: ImportCandidate
                        ) -> ParsedImport:
     """Rebuild the ParsedImport for a candidate at confirm time —
     collection runs span several dirs (cand.run_dir is their parent)."""
-    dirs = [base / d for d in cand.run_dirs()] or         [base / cand.run_dir]
-    parsed = [parse_run_dir(d, str(d.relative_to(base)), base)
+    dirs = ([base / canonical_repo_path(d) for d in cand.run_dirs()]
+            or [base / canonical_repo_path(cand.run_dir)])
+    parsed = [parse_run_dir(d, repo_rel_posix(d, base), base)
               for d in dirs if d.is_dir()]
     if not parsed:
         raise ImportFailure("run dir missing from staging")
@@ -1082,7 +1087,7 @@ def _confirm_import_base(session, staging):
     base = staging
     binding = db.session.get(GitBinding, session.binding_id)
     if binding and binding.subdirectory:
-        base = staging / binding.subdirectory
+        base = staging / canonical_repo_path(binding.subdirectory)
     return base
 
 

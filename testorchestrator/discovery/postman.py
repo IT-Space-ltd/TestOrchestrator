@@ -126,7 +126,7 @@ def _v3_folder_item(p, base, parts, cname, col_path, v3_cli):
 def _v3_request_item(p, rd, rel, name, col_path, v3_cli):
     return Item(
         kind="test", path=rel, name=name or p.stem,
-        parent=str(p.parent.relative_to(rd)),
+        parent=rel_posix(p.parent, rd),
         node_id=rel if v3_cli else "",
         granularity="request",
         selectable=v3_cli,
@@ -306,7 +306,7 @@ def _process_v2_collection(path, base, rel, engine, res):
     cname = str((doc.get("info") or {}).get("name") or path.stem)
     collection_item = Item(
         kind="collection", path=rel, name=cname,
-        parent=str(path.parent.relative_to(base)),
+        parent=rel_posix(path.parent, base),
         node_id=rel, granularity="file", selectable=True,
         tags=f"format:v2.1;engine:{engine}")
     res.items.append(collection_item)

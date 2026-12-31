@@ -189,7 +189,7 @@ def _process_feature(rel, path, base, bound, wildcard, res):
     selectable, suite_warning = _suite_selectability(feat, exact_node_ids)
     res.items.append(Item(
         kind="suite", path=rel, name=parent_name,
-        parent=str(path.parent.relative_to(base)),
+        parent=rel_posix(path.parent, base),
         node_id=rel, granularity="file",
         selectable=selectable,
         tags=",".join(feat["tags"]), warnings=suite_warning))

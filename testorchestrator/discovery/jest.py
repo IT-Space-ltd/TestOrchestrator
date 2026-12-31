@@ -10,6 +10,7 @@ import json
 import re
 from .base import (Item, Result, glob_match, iter_files,
                    read_text_bounded, rel_posix, setting)
+from ..repo_paths import canonical_repo_path
 from .cypress import _literal
 
 KIND = "jest"
@@ -82,7 +83,7 @@ def _read_config(base, cfg_rel, warnings):
         text = read_text_bounded(p, warnings, p.name)
         if text is None:
             continue
-        rel = str(p.relative_to(base))
+        rel = rel_posix(p, base)
         if p.name == "package.json":
             cfg = _package_jest_config(text, warnings)
             if cfg:
@@ -129,7 +130,7 @@ def _scan_jest_file(path, base, projects, res):
     rel = rel_posix(path, base)
     res.items.append(Item(
         kind="suite", path=rel, name=path.stem,
-        parent=str(path.parent.relative_to(base)),
+        parent=rel_posix(path.parent, base),
         node_id=rel, granularity="file", selectable=True,
         members=projects,
         tags=("projects:" + ",".join(projects) if projects else "")))
@@ -159,13 +160,13 @@ def _scan_jest_root(rd, base, match, ignore, projects, res):
 def parse(ctx) -> Result:
     res = Result(method="static")
     base = ctx.base
-    cfg, cfg_src = _read_config(base, ctx.fp.config_file,
-                                res.warnings)
+    cfg_rel = canonical_repo_path(ctx.fp.config_file)
+    cfg, cfg_src = _read_config(base, cfg_rel, res.warnings)
     if cfg_src:
         res.effective["config_file"] = setting(cfg_src, "config")
-    elif ctx.fp.config_file:
+    elif cfg_rel:
         res.warnings.append(
-            f"configured config {ctx.fp.config_file!r} not found")
+            f"configured config {cfg_rel!r} not found")
 
     roots = ctx.fp.test_roots() or cfg.get("roots") or ["."]
     res.effective["roots"] = setting(

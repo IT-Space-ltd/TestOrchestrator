@@ -1210,8 +1210,8 @@ def test_gtest_native_node_id_sets_filter(app, tmp_path):
             "u", binding=b, source_item=it,
             run_config={"runtime_id": rt.id})
         rc = ex.snapshot()["run_config"]
-        assert rc["spec"] == "build\\to_gtest_param.exe"
-        assert rc["suite_path"] == "build\\to_gtest_param.exe"
+        assert rc["spec"] == "build/to_gtest_param.exe"
+        assert rc["suite_path"] == "build/to_gtest_param.exe"
         assert rc["gtest_filter"] == "Arith/ParamAdd.AddsUp/0"
 
 

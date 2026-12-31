@@ -8,6 +8,8 @@ executed by the caller.
 """
 import json
 
+from ..repo_paths import canonical_repo_path
+
 # granularity label per framework — Cypress is file-level only.
 GRANULARITY = {
     "katalon": "case",
@@ -51,7 +53,8 @@ def product_collection_nodes(collections):
 
 def _tree_members(item):
     try:
-        return json.loads(item.members_json or "[]")
+        return [canonical_repo_path(ref)
+                for ref in json.loads(item.members_json or "[]")]
     except (TypeError, ValueError):
         return []
 
@@ -63,8 +66,10 @@ def _framework_case_children(suite, items):
             continue
         if item.binding_id != suite.binding_id:
             continue
-        if item.node_id and (item.path == suite.path or
-                             item.parent == suite.path):
+        suite_path = canonical_repo_path(suite.path)
+        if item.node_id and (
+                canonical_repo_path(item.path) == suite_path or
+                canonical_repo_path(item.parent) == suite_path):
             out.append(item)
     return out
 
@@ -145,7 +150,7 @@ def build_tree(items, last_results):
     by_path = {}
     suites, collections = [], []
     for item in items:
-        by_path[(item.binding_id, item.path)] = item
+        by_path[(item.binding_id, canonical_repo_path(item.path))] = item
         if item.kind == "suite":
             suites.append(item)
         elif item.kind == "collection":

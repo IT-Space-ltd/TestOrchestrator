@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 
 from .base import (Item, Result, SKIP_DIRS, MAX_FILE, iter_files,
                    safe_under, rel_posix, setting)
+from ..repo_paths import canonical_repo_path
 
 KIND = "katalon"
 
@@ -36,7 +37,7 @@ def _katalon_project_root(base, res):
                                                   "default")
         return None
     if len(prjs) > 1:
-        names = ", ".join(str(p.relative_to(base)) for p in prjs[:5])
+        names = ", ".join(rel_posix(p, base) for p in prjs[:5])
         res.warnings.append(
             f"multiple .prj files — select one explicitly: {names}")
         res.effective[".prj detection"] = setting(
@@ -44,7 +45,7 @@ def _katalon_project_root(base, res):
         return None
     root = prjs[0].parent
     res.effective[".prj root"] = setting(
-        str(root.relative_to(base)), "config")
+        rel_posix(root, base), "config")
     return root
 
 
@@ -63,8 +64,9 @@ def _suite_xml_details(p, kind):
     try:
         r = ET.parse(str(p)).getroot()
         if kind == "suite":
-            members = [t.text.strip() for t in r.findall(
-                ".//testCaseLink/testCaseId") if t.text]
+            members = [canonical_repo_path(t.text.strip())
+                       for t in r.findall(".//testCaseLink/testCaseId")
+                       if t.text]
             explicit = bool(r.findall(".//testCaseRunType"))
             hint = "dynamic" in (r.findtext("name") or "").lower()
             dynamic = explicit
@@ -72,9 +74,10 @@ def _suite_xml_details(p, kind):
             if hint and not explicit:
                 warning_suffix = " name suggests dynamic (unverified)"
         else:
-            members = [t.text.strip() for t in r.findall(
-                ".//TestSuiteRunConfiguration/testSuiteEntity")
-                if t.text]
+            members = [canonical_repo_path(t.text.strip())
+                       for t in r.findall(
+                           ".//TestSuiteRunConfiguration/testSuiteEntity")
+                       if t.text]
             run_mode = (r.findtext(".//runMode") or "").strip()
             warning_suffix = ""
     except Exception:
@@ -122,7 +125,7 @@ def parse(ctx) -> Result:
     res = Result(method="static")
     base = ctx.base
     res.effective["project_root"] = setting(
-        str(ctx.fp.project_root or ""), "override")
+        canonical_repo_path(ctx.fp.project_root or ""), "override")
     root = _katalon_project_root(base, res)
     if root is None:
         return res

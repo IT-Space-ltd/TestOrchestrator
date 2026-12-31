@@ -10,6 +10,7 @@ unreliable) and is marked a non-selectable candidate.
 import ast
 from .base import (Item, Result, glob_match, iter_files, nodeid_for,
                    read_text_bounded, rel_posix, setting)
+from ..repo_paths import canonical_repo_path
 
 KIND = "pytest"
 DEFAULTS = {"python_files": ["test_*.py", "*_test.py"],
@@ -75,7 +76,7 @@ def _ini_config(base, rel_cfg, warnings):
         except Exception as exc:
             warnings.append(f"{p.name}: config parse error ({exc})")
         if found:
-            return found, str(p.relative_to(base))
+            return found, rel_posix(p, base)
     return found, ""
 
 
@@ -178,7 +179,7 @@ def _scan_pytest_file(path, base, fn_match, res):
         return True          # support file — not a test item
     res.items.append(Item(
         kind="suite", path=rel, name=path.stem,
-        parent=str(path.parent.relative_to(base)),
+        parent=rel_posix(path.parent, base),
         node_id=rel, granularity="file", selectable=True,
         tags=f"{len(tests)} tests"))
     _walk_node(tree, rel, [], res, fn_match)
@@ -202,13 +203,14 @@ def _scan_pytest_root(rdir, base, inc, exc, fn_match, res):
 def parse(ctx) -> Result:
     res = Result(method="static")
     base = ctx.base
-    cfg, cfg_src = _ini_config(base, ctx.fp.config_file, res.warnings)
+    cfg_rel = canonical_repo_path(ctx.fp.config_file)
+    cfg, cfg_src = _ini_config(base, cfg_rel, res.warnings)
     fn_match = _match_settings(ctx, cfg, res)
     if cfg_src:
         res.effective["config_file"] = setting(cfg_src, "config")
-    elif ctx.fp.config_file:
+    elif cfg_rel:
         res.warnings.append(
-            f"configured config file {ctx.fp.config_file!r} not found")
+            f"configured config file {cfg_rel!r} not found")
     roots = _test_roots(ctx, cfg, res)
     inc = ctx.fp.include() or fn_match["python_files"]
     exc = ctx.fp.exclude()

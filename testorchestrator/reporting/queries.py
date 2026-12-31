@@ -19,6 +19,8 @@ from ..execution import (DiscoveredItem, Execution, Plan, Project, Release,
                          ReleaseItem, Runner, RuntimeConnection, Schedule, Suite,
                          TestResult)
 from ..models import AuditEvent
+from ..repo_paths import (canonical_repo_path,
+                          repo_path_spellings)
 
 MAX_REPORT_ROWS = 5000
 MAX_CASE_ROWS = 500
@@ -114,7 +116,8 @@ def _snapshot_tag_tokens(snapshot_tags):
 def collection_key_encode(binding_id, path):
     """Opaque durable collection filter key: binding + immutable path."""
     import base64
-    encoded = base64.urlsafe_b64encode(str(path or "").encode()).decode().rstrip("=")
+    path = canonical_repo_path(path)
+    encoded = base64.urlsafe_b64encode(path.encode()).decode().rstrip("=")
     return f"{binding_id}.{encoded}"
 
 
@@ -128,7 +131,7 @@ def collection_key_decode(value):
         return "", ""
     if not binding or not path or len(path) > 512:
         return "", ""
-    return binding, path
+    return binding, canonical_repo_path(path)
 
 
 def _collection_matches_snapshot(st, collection_key):
@@ -136,7 +139,7 @@ def _collection_matches_snapshot(st, collection_key):
     return bool(binding and path and
                 (st.get("binding_id") or "") == binding and
                 (st.get("kind") or "") == "collection" and
-                (st.get("path") or "") == path)
+                canonical_repo_path(st.get("path") or "") == path)
 
 
 def _framework_matches_sql(framework):
@@ -219,7 +222,7 @@ def _apply_collection_filter(q, filters):
         json_text(Execution.snapshot_json,
                   "source_target", "kind") == "collection",
         json_text(Execution.snapshot_json,
-                  "source_target", "path") == path)
+                  "source_target", "path").in_(repo_path_spellings(path)))
 
 
 def _apply_tag_filters(q, filters):
@@ -1002,18 +1005,22 @@ def _traceability_candidates(ids, item_rows):
                   if item.source_item_id]
     direct_items = {item.id: item for item in DiscoveredItem.query.filter(
         DiscoveredItem.id.in_(source_ids or [""])).all()}
-    unresolved_pairs = {(item.kind, item.path) for item, _release in item_rows
+    unresolved_pairs = {(item.kind, canonical_repo_path(item.path))
+                        for item, _release in item_rows
                         if item.source_item_id not in direct_items}
     candidates_by_pair = {}
     if unresolved_pairs:
         paths = [path for _kind, path in unresolved_pairs]
         kinds = [kind for kind, _path in unresolved_pairs]
+        path_spellings = sorted({
+            spelling for path in paths
+            for spelling in repo_path_spellings(path)})
         candidates = DiscoveredItem.query.filter(
             DiscoveredItem.project_id.in_(ids or [""]),
             DiscoveredItem.kind.in_(kinds),
-            DiscoveredItem.path.in_(paths)).all()
+            DiscoveredItem.path.in_(path_spellings)).all()
         for candidate in candidates:
-            pair = (candidate.kind, candidate.path)
+            pair = (candidate.kind, canonical_repo_path(candidate.path))
             if pair in unresolved_pairs:
                 candidates_by_pair.setdefault(pair, []).append(candidate)
     return direct_items, candidates_by_pair
@@ -1024,7 +1031,8 @@ def _traceability_evidence(selected, sources_by_final):
     for _run, final in selected:
         target = final.snapshot().get("source_target") or {}
         key = (final.project_id, target.get("binding_id") or "",
-               target.get("kind") or "", target.get("path") or "")
+               target.get("kind") or "",
+               canonical_repo_path(target.get("path") or ""))
         if all(key):
             evidence.setdefault(key, []).append(
                 (final, sources_by_final.get(final.id, [])))
@@ -1121,10 +1129,11 @@ def _traceability_rows(item_rows, direct_items, candidates_by_pair,
                        evidence, result_counts):
     rows, status_counts = [], {}
     for item, release in item_rows:
-        pair = (item.kind, item.path)
+        item_path = canonical_repo_path(item.path)
+        pair = (item.kind, item_path)
         link = _traceability_link(item, direct_items.get(item.source_item_id),
                                   candidates_by_pair.get(pair, []))
-        key = (release.project_id, link["binding_id"], item.kind, item.path)
+        key = (release.project_id, link["binding_id"], item.kind, item_path)
         matches = evidence.get(key, []) if link["binding_id"] else []
         row, coverage = _traceability_row(item, release, link, matches,
                                           result_counts)
@@ -1475,10 +1484,11 @@ def _target_identity(final, plans, suites):
                            snap.get("suite_name") or final.suite_id),
                 "", "")
     if st.get("kind") in ("suite", "collection"):
-        return ((st.get("kind"), st.get("binding_id") or "",
-                 st.get("path") or ""), st.get("kind"),
-                st.get("name") or st.get("path") or "repository target",
-                st.get("path") or "", final.source_ref or "")
+        target_path = canonical_repo_path(st.get("path") or "")
+        return ((st.get("kind"), st.get("binding_id") or "", target_path),
+                st.get("kind"),
+                st.get("name") or target_path or "repository target",
+                target_path, final.source_ref or "")
     return None
 
 

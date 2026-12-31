@@ -40,6 +40,7 @@ from ..models import (Role, ReportDefinition, ReportSchedule, ReportRun, ReportS
 from ..security import role_required
 from . import portal_bp
 from .. import results as results_mod
+from ..repo_paths import canonical_repo_path, clean_repo_path
 from ..discovery import FRAMEWORK_CHOICES, discover
 from .forms import (BindingForm, FrameworkProjectForm, PlainForm,
                     ProjectForm, ScheduleForm, SuiteForm,
@@ -1599,7 +1600,7 @@ def _repo_target_options(repo_defs, bind_names):
          "fw": item.framework or "katalon",
          "kind": item.kind,
          "sel": bool(item.selectable),
-         "members": json.loads(item.members_json or "[]"),
+         "members": item.members(),
          "runmode": next((tag[8:] for tag in (item.tags or "").split(";")
                           if tag.startswith("runmode:")), "")}
         for item in repo_defs]
@@ -1673,8 +1674,8 @@ def _latest_release_executions(release_id):
     latest = {}
     for execution in runs:
         target = execution.snapshot().get("source_target", {})
-        key = (target.get("path", ""), target.get("kind", ""),
-               target.get("binding_id", ""))
+        key = (canonical_repo_path(target.get("path", "")),
+               target.get("kind", ""), target.get("binding_id", ""))
         if key not in latest:
             latest[key] = execution
     return runs, latest
@@ -1683,10 +1684,11 @@ def _latest_release_executions(release_id):
 def _release_item_execution(item, latest):
     source = (db.session.get(DiscoveredItem, item.source_item_id)
               if item.source_item_id else None)
-    key = (item.path, item.kind, source.binding_id if source else "")
+    item_path = canonical_repo_path(item.path)
+    key = (item_path, item.kind, source.binding_id if source else "")
     execution = latest.get(key) or next(
         (candidate for (path, _kind, _binding), candidate in latest.items()
-         if path == item.path), None)
+         if canonical_repo_path(path) == item_path), None)
     return source, execution
 
 
@@ -2250,8 +2252,10 @@ def create_binding(project_id):
             name=form.name.data.strip(),
             url=form.url.data.strip(),
             ref=form.ref.data.strip() or "main",
-            subdirectory=(form.subdirectory.data or "").strip(),
-            prj_path=(form.prj_path.data or "").strip(),
+            subdirectory=clean_repo_path(form.subdirectory.data,
+                                         strip_slashes=True),
+            prj_path=clean_repo_path(form.prj_path.data,
+                                     strip_slashes=True),
             credential_ref=(form.credential_ref.data or "").strip(),
         )
         db.session.add(binding)
@@ -2288,8 +2292,10 @@ def edit_binding(binding_id):
         binding.name = form.name.data.strip()
         binding.url = form.url.data.strip()
         binding.ref = form.ref.data.strip() or "main"
-        binding.subdirectory = (form.subdirectory.data or "").strip()
-        binding.prj_path = (form.prj_path.data or "").strip()
+        binding.subdirectory = clean_repo_path(
+            form.subdirectory.data, strip_slashes=True)
+        binding.prj_path = clean_repo_path(
+            form.prj_path.data, strip_slashes=True)
         binding.credential_ref = (form.credential_ref.data or "").strip()
         binding.authoring_writable = form.authoring_writable.data
         binding.report_writable = form.report_writable.data
@@ -2321,21 +2327,28 @@ def _lines(text):
     return [l.strip() for l in (text or "").splitlines() if l.strip()]
 
 
+def _repo_lines(text):
+    return [clean_repo_path(line, strip_slashes=True)
+            for line in _lines(text)]
+
+
 def _fp_from_form(form, fp=None):
     fp = fp or FrameworkProject()
     fp.name = form.name.data.strip()
     fp.framework = form.framework.data
-    fp.project_root = (form.project_root.data or "").strip().strip("/")
+    fp.project_root = clean_repo_path(form.project_root.data,
+                                      strip_slashes=True)
     if fp.project_root == ".":
         fp.project_root = ""
-    fp.workdir = (form.workdir.data or "").strip().strip("/")
-    fp.config_file = (form.config_file.data or "").strip()
-    fp.test_roots_json = json.dumps(_lines(form.test_roots.data))
+    fp.workdir = clean_repo_path(form.workdir.data, strip_slashes=True)
+    fp.config_file = clean_repo_path(form.config_file.data,
+                                    strip_slashes=True)
+    fp.test_roots_json = json.dumps(_repo_lines(form.test_roots.data))
     fp.include_json = json.dumps(_lines(form.include.data))
     fp.exclude_json = json.dumps(_lines(form.exclude.data))
-    fp.feature_roots_json = json.dumps(_lines(form.feature_roots.data))
-    fp.stepdef_roots_json = json.dumps(_lines(form.stepdef_roots.data))
-    fp.support_roots_json = json.dumps(_lines(form.support_roots.data))
+    fp.feature_roots_json = json.dumps(_repo_lines(form.feature_roots.data))
+    fp.stepdef_roots_json = json.dumps(_repo_lines(form.stepdef_roots.data))
+    fp.support_roots_json = json.dumps(_repo_lines(form.support_roots.data))
     return fp
 
 
@@ -2345,9 +2358,9 @@ def _fp_form(fp=None):
     if fp is not None and request.method == "GET":
         form.name.data = fp.name
         form.framework.data = fp.framework
-        form.project_root.data = fp.project_root
-        form.workdir.data = fp.workdir
-        form.config_file.data = fp.config_file
+        form.project_root.data = canonical_repo_path(fp.project_root)
+        form.workdir.data = canonical_repo_path(fp.workdir)
+        form.config_file.data = canonical_repo_path(fp.config_file)
         form.test_roots.data = "\n".join(fp.test_roots())
         form.include.data = "\n".join(fp.include())
         form.exclude.data = "\n".join(fp.exclude())
@@ -3045,9 +3058,9 @@ def binding_browse(binding_id):
     from ..discovery.base import SKIP_DIRS, safe_under
     binding = _binding_or_404(binding_id)
     base = (Path(binding.worktree_path or "") /
-            (binding.subdirectory or ""))
+            canonical_repo_path(binding.subdirectory or ""))
     base = base.resolve()
-    rel = (request.args.get("path") or "").strip().strip("/")
+    rel = clean_repo_path(request.args.get("path"), strip_slashes=True)
     target = (base / rel).resolve()
     out = {"path": rel, "dirs": [], "files": [], "truncated": False}
     if not binding.worktree_path or not base.is_dir() or \
@@ -3061,6 +3074,23 @@ def binding_browse(binding_id):
 
 # ---------- suites ----------
 
+def _posted_repo_refs(field="case_refs"):
+    """Posted repository object references in canonical portable form."""
+    return [canonical_repo_path(value.strip())
+            for value in request.form.getlist(field) if value.strip()]
+
+
+def _case_ref_choices(cases):
+    """WTForms choices plus legacy Windows spellings for validation only."""
+    choices = []
+    for case in cases:
+        choices.append((case, case))
+        legacy = case.replace("/", "\\")
+        if legacy != case:
+            choices.append((legacy, legacy))
+    return choices
+
+
 @portal_bp.route("/projects/<project_id>/suites", methods=["POST"])
 @role_required(*EDIT_ROLES)
 def create_suite(project_id):
@@ -3071,12 +3101,11 @@ def create_suite(project_id):
                GitBinding.query.filter_by(
                    project_id=project.id).first())
     cases = gitsync.list_test_cases(binding) if binding else []
-    form.case_refs.choices = [(c, c) for c in cases]
+    form.case_refs.choices = _case_ref_choices(cases)
     if form.validate_on_submit():
-        # posted refs — validate explicitly (field validation drops
-        # non-choices silently, which would create a partial suite)
-        refs = [x.strip() for x in
-                request.form.getlist("case_refs") if x.strip()]
+        # posted refs — validate explicitly after canonicalizing the
+        # legacy Windows separator spelling to the portable identity
+        refs = _posted_repo_refs()
         if binding and refs:
             valid = set(gitsync.list_test_cases(binding))
             bad = [x for x in refs if x not in valid]
@@ -3132,7 +3161,7 @@ def suite_edit(suite_id):
     binding = bindings[0] if bindings else None
     cases = (gitsync.list_test_cases(binding)
              if binding else [])
-    selected = [e.case_ref for e in sorted(
+    selected = [canonical_repo_path(e.case_ref) for e in sorted(
         suite.entries, key=lambda e: e.order) if e.enabled]
     # keep selected-but-absent refs visible in the selector
     for c in selected:
@@ -3156,8 +3185,7 @@ def save_suite(suite_id):
         abort(409)
     name = request.form.get("name", "").strip()
     description = request.form.get("description", "").strip()
-    refs = [r.strip() for r in
-            request.form.getlist("case_refs") if r.strip()]
+    refs = _posted_repo_refs()
     bindings = GitBinding.query.filter_by(
         project_id=suite.project_id).all()
     binding = bindings[0] if bindings else None
@@ -3736,7 +3764,7 @@ def sync_suite_to_repo(suite_id):
     d = authoring.open_new_draft(
         current_user.username, binding, "suite",
         f"Test Suites/{name}.ts", suite.name, commit=False)
-    refs = [e.case_ref for e in
+    refs = [canonical_repo_path(e.case_ref) for e in
             sorted(suite.entries, key=lambda e: e.order)]
     d.members_json = json.dumps(refs)
     record_audit(current_user.username, "suite.sync_to_repo", suite.id)
@@ -3758,13 +3786,12 @@ def author_new(binding_id):
     PlainForm().validate_on_submit()
     kind = request.form.get("kind", "suite")
     name = request.form.get("name", "").strip() or "New"
-    path = request.form.get("path", "").strip()
+    path = clean_repo_path(request.form.get("path", "")).strip()
     if not path or ".." in path or path.startswith("/"):
         flash("A safe repository-relative path is required.", "error")
         return redirect(url_for(PORTAL_PROJECT_DETAIL,
                               project_id=binding.project_id))
-    refs = [x.strip() for x in
-            request.form.getlist("case_refs") if x.strip()]
+    refs = _posted_repo_refs()
     d = authoring.open_new_draft(current_user.username, binding,
                                  kind, path, name)
     if refs:
@@ -3796,9 +3823,12 @@ def author_item(item_id):
         b = db.session.get(GitBinding, item.binding_id)
         if not (b and b.authoring_writable):
             abort(403)
-        draft = AuthoringDraft.query.filter_by(
-            binding_id=item.binding_id, path=item.path,
-            owner=current_user.username, status="draft").first()
+        item_path = canonical_repo_path(item.path)
+        draft = next(
+            (row for row in AuthoringDraft.query.filter_by(
+                binding_id=item.binding_id, owner=current_user.username,
+                status="draft").all()
+             if canonical_repo_path(row.path) == item_path), None)
         if draft is None:
             draft = authoring.open_draft(current_user.username, item)
     else:
@@ -3808,8 +3838,9 @@ def author_item(item_id):
         b = db.session.get(GitBinding, draft.binding_id)
         item = db.session.get(DiscoveredItem, item_id)
     avail = (gitsync.list_test_cases(b) if draft.kind == "suite"
-             else [i.path for i in DiscoveredItem.query.filter_by(
-                 binding_id=b.id, kind="suite")])
+             else [canonical_repo_path(i.path)
+                   for i in DiscoveredItem.query.filter_by(
+                       binding_id=b.id, kind="suite")])
     return render_template(
         "portal/author_edit.html", item=item, draft=draft, binding=b,
         cases=avail, diff=authoring.draft_diff(draft),
@@ -3823,8 +3854,11 @@ def author_item(item_id):
 
 def _draft_item(draft):
     from ..execution import DiscoveredItem
-    return DiscoveredItem.query.filter_by(
-        binding_id=draft.binding_id, path=draft.path).first()
+    draft_path = canonical_repo_path(draft.path)
+    return next(
+        (item for item in DiscoveredItem.query.filter_by(
+            binding_id=draft.binding_id).all()
+         if canonical_repo_path(item.path) == draft_path), None)
 
 
 def _author_member_base(cfg, draft, index, ref):
@@ -3888,8 +3922,7 @@ def author_save(draft_id):
         abort(404)
     _project_or_404(draft.project_id)
     PlainForm().validate_on_submit()
-    refs = [x.strip() for x in request.form.getlist("case_refs")
-            if x.strip()]
+    refs = _posted_repo_refs()
     draft.members_json = json.dumps(
         refs if draft.kind == "collection"
         else list(dict.fromkeys(refs)))
@@ -4390,7 +4423,7 @@ def _latest_release_executions_by_config(runs):
     latest_by_path = {}
     for execution in runs:
         source = execution.snapshot().get("source_target", {})
-        target = source.get("path", "")
+        target = canonical_repo_path(source.get("path", ""))
         key = (target, source.get("kind", ""), source.get("binding_id", ""),
                _execution_config_key(execution))
         if target and key not in latest_by_path:
@@ -4407,8 +4440,11 @@ def _release_scope_rows(items, latest_by_path):
         source = (db.session.get(DiscoveredItem, item.source_item_id)
                   if item.source_item_id else None)
         missing = source is None and item.source_item_id
-        latest = next((execution for (target, _kind, _binding, _config), execution
-                       in latest_by_path.items() if target == item.path), None)
+        item_path = canonical_repo_path(item.path)
+        latest = next(
+            (execution for (target, _kind, _binding, _config), execution
+             in latest_by_path.items()
+             if canonical_repo_path(target) == item_path), None)
         if missing:
             unavailable += 1
             state = "unavailable — definition removed from repository"
@@ -4524,7 +4560,8 @@ def _release_export(release, items, binding=None):
         "end_date": (release.end_date.isoformat()
                      if release.end_date else None),
         "binding": binding.name if binding else "",
-        "scope": [{"kind": i.kind, "path": i.path} for i in items]}
+        "scope": [{"kind": i.kind,
+                   "path": canonical_repo_path(i.path)} for i in items]}
 
 
 def _release_sync_sig(release, items, binding, path, base=""):
@@ -4562,8 +4599,8 @@ def release_sync_preview(release_id):
                               release_id=release.id))
     export = _release_export(release, items, binding)
     slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", release.name)
-    path = (release.sync_path or
-            f"TestOrchestration/release/{slug}.json")
+    path = canonical_repo_path(
+        release.sync_path or f"TestOrchestration/release/{slug}.json")
     base = ""
     if binding and binding.worktree_path:
         try:
@@ -4603,8 +4640,8 @@ def release_sync(release_id):
     items = ReleaseItem.query.filter_by(release_id=release.id).all()
     export = _release_export(release, items, binding)
     slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", release.name)
-    path = (release.sync_path or
-            f"TestOrchestration/release/{slug}.json")
+    path = canonical_repo_path(
+        release.sync_path or f"TestOrchestration/release/{slug}.json")
     if request.form.get("sig") != _release_sync_sig(
             release, items, binding, path,
             request.form.get("base", "")):
@@ -4645,11 +4682,13 @@ def release_scope_add(release_id):
     item_id = request.form.get("item_id", "")
     item = db.session.get(DiscoveredItem, item_id)
     if item and item.kind in ("suite", "collection"):
-        if not ReleaseItem.query.filter_by(
-                release_id=release.id, path=item.path).first():
+        item_path = canonical_repo_path(item.path)
+        existing = ReleaseItem.query.filter_by(release_id=release.id).all()
+        if not any(canonical_repo_path(row.path) == item_path
+                   for row in existing):
             db.session.add(ReleaseItem(
                 release_id=release.id, kind=item.kind,
-                path=item.path, source_item_id=item.id))
+                path=item_path, source_item_id=item.id))
             release.sync_dirty = True
             db.session.commit()
     return redirect(url_for(PORTAL_RELEASE_DETAIL,
@@ -5744,7 +5783,8 @@ def _schedule_targets_from_refs(project, refs, target_kind, item_fw):
         elif error == "bad-kind":
             bad_kind.append(item.path)
         else:
-            targets.append({"kind": item.kind, "path": item.path,
+            targets.append({"kind": item.kind,
+                            "path": canonical_repo_path(item.path),
                             "source_item_id": item.id,
                             "binding_id": item.binding_id})
             if not item_fw or item_fw == "katalon":
@@ -5991,7 +6031,7 @@ def _schedule_target(ref, sched):
         db.session.rollback()
         return None, redirect(url_for(PORTAL_PROJECT_DETAIL,
                                       project_id=sched.project_id))
-    return {"kind": item.kind, "path": item.path,
+    return {"kind": item.kind, "path": canonical_repo_path(item.path),
             "source_item_id": item.id,
             "binding_id": item.binding_id}, None
 
@@ -6234,7 +6274,8 @@ def import_preview(project_id):
         session = importer.create_preview(
             project, binding,
             request.form.get("revision", "").strip(),
-            request.form.get("result_dir", "").strip(),
+            clean_repo_path(request.form.get("result_dir", ""),
+                            strip_slashes=True),
             current_user.username, commit=False)
     except importer.ImportFailure as exc:
         flash(str(exc), "error")

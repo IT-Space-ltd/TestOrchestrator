@@ -8,6 +8,7 @@ test-level items are candidates only."""
 import re
 from .base import (Item, Result, glob_match, iter_files,
                    read_text_bounded, rel_posix, setting)
+from ..repo_paths import canonical_repo_path
 from .cypress import _literal
 
 KIND = "playwright"
@@ -38,7 +39,7 @@ def _read_config(base, cfg_rel, warnings):
     for path in candidates:
         if path.is_file():
             return (read_text_bounded(path, warnings, path.name),
-                    str(path.relative_to(base)))
+                    rel_posix(path, base))
     return None, ""
 
 
@@ -82,7 +83,7 @@ def _scan_spec_root(rd, base, match, ignore, projects, res):
         matched = True
         res.items.append(Item(
             kind="suite", path=rel, name=path.stem,
-            parent=str(path.parent.relative_to(base)),
+            parent=rel_posix(path.parent, base),
             node_id=rel, granularity="file", selectable=True,
             members=projects,
             tags=("projects:" + ",".join(projects)
@@ -105,7 +106,7 @@ def _scan_specs(base, roots, match, ignore, projects, res):
 def parse(ctx) -> Result:
     res = Result(method="static")
     base = ctx.base
-    cfg_rel = ctx.fp.config_file
+    cfg_rel = canonical_repo_path(ctx.fp.config_file)
     cfg_text, cfg_src = _read_config(base, cfg_rel, res.warnings)
     test_dir, match, match_src, ignore, projects = _apply_config(
         cfg_text, cfg_src, ctx.fp.include(), ctx.fp.exclude(), res)

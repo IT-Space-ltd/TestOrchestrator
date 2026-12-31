@@ -24,6 +24,8 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..repo_paths import canonical_repo_path, repo_rel_posix
+
 MAX_FILE = 512 * 1024
 MAX_FILES = 5000
 MAX_ITEMS = 10000
@@ -78,13 +80,12 @@ class ContainmentError(Exception):
 
 
 def rel_posix(path: Path, base: Path) -> str:
-    return path.relative_to(base).as_posix()
+    return repo_rel_posix(path, base)
 
 
 def safe_under(child: Path, base: Path) -> bool:
     try:
-        child.resolve().is_relative_to(base.resolve())
-        return True
+        return child.resolve().is_relative_to(base.resolve())
     except Exception:
         return False
 
@@ -170,9 +171,9 @@ def fingerprint(fp) -> str:
     git SHA. Includes config-file CONTENT so edited configs restamp."""
     cfg = {
         "framework": fp.framework,
-        "project_root": fp.project_root,
-        "workdir": fp.workdir,
-        "config_file": fp.config_file,
+        "project_root": canonical_repo_path(fp.project_root),
+        "workdir": canonical_repo_path(fp.workdir),
+        "config_file": canonical_repo_path(fp.config_file),
         "test_roots": fp.test_roots(),
         "include": fp.include(),
         "exclude": fp.exclude(),

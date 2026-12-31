@@ -25,7 +25,7 @@ approval gate and worker isolation exist for.
 PYTEST_COLLECT = r'''
 """pytest/pytest-bdd native collector — emits the collected item
 list with EXACT node IDs (param IDs resolved by pytest itself)."""
-import json, sys
+import json, os, sys
 from pathlib import Path
 
 import pytest
@@ -54,9 +54,10 @@ class _Collect:
                                                        None)
             try:
                 path = str(path.relative_to(
-                    session.config.rootpath)) if path else ""
+                    session.config.rootpath)).replace(os.sep, "/") \
+                    if path else ""
             except Exception:
-                path = str(path or "")
+                path = str(path or "").replace(os.sep, "/")
             cls = ""
             if it.cls is not None:
                 cls = it.cls.__name__

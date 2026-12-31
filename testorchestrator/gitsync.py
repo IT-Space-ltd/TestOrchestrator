@@ -23,6 +23,7 @@ from pathlib import Path
 
 from . import git_backend
 from . import settings as settings_mod
+from .repo_paths import canonical_repo_path, repo_rel_posix
 from .execution import Execution, GitBinding, utcnow
 from .extensions import db
 
@@ -115,11 +116,11 @@ def list_test_cases(binding: GitBinding) -> list:
         return []
     base = Path(binding.worktree_path)
     if binding.subdirectory:
-        base = base / binding.subdirectory
+        base = base / canonical_repo_path(binding.subdirectory)
     cases_dir = base / "Test Cases"
     root = cases_dir if cases_dir.exists() else base
     return sorted(
-        str(p.relative_to(base)) for p in root.rglob("*")
+        repo_rel_posix(p, base) for p in root.rglob("*")
         if p.is_file() and not p.name.startswith(".")
     )
 
@@ -129,12 +130,12 @@ def list_test_suites(binding: GitBinding) -> list:
         return []
     base = Path(binding.worktree_path)
     if binding.subdirectory:
-        base = base / binding.subdirectory
+        base = base / canonical_repo_path(binding.subdirectory)
     suites_dir = base / "Test Suites"
     if not suites_dir.exists():
         return []
     return sorted(
-        str(p.relative_to(base)) for p in suites_dir.rglob("*.ts")
+        repo_rel_posix(p, base) for p in suites_dir.rglob("*.ts")
         if p.is_file()
     )
 
@@ -412,6 +413,13 @@ def _apply_removal_policy(rows, sha: str) -> dict:
     return out
 
 
+def _reconcile_key(row, key_fields):
+    return tuple(
+        canonical_repo_path(getattr(row, f) or "") if f == "path"
+        else (getattr(row, f) or "")
+        for f in key_fields)
+
+
 def _reconcile_scope(_binding, scope_rows, new_items, sha: str,
                      key_fields) -> dict:
     """Key-based reconciliation within one discovery scope: unchanged
@@ -421,13 +429,12 @@ def _reconcile_scope(_binding, scope_rows, new_items, sha: str,
     given scope — one framework's discovery cannot delete another's."""
     existing = {}
     for row in scope_rows:
-        key = tuple(getattr(row, f) or "" for f in key_fields)
-        existing[key] = row
+        existing[_reconcile_key(row, key_fields)] = row
     seen = set()
     added = kept = 0
     rows = []
     for it in new_items:
-        key = tuple(getattr(it, f) or "" for f in key_fields)
+        key = _reconcile_key(it, key_fields)
         seen.add(key)
         row = existing.get(key)
         if row is None:
@@ -464,7 +471,7 @@ def _katalon_project_root(base):
         raise SyncError("no Katalon .prj file found under the bound path "
                         "— not a Katalon project root")
     if len(projects) > 1:
-        names = [str(path.relative_to(base)) for path in projects]
+        names = [repo_rel_posix(path, base) for path in projects]
         raise SyncError("multiple .prj files — select one explicitly: "
                         + ", ".join(names[:5]))
     return projects[0].parent
@@ -473,7 +480,8 @@ def _katalon_project_root(base):
 def _inside_base(path, base, base_resolved, out):
     if path.resolve().is_relative_to(base_resolved):
         return True
-    out["warnings"].append(f"{path.relative_to(base)}: symlink escape skipped")
+    out["warnings"].append(
+        f"{repo_rel_posix(path, base)}: symlink escape skipped")
     return False
 
 
@@ -486,8 +494,8 @@ def _discover_case_items(binding, sha, root, base, base_resolved, item_type, out
             continue
         items.append(item_type(
             binding_id=binding.id, project_id=binding.project_id,
-            sha=sha, kind="case", path=str(path.relative_to(root)),
-            name=path.stem, parent=str(path.parent.relative_to(root))))
+            sha=sha, kind="case", path=repo_rel_posix(path, root),
+            name=path.stem, parent=repo_rel_posix(path.parent, root)))
     return items
 
 
@@ -500,7 +508,7 @@ def _suite_xml_details(path, root_tag, kind, warn):
     try:
         root = ET.parse(str(path)).getroot()
         if kind == "suite":
-            members = [node.text.strip() for node in
+            members = [canonical_repo_path(node.text.strip()) for node in
                        root.findall(".//testCaseLink/testCaseId")
                        if node.text]
             explicit = bool(root.findall(".//testCaseRunType"))
@@ -509,7 +517,7 @@ def _suite_xml_details(path, root_tag, kind, warn):
             if name_hint and not explicit:
                 warn = (warn or "") + " name suggests dynamic (unverified)"
         else:
-            members = [node.text.strip() for node in
+            members = [canonical_repo_path(node.text.strip()) for node in
                        root.findall(".//TestSuiteRunConfiguration"
                                     "/testSuiteEntity") if node.text]
     except Exception:
@@ -526,7 +534,7 @@ def _discover_suite_items(binding, sha, root, base, base_resolved,
     for path in paths:
         if not _inside_base(path, base, base_resolved, out):
             continue
-        rel = str(path.relative_to(root))
+        rel = repo_rel_posix(path, root)
         root_tag, warn = _xml_root(path)
         if warn:
             out["warnings"].append(f"{rel}: {warn}")
@@ -537,7 +545,7 @@ def _discover_suite_items(binding, sha, root, base, base_resolved,
         items.append(item_type(
             binding_id=binding.id, project_id=binding.project_id,
             sha=sha, kind=kind, path=rel, name=path.stem,
-            parent=str(path.parent.relative_to(root)), dynamic=dynamic,
+            parent=repo_rel_posix(path.parent, root), dynamic=dynamic,
             members_json=json.dumps(members), warnings=(warn or "")))
         out["suites" if kind == "suite" else "collections"] += 1
     return items
@@ -553,7 +561,7 @@ def _discover_profile_items(binding, sha, root, base, base_resolved,
             continue
         items.append(item_type(
             binding_id=binding.id, project_id=binding.project_id,
-            sha=sha, kind="profile", path=str(path.relative_to(root)),
+            sha=sha, kind="profile", path=repo_rel_posix(path, root),
             name=path.stem))
         out["profiles"] += 1
     return items
@@ -587,7 +595,7 @@ def _persist_project_inventory(binding, sha, root, base, items, out):
     binding.discovery_status = "ok" if items else "none"
     binding.discovery_error = ""
     binding.discovery_at = utcnow()
-    binding.project_root = str(root.relative_to(base)) or "."
+    binding.project_root = repo_rel_posix(root, base) or "."
     db.session.commit()
     return out
 
@@ -601,7 +609,7 @@ def discover_project(binding, sha: str = "") -> dict:
     try:
         base = Path(binding.worktree_path or "")
         if binding.subdirectory:
-            base = base / binding.subdirectory
+            base = base / canonical_repo_path(binding.subdirectory)
         if not base.is_dir():
             raise SyncError("bound worktree/subdirectory missing")
         root = _katalon_project_root(base)
@@ -656,14 +664,15 @@ def sync_framework_project(fp, binding, sha: str = "", *,
             out["error"] = fp.discovery_error
             return out
 
-        existing = {(_i.kind, _i.path, _i.name,
+        existing = {(_i.kind, canonical_repo_path(_i.path), _i.name,
                      _i.granularity): _i for _i in
                     DiscoveredItem.query.filter_by(
                         framework_project_id=fp.id)}
         seen = set()
         rows = []
         for it in res.items:
-            key = (it.kind, it.path, it.name, it.granularity)
+            key = (it.kind, canonical_repo_path(it.path), it.name,
+                   it.granularity)
             seen.add(key)
             row = existing.get(key)
             if row is None:
@@ -675,8 +684,9 @@ def sync_framework_project(fp, binding, sha: str = "", *,
                 out["added"] += 1
             else:
                 out["kept"] += 1
-            row.path, row.name = it.path, it.name
-            row.parent = it.parent
+            row.path = canonical_repo_path(it.path)
+            row.name = it.name
+            row.parent = canonical_repo_path(it.parent)
             row.node_id = it.node_id
             row.granularity = it.granularity
             row.selectable = it.selectable
@@ -764,19 +774,64 @@ def request_native_collection(fp, binding, runtime,
 
 
 def _native_project_prefix(fp):
-    roots = [str(root).strip("/") for root in (fp.test_roots() or [])]
+    roots = [canonical_repo_path(root).strip("/")
+             for root in (fp.test_roots() or [])]
     return next((root for root in roots if root and root != "."), "")
 
 
-def _prefix_native_items(items, fp_root):
-    if not fp_root:
-        return
+def _canonical_native_node_id(node_id: str, raw_path: str,
+                              framework: str) -> str:
+    """Canonicalize only the repository-path portion of a native node ID.
+
+    Node IDs are executable selectors, not plain paths: pytest appends
+    ``::test`` selectors, behave appends ``:line``, gtest appends
+    ``||Suite.Test``, and several frameworks use test titles instead.
+    Test-name text is never separator-normalized.
+    """
+    if not node_id:
+        return ""
+    if framework in ("pytest", "pytest-bdd", "playwright-pytest"):
+        head, sep, tail = node_id.partition("::")
+        if sep:
+            return canonical_repo_path(head) + sep + tail
+    elif framework == "behave":
+        head, sep, tail = node_id.rpartition(":")
+        if sep and tail.isdigit():
+            return canonical_repo_path(head) + sep + tail
+    elif framework == "gtest":
+        exe, sep, test_name = node_id.partition("||")
+        if sep:
+            return canonical_repo_path(exe) + sep + test_name
+    if raw_path and canonical_repo_path(node_id) == \
+            canonical_repo_path(raw_path):
+        return canonical_repo_path(node_id)
+    return node_id
+
+
+def _canonicalize_native_item(item, framework):
+    raw_path = item.get("path") or ""
+    item["node_id"] = _canonical_native_node_id(
+        item.get("node_id") or "", raw_path, framework)
+    for key in ("path", "parent2"):
+        item[key] = canonical_repo_path(item.get(key) or "").strip()
+
+
+def _prefix_native_value(value, fp_root):
+    if not value or value == fp_root or value.startswith(fp_root + "/"):
+        return value
+    return fp_root + "/" + value
+
+
+def _prefix_native_item(item, fp_root):
+    for key in ("path", "parent2"):
+        item[key] = _prefix_native_value(item.get(key) or "", fp_root)
+
+
+def _prefix_native_items(items, fp, fp_root):
     for item in items:
-        for key in ("path", "parent2"):
-            value = (item.get(key) or "").strip()
-            if value and value != fp_root and \
-                    not value.startswith(fp_root + "/"):
-                item[key] = fp_root + "/" + value
+        _canonicalize_native_item(item, fp.framework or "")
+        if fp_root:
+            _prefix_native_item(item, fp_root)
 
 
 def _untrusted_collection_result(fp, warnings, complete, outcome_rc):
@@ -798,12 +853,13 @@ def _untrusted_collection_result(fp, warnings, complete, outcome_rc):
 
 
 def _native_item_key(item):
-    return (item.get("kind", ""), item.get("path", ""),
+    return (item.get("kind", ""),
+            canonical_repo_path(item.get("path", "")),
             item.get("name", ""))
 
 
 def _merge_native_item(row, item, fp, sha):
-    row.path = item.get("path", "")
+    row.path = canonical_repo_path(item.get("path", ""))
     row.name = item.get("name", "")
     row.parent = item.get("parent", "") or ""
     row.node_id = item.get("node_id", "") or ""
@@ -865,7 +921,7 @@ def apply_native_inventory(ex, collect_path, outcome_rc=None) -> dict:
     warnings = doc.get("warnings") or []
     complete = doc.get("complete") is True
     untrusted = (not complete) or outcome_rc not in (0, None)
-    _prefix_native_items(items, _native_project_prefix(fp))
+    _prefix_native_items(items, fp, _native_project_prefix(fp))
     if doc.get("noop"):
         fp.discovery_warnings_json = json.dumps(warnings)[:4096]
         db.session.commit()
@@ -876,8 +932,8 @@ def apply_native_inventory(ex, collect_path, outcome_rc=None) -> dict:
                                             outcome_rc)
     sha = ex.source_sha or ""
     fp.discovery_fingerprint = fingerprint(fp)
-    existing = {(item.kind, item.path, item.name): item for item in
-                DiscoveredItem.query.filter_by(
+    existing = {(item.kind, canonical_repo_path(item.path), item.name): item
+                for item in DiscoveredItem.query.filter_by(
                     framework_project_id=fp.id)}
     added, upgraded = _merge_native_items(items, existing, fp, sha,
                                           DiscoveredItem)
@@ -1165,7 +1221,8 @@ def parse_collection_detail(ts_file):
             return el.text.strip() if el is not None and el.text else None
         ref = t("testSuiteEntity")
         if ref:
-            members.append({"ref": ref, "runEnabled": t("runEnabled"),
+            members.append({"ref": canonical_repo_path(ref),
+                            "runEnabled": t("runEnabled"),
                             "profileName": t("profileName"),
                             "runConfigurationId": t("runConfigurationId"),
                             "runWith": t("runWith")})

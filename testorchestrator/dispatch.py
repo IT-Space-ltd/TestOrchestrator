@@ -32,6 +32,8 @@ from . import settings as settings_mod
 from .adapters import kre as kre_adapter
 from .adapters import (behavefw, brunofw, gtestfw, nodefw, postmanfw,
                        pytestfw, robotfw)
+from .repo_paths import (canonical_repo_path,
+                         repo_path_spellings, repo_rel_posix)
 
 EXECUTION_BUILDBOT_DISPATCHED = 'execution.buildbot_dispatched'
 EXECUTION_BUILDBOT_ADOPTED = 'execution.buildbot_adopted'
@@ -383,8 +385,10 @@ def create_execution(username: str, suite: Suite | None = None,  # NOSONAR — s
         eff_binding = binding
         if eff_binding is None and getattr(source_item, "binding_id", ""):
             eff_binding = db.session.get(GitBinding, source_item.binding_id)
-        sub = (eff_binding.subdirectory or "").strip("/") \
+        sub = canonical_repo_path(
+            eff_binding.subdirectory or "").strip("/") \
             if eff_binding is not None else ""
+        suite_path = canonical_repo_path(suite_path or "")
         if sub and suite_path:
             sp = suite_path.strip("/")
             if sp == sub:
@@ -447,10 +451,12 @@ def create_execution(username: str, suite: Suite | None = None,  # NOSONAR — s
                 # scenarios simply have no node ID and stay unrun,
                 # which keeps negative selection intact.
                 from .execution import DiscoveredItem
-                nids = [r.node_id for r in DiscoveredItem.query.filter_by(
+                scenario_rows = DiscoveredItem.query.filter_by(
                     framework_project_id=source_item.framework_project_id,
-                    path=source_item.path, granularity="scenario",
-                    selectable=True).all() if r.node_id]
+                    granularity="scenario", selectable=True).filter(
+                    DiscoveredItem.path.in_(repo_path_spellings(
+                        source_item.path or ""))).all()
+                nids = [r.node_id for r in scenario_rows if r.node_id]
                 if not nids:
                     raise DispatchError(
                         "pytest-bdd feature has no exact @scenario "
@@ -512,7 +518,7 @@ def create_execution(username: str, suite: Suite | None = None,  # NOSONAR — s
             "binding_id": source_item.binding_id,
             "item_id": source_item.id,
             "kind": source_item.kind,
-            "path": source_item.path,
+            "path": canonical_repo_path(source_item.path or ""),
             "name": source_item.name,
             "sha": source_item.sha,
             "framework": source_item.framework,
@@ -528,7 +534,7 @@ def create_execution(username: str, suite: Suite | None = None,  # NOSONAR — s
         "entries": ([
             {
                 "order": e.order,
-                "case_ref": e.case_ref,
+                "case_ref": canonical_repo_path(e.case_ref),
                 "enabled": e.enabled,
                 "config": json.loads(e.config_json or "{}"),
             }
@@ -552,7 +558,8 @@ def create_execution(username: str, suite: Suite | None = None,  # NOSONAR — s
             "requested_runner": str(rc.get("runner_id") or "")[:32],
             "requested_runtime": str(rc.get("runtime_id") or "")[:32],
             "collection": bool(rc.get("collection")),
-            "suite_path": str(rc.get("suite_path") or "")[:512],
+            "suite_path": canonical_repo_path(
+                str(rc.get("suite_path") or ""))[:512],
             # Robot Framework selection knobs (kind=robot only —
             # ignored by other runtime kinds).
             "robot_suite": str(rc.get("robot_suite") or "")[:256],
@@ -573,7 +580,8 @@ def create_execution(username: str, suite: Suite | None = None,  # NOSONAR — s
             "behave_targets": [str(x)[:512]
                                for x in list(rc.get("behave_targets")
                                              or [])[:256]],
-            "spec": str(rc.get("spec") or "")[:512],
+            "spec": canonical_repo_path(
+                str(rc.get("spec") or ""))[:512],
             # jest: multi-project selection + natively-validated
             # -t pattern; gtest: configured build/drive settings.
             "projects": [str(x)[:64]
@@ -587,21 +595,23 @@ def create_execution(username: str, suite: Suite | None = None,  # NOSONAR — s
             # postman: engine settings resolved from the framework
             # project; collection/folder from the selected item.
             "postman_collection":
-                str(rc.get("postman_collection") or "")[:512],
+                canonical_repo_path(
+                    str(rc.get("postman_collection") or ""))[:512],
             "postman_folder":
                 str(rc.get("postman_folder") or "")[:512],
             "postman_format":
                 str(rc.get("postman_format") or "")[:16],
-            "postman_paths": [str(x)[:512] for x in
-                              list(rc.get("postman_paths") or [])
+            "postman_paths": [canonical_repo_path(str(x))[:512]
+                              for x in list(rc.get("postman_paths") or [])
                               [:128]],
             "postman": {str(k)[:32]: v for k, v in
                         dict(rc.get("postman") or {}).items()},
             # bruno: collection root + ordered collection-relative
             # paths + explicit recursion + engine settings.
             "bruno_collection":
-                str(rc.get("bruno_collection") or "")[:512],
-            "bruno_paths": [str(x)[:512]
+                canonical_repo_path(
+                    str(rc.get("bruno_collection") or ""))[:512],
+            "bruno_paths": [canonical_repo_path(str(x))[:512]
                             for x in list(rc.get("bruno_paths") or [])
                             [:128]],
             "bruno_recurse": bool(rc.get("bruno_recurse")),
@@ -619,7 +629,7 @@ def create_execution(username: str, suite: Suite | None = None,  # NOSONAR — s
             # the originating framework project.
             "native_collect": bool(rc.get("native_collect")),
             "fp_id": str(rc.get("fp_id") or "")[:32],
-            "collect_roots": [str(x)[:256]
+            "collect_roots": [canonical_repo_path(str(x))[:256]
                               for x in list(rc.get("collect_roots")
                                             or [])[:32]],
             # Running-time limit in seconds (process-launch clock,
@@ -836,7 +846,7 @@ _UNIT_TERMINAL = (ExecutionState.COMPLETED, ExecutionState.FAILED,
 def _cypress_discovery_base(binding):
     base = Path(binding.worktree_path or "")
     if binding.subdirectory:
-        base = base / binding.subdirectory
+        base = base / canonical_repo_path(binding.subdirectory)
     if not base.is_dir():
         raise DispatchError(
             "bound worktree is missing — sync the binding before "
@@ -889,9 +899,9 @@ def _cypress_match(fnmatch, rel: str, glob_pat: str) -> bool:
 
 
 def _cypress_candidate_specs(base, pat, fnmatch):
-    return sorted(str(p.relative_to(base)) for p in base.glob(
+    return sorted(repo_rel_posix(p, base) for p in base.glob(
         "**/*") if p.is_file() and _cypress_match(
-            fnmatch, str(p.relative_to(base)), pat)
+            fnmatch, repo_rel_posix(p, base), pat)
         and not any(part.startswith(".") for part in
                     p.relative_to(base).parts))
 
@@ -2495,7 +2505,7 @@ def _resolve_source(ex: Execution) -> Path:
         if binding and binding.worktree_path:
             base = Path(binding.worktree_path)
             if binding.subdirectory:
-                base = base / binding.subdirectory
+                base = base / canonical_repo_path(binding.subdirectory)
             return base
     return Path(ex.workspace_path or "/nonexistent")
 
@@ -2506,9 +2516,9 @@ def _snapshot_suite_path(ex: Execution) -> str:
     # suite-list semantics).
     rc = ex.snapshot().get("run_config") or {}
     if rc.get("suite_path"):
-        return rc["suite_path"]
+        return canonical_repo_path(rc["suite_path"])
     entries = [e for e in ex.snapshot().get("entries", []) if e.get("enabled")]
-    first = entries[0]["case_ref"] if entries else ""
+    first = canonical_repo_path(entries[0]["case_ref"]) if entries else ""
     return first or "Test Suites/suite"
 
 
@@ -3783,7 +3793,7 @@ def _fp_project_root(rc: dict, st: dict) -> str:
             fp = db.session.get(_FP, _it.framework_project_id)
     if fp is None:
         return ""
-    return (fp.project_root or "").strip("/")
+    return canonical_repo_path(fp.project_root or "").strip("/")
 
 
 def _submit_buildbot_spec(ctx, spec, builder: str,
@@ -3835,16 +3845,18 @@ def _node_project_test_root(rc, st) -> str:
                 _it, "framework_project_id", ""):
             _fp = db.session.get(_FP, _it.framework_project_id)
     if _fp is not None:
-        fp_root = (_fp.project_root or "").strip("/")
+        fp_root = canonical_repo_path(_fp.project_root or "").strip("/")
         if fp_root:
             return fp_root
-        _roots = [str(r).strip("/") for r in (_fp.test_roots() or [])]
+        _roots = [canonical_repo_path(r).strip("/")
+                  for r in (_fp.test_roots() or [])]
         fp_root = next((r for r in _roots if r and r != "."), "")
     return fp_root
 
 
 def _rebase_node_path(fp_root: str, path: str) -> str:
-    path = (path or "").strip()
+    fp_root = canonical_repo_path(fp_root or "").strip("/")
+    path = canonical_repo_path(path or "").strip()
     if fp_root and path == fp_root:
         return ""
     if fp_root and path.startswith(fp_root + "/"):
@@ -3905,9 +3917,9 @@ def _node_project_base(ex: Execution, fp_root: str):
         if ex.binding_id else None
     base = Path(binding.worktree_path or "") if binding else None
     if binding is not None and binding.subdirectory:
-        base = base / binding.subdirectory
+        base = base / canonical_repo_path(binding.subdirectory)
     if fp_root:
-        base = base / fp_root
+        base = base / canonical_repo_path(fp_root)
     return binding, base
 
 

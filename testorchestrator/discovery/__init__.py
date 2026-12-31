@@ -9,6 +9,7 @@ from . import (behave, bruno, cypress, gtest, jest, katalon,
                playwright, postman, pytestbdd, pytestdisc, robot)
 from .base import (ADAPTER_VERSION, ContainmentError, Item, Result,
                    fingerprint, safe_under, setting)
+from ..repo_paths import canonical_repo_path
 
 FRAMEWORKS = {
     "katalon": katalon,
@@ -54,9 +55,9 @@ def resolve_base(binding, fp) -> Path:
     """worktree + subdirectory + project_root — containment-checked
     so a configured root cannot escape the checkout."""
     wt = Path(binding.worktree_path)
-    base = wt / (binding.subdirectory or "")
+    base = wt / canonical_repo_path(binding.subdirectory or "")
     if fp.project_root:
-        base = base / fp.project_root
+        base = base / canonical_repo_path(fp.project_root)
     base = base.resolve()
     if not safe_under(base, wt):
         raise ContainmentError(

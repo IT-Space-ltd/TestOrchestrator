@@ -13,6 +13,7 @@ from xml.etree import ElementTree as etree
 from . import git_backend
 from .execution import AuthoringDraft, DiscoveredItem, GitBinding
 from .extensions import db
+from .repo_paths import canonical_repo_path
 
 
 def _authoring_wt(binding_id: str) -> Path:
@@ -41,7 +42,7 @@ def _member_config(parent, ref_name, cfg_names):
     for e in parent.iter():
         ln = _ln(e)
         if ln == ref_name:
-            ref = e.text or ""
+            ref = canonical_repo_path(e.text or "")
         elif ln in cfg_names:
             mc[ln] = (e.text or "").strip()
     return ref, mc
@@ -167,6 +168,7 @@ def write_ts_members(path: Path, parsed: dict, members: list,
                      name: str = "") -> None:
     """Replace ONLY the member list in the parsed tree — other nodes,
     attrs, comments, namespaces pass through untouched."""
+    members = [canonical_repo_path(member) for member in members]
     tree = parsed["_tree"]
     root = tree.getroot()
     kind = parsed["kind"]
@@ -199,13 +201,17 @@ def write_ts_members(path: Path, parsed: dict, members: list,
                encoding="UTF-8")
 
 
+def _repo_file(root: Path, repo_path: str) -> Path:
+    return root / canonical_repo_path(repo_path)
+
+
 def open_draft(username: str, item: DiscoveredItem) -> AuthoringDraft:
     """Open a user-owned draft of a discovered suite/collection —
     isolated per owner; base revision recorded."""
     b = db.session.get(GitBinding, item.binding_id)
-    src = (Path(b.worktree_path) / item.path
+    src = (_repo_file(Path(b.worktree_path), item.path)
            if b and b.worktree_path
-           else _authoring_wt(b.id) / item.path)
+           else _repo_file(_authoring_wt(b.id), item.path))
     parsed = parse_ts(src) if src.exists() else {}
     # base_sha must be the actual remote head at draft-open — the
     # discovery marker (item.sha) is not a commit SHA and would
@@ -219,10 +225,11 @@ def open_draft(username: str, item: DiscoveredItem) -> AuthoringDraft:
             base = ""
     d = AuthoringDraft(
         binding_id=item.binding_id, project_id=item.project_id,
-        owner=username, kind=item.kind, path=item.path,
+        owner=username, kind=item.kind, path=canonical_repo_path(item.path),
         base_sha=base or item.sha, name=item.name,
-        members_json=json.dumps(
-            parsed.get("members") or item.members() or []),
+        members_json=json.dumps([
+            canonical_repo_path(member)
+            for member in (parsed.get("members") or item.members() or [])]),
         settings_json=json.dumps(parsed.get("settings", {})),
         member_cfg_json=json.dumps(parsed.get("member_cfg", {})))
     db.session.add(d)
@@ -233,7 +240,7 @@ def open_draft(username: str, item: DiscoveredItem) -> AuthoringDraft:
 def draft_diff(draft: AuthoringDraft) -> str:
     """Changed members diff for review — approval binds to this."""
     wt = _authoring_wt(draft.binding_id)
-    f = wt / draft.path
+    f = _repo_file(wt, draft.path)
     parsed = parse_ts(f) if f.exists() else {"members": []}
     old = parsed.get("members", [])
     new = draft.members()
@@ -289,7 +296,7 @@ def publish_draft(draft: AuthoringDraft,
         return {"error": ("upstream advanced since the draft's base "
                           "revision — resolve before publish"),
                 "head": head, "base": draft.base_sha}
-    f = wt / draft.path
+    f = _repo_file(wt, draft.path)
     if not f.exists():
         # NEW artifact — author the template then apply members
         write_new_ts(f, draft.kind, draft.name,
@@ -353,7 +360,8 @@ def open_new_draft(username: str, binding: GitBinding,
     template on publish."""
     d = AuthoringDraft(binding_id=binding.id,
                        project_id=binding.project_id, owner=username,
-                       kind=kind, path=path, base_sha="",
+                       kind=kind, path=canonical_repo_path(path),
+                       base_sha="",
                        name=name, members_json="[]")
     db.session.add(d)
     if commit:
@@ -365,6 +373,7 @@ def write_new_ts(path: Path, kind: str, name: str,
                  members: list) -> None:
     """Author a fresh .ts artifact — template-based, members
     inserted into the right container."""
+    members = [canonical_repo_path(member) for member in members]
     body = "".join(
         f"<testCaseLink><testCaseId>{m}</testCaseId></testCaseLink>"
         if kind == "suite" else

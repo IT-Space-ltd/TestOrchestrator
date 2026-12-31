@@ -65,7 +65,7 @@ def _parse_feature_file(p, base, rel, res):
     res.items.append(Item(
         kind="suite", path=rel,
         name=feat["title"] or p.stem,
-        parent=str(p.parent.relative_to(base)),
+        parent=rel_posix(p.parent, base),
         node_id=rel, granularity="file", selectable=True,
         tags=",".join(feat["tags"])))
     for sc in feat["scenarios"]:

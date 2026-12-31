@@ -159,7 +159,7 @@ def _bru_file_item(path, rel, in_col, rd, colname, res):
         return
     res.items.append(Item(
         kind="test", path=rel, name=name or path.stem,
-        parent=str(path.parent.relative_to(rd)),
+        parent=rel_posix(path.parent, rd),
         node_id=in_col, granularity="request",
         selectable=True,
         tags=("in:" + colname +
@@ -179,7 +179,7 @@ def _yaml_file_item(path, rel, in_col, rd, colname, res):
     if yaml_request:
         res.items.append(Item(
             kind="test", path=rel, name=yaml_request[0] or path.stem,
-            parent=str(path.parent.relative_to(rd)),
+            parent=rel_posix(path.parent, rd),
             node_id=in_col, granularity="request",
             selectable=True, tags=f"in:{colname};yaml"))
 

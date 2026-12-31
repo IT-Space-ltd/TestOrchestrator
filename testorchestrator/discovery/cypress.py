@@ -8,6 +8,7 @@ defaults (with source='default', never silent substitution)."""
 import re
 from .base import (Item, Result, glob_match, iter_files,
                    read_text_bounded, rel_posix, setting)
+from ..repo_paths import canonical_repo_path
 
 KIND = "cypress"
 DEFAULT_SPEC = ["cypress/e2e/**/*.cy.{js,jsx,ts,tsx}",
@@ -39,7 +40,7 @@ def _read_config(base, cfg_rel, warnings):
     for path in candidates:
         if path.is_file():
             return (read_text_bounded(path, warnings, path.name),
-                    str(path.relative_to(base)))
+                    rel_posix(path, base))
     return None, ""
 
 
@@ -77,7 +78,7 @@ def _scan_spec_root(rd, base, inc_fns, excl, testing_type, res):
         matched = True
         res.items.append(Item(
             kind="suite", path=rel, name=path.stem,
-            parent=str(path.parent.relative_to(base)),
+            parent=rel_posix(path.parent, base),
             node_id=rel, granularity="file", selectable=True,
             tags=testing_type or "e2e"))
     return matched
@@ -99,7 +100,7 @@ def _scan_specs(ctx, base, spec, excl, testing_type, res):
 def parse(ctx) -> Result:
     res = Result(method="static")
     base = ctx.base
-    cfg_rel = ctx.fp.config_file
+    cfg_rel = canonical_repo_path(ctx.fp.config_file)
     cfg_text, cfg_src = _read_config(base, cfg_rel, res.warnings)
     spec, spec_src, excl, excl_src, testing_type = _apply_config(
         cfg_text, cfg_src, ctx.fp.include(), ctx.fp.exclude(), res)
