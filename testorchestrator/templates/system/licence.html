@@ -8,6 +8,11 @@
 <p class="muted">Licence status is informational only — it does not
    restrict application functionality. When no valid licence is
    recorded, the login page shows "This version is not supported".</p>
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+  <p class="flash flash-{{ category }}" role="alert">{{ message }}</p>
+  {% endfor %}
+{% endwith %}
 <p>Status: <strong>{{ status }}</strong></p>
 {% if best %}
 <p><strong>{{ best.customer }}</strong> — licence {{ best.licence_id }}<br>

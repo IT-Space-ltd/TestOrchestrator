@@ -129,8 +129,13 @@ def stored() -> list[dict]:
         return []
 
 
-def add(code: str) -> tuple[bool, str]:
-    """Validate and persist a pasted code. Returns (ok, message)."""
+def add(code: str, *, actor: str = "licence") -> tuple[bool, str]:
+    """Validate and persist a pasted code. Returns (ok, message).
+
+    The settings row and its audit record share one transaction owned here:
+    audit failure refuses the activation instead of allowing a success
+    message for an uncommitted licence.
+    """
     p = parse(code)
     if isinstance(p, str):
         return False, f"Licence rejected: {p}."
@@ -142,19 +147,33 @@ def add(code: str) -> tuple[bool, str]:
         return True, "That licence is already activated."
     rows.append(lic)
     from . import settings
-    settings.set("licences", json.dumps(rows))
-    _audit(lic)
+    from .extensions import db
+    from .models import commit_audit_records
+    try:
+        settings.set("licences", json.dumps(rows))
+        audit_row = _audit(lic, actor)
+        commit_audit_records([audit_row])
+    except Exception:
+        db.session.rollback()
+        raise
     return True, (f"Licence activated for {lic['customer']} — valid "
                   f"{lic['valid_from'][:10]} to {lic['valid_until'][:10]}.")
 
 
-def _audit(lic):
-    try:
-        from .models import record_audit
-        record_audit("licence", "activated",
-                     f"id={lic['licence_id']} customer={lic['customer']}")
-    except Exception:
-        pass
+def _audit(lic, actor: str):
+    from .audit_catalogue import AUDIT_EVENT_SYSTEM_OPERATION
+    from .audit_foundation import write_audit_record
+    return write_audit_record(
+        actor, "licence.activated",
+        f"licence {lic['licence_id']} activated for {lic['customer']}",
+        event_code=AUDIT_EVENT_SYSTEM_OPERATION,
+        object_type="licence", object_id=lic["licence_id"],
+        changes={
+            "licence_id": {"old": None, "new": lic["licence_id"]},
+            "customer": {"old": None, "new": lic["customer"]},
+            "valid_from": {"old": None, "new": lic["valid_from"]},
+            "valid_until": {"old": None, "new": lic["valid_until"]},
+        })
 
 
 def seed_from_file(path) -> int:
@@ -170,7 +189,13 @@ def seed_from_file(path) -> int:
     except (ValueError, OSError):
         return 0
     from . import settings
-    settings.set('licences', json.dumps(rows))
+    from .extensions import db
+    try:
+        settings.set('licences', json.dumps(rows))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
     return len(rows)
 
 

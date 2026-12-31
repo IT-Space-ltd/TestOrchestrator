@@ -881,6 +881,11 @@
   exposing a separate broken settings page.
 
 ### Fixed
+- **Licence activation persistence.** Cryptographically valid licences added
+  through Admin → Licence are now committed atomically with their audit record
+  before success is shown; audit failure refuses the activation instead of
+  silently losing it. Installer-seeded licence imports are committed as well,
+  and the licence page renders activation outcome messages.
 - **Manual print editions are locale-independent.** The printable manual
   builder now reads UTF-8 manuals and release metadata and writes print HTML
   explicitly as UTF-8, including the PDF-inspection text decode, so manual

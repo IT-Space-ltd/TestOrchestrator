@@ -3487,7 +3487,7 @@ def licence_admin():
     from .. import licensing
     if request.method == "POST":
         code = (request.form.get("licence_code") or "").strip()
-        ok, msg = licensing.add(code)
+        ok, msg = licensing.add(code, actor=current_user.username)
         flash(msg, "info" if ok else "error")
         return redirect(url_for("system.licence_admin"))
     st, best, all_lic = licensing.current_status()

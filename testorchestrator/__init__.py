@@ -183,7 +183,8 @@ def _register_licence_routes(app):
             return "Too many attempts. Try again shortly.", 429
         form = LicenceActivationForm()
         if form.validate_on_submit() and not form.website.data:
-            ok, _msg = licensing.add(form.licence_code.data)
+            ok, _msg = licensing.add(form.licence_code.data,
+                                     actor="licence-activate")
             record_audit("licence-activate",
                          "accepted" if ok else "rejected")
             if ok:

@@ -37,6 +37,16 @@ optional `TO_LICENCE_CODE` and warns — never aborts — on a rejected
 code. Signature verification and stored-row re-verification are
 unchanged; this is separate from KRE licensing, which is untouched.
 
+## Activation persistence
+
+Admin and public activation validate the code before writing anything. An
+accepted activation stores the licence row and its structured audit record in
+one transaction and commits them before reporting success; an audit-write
+failure rolls the activation back instead of showing a false success.
+Installer-seeded licence-file imports own their commit as well. Expired and
+not-yet-valid correctly signed codes are recorded as licence history and then
+classified by the date rules above.
+
 ## Test coverage boundary — production issuer key
 
 Two tests in `tests/test_licence_enforcement.py` are **blocked** under
