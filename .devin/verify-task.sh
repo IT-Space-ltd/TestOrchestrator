@@ -91,8 +91,8 @@ if r.returncode != 0:
 print("migration chain ok")
 PYEOF
 
-# 4. the TM/module/workspace test suite — the project's regression core
-run_step "$PY" -m pytest tests/test_tm_*.py tests/test_modules.py \
+# 4. the TM/module/workspace test suite plus behavioural flows — the project's regression core
+run_step "$PY" -m pytest tests/test_tm_*.py tests/bdd/test_bdd_*.py tests/test_modules.py \
     tests/test_workspaces.py -q || exit 1
 
 # 5. SonarLint language-server static analysis. This is deliberately last:

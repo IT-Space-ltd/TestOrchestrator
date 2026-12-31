@@ -549,6 +549,12 @@
   areas first and defining the pytest-bdd and coverage measurement conventions
   used by the follow-up work.
 
+- **Behavioral test scaffolding and licence regression coverage.** The
+  development test suite now includes pinned coverage and pytest-bdd support
+  with a feature-file layout for server-rendered behavioral flows. The first
+  licence-administration flow covers valid, expired, future and tampered
+  activation outcomes, restart persistence and audit-failure rollback.
+
 ### Changed
 - **Arktos Cryosphere product rename.** The suite, modules, services, install locations,
   backup downloads, release artifacts, installers and documentation use the new product
@@ -887,6 +893,10 @@
   exposing a separate broken settings page.
 
 ### Fixed
+- **Licence stored-state validation.** Structurally corrupt licence settings
+  no longer pass through as activation rows; only list-shaped dictionary rows
+  are read, so malformed local state cannot distort activation/status handling.
+
 - **Portable Git repository paths.** Repository-relative test case, suite,
   collection, framework-inventory, authoring, release and imported-report
   paths are now stored and matched with forward slashes on every operating

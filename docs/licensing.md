@@ -45,7 +45,10 @@ one transaction and commits them before reporting success; an audit-write
 failure rolls the activation back instead of showing a false success.
 Installer-seeded licence-file imports own their commit as well. Expired and
 not-yet-valid correctly signed codes are recorded as licence history and then
-classified by the date rules above.
+classified by the date rules above. Stored licence settings are structurally
+validated before use: malformed JSON, non-list values and non-dictionary rows
+are ignored rather than trusted or allowed to crash activation/status handling,
+and every row that is read still has to carry its correctly signed code.
 
 ## Test coverage boundary — production issuer key
 

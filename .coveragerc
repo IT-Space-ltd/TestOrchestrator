@@ -1,0 +1,17 @@
+[run]
+branch = True
+parallel = True
+source =
+    testorchestrator
+    scripts
+    packaging/windows/bb-worker-payload-src
+    build-scripts
+    Manuals-Doc
+    migrations/versions
+    tools
+omit =
+    */__pycache__/*
+
+[report]
+show_missing = True
+skip_covered = False

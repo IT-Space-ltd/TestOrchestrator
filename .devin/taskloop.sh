@@ -90,9 +90,9 @@ Hard resource/process constraints:
 - Do not use sudo and do not modify system-installed software.
 
 Implementation feedback boundaries:
-- You may run .venv/bin/python -m py_compile on changed files and execute individual focused test files (single tests/test_tm_*.py files only) for implementation feedback.
+- You may run .venv/bin/python -m py_compile on changed files and execute individual focused test files (one tests/test_tm_*.py or tests/bdd/test_bdd_*.py file at a time) for implementation feedback.
 - Do NOT run the full TM test suite (multiple test files), tests/test_tm_*.py as a group, or any workspace-wide test invocation in this phase. Those heavyweight commands are executed by the task loop after this agent exits so they do not share memory with you.
-- Write focused tests for the new behavior in a new or existing tests/test_tm_*.py file; running that one file is permitted.
+- Write focused tests for the new behavior in a new or existing tests/test_tm_*.py file or pytest-bdd tests under tests/bdd/; running that one file is permitted.
 
 Implementation rules:
 - If this row was already in_progress or the working tree already contains relevant uncommitted changes, treat them as an interrupted prior attempt: inspect and continue that work rather than reverting or starting over. Do not discard any change until you understand whether it belongs to this task.

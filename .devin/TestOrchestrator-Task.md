@@ -157,7 +157,27 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T146 | FIX (major, platform-independent): admin licence activation flashes success but never commits the licence — D-WIN-013 | done | 2 | Done: admin licence activation now validates first, attributes the acting administrator, writes the licence settings row and structured licence.activated audit record in one transaction, and commits through the shared audit-commit helper so audit failure refuses activation rather than flashing success for an uncommitted row. Public activation uses explicit endpoint actor licence-activate, installer-seeded imports own their commit, the licence page renders outcome messages, and docs/licensing.md records the persistence contract. Regression coverage proves valid, expired and not-yet-valid correctly signed licences persist through the admin path across an application-object restart with correct rendered state, plus audit actor/object correlation, forced audit-write rollback, public activation and installer-seed persistence. The direct settings-writer family sweep found no further undocumented licence-like pending-write ownership gap. External verification PASSED 2026-12-31T16:23:52+01:00: py_compile of 4 changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1184 passed/7 skipped in 1025.10s with 208 warnings, and memory-capped SonarLint scanned 528 files with 0 file errors/0 diagnostics, gate scope 4 changed Python files. CHANGELOG, licensing docs and tracker updated. Caveats: Linux-hosted source-level Flask-test-client/application-restart evidence only; no packaged Windows VM or native admin-browser activation rehearsal was performed in this fix row, so target-platform confirmation remains with the queued regression rows. No schema migration. |
 | T147 | FIX (major, Windows): Git/Katalon repo-relative case and suite paths use backslashes — D-WIN-014 | done | 3 | Done: portable repository-relative logical paths now use one shared POSIX serialization/canonicalization boundary so Windows and Linux emit the same Git identities. Git/Katalon listings, framework discovery adapters and project roots, inventory/native reconciliation, suite creation/membership, authoring drafts/publishes, dispatch snapshots, release scope/export, tree expansion, reporting collection identity and repository-result import paths persist forward slashes. Legacy Windows backslash rows and posted selections remain readable through canonical comparison, are reused rather than duplicated, and normalize on ordinary reconciliation; canonicalized framework roots cannot escape the checkout. Host-local artifact/installer paths intentionally remain host-native. Added tests/test_tm_repo_relative_paths.py and adjusted framework-discovery coverage. External verification PASSED 2026-12-31T18:50:52+01:00: py_compile of 25 changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1198 passed/7 skipped in 1036.44s with 214 warnings, and memory-capped SonarLint scanned 530 files with 0 file errors/0 diagnostics, gate scope 25 changed Python files. CHANGELOG and tracker updated. Caveats: Linux-hosted source-level evidence only; no packaged Windows VM or native Katalon/Git synchronization rehearsal was performed in this fix row, so target confirmation remains with T150/T151. Legacy data is handled by tolerant canonical comparison and normal reconciliation; no schema migration or destructive rewrite was added. |
 | T148 | ANALYSIS: build the test-coverage extension plan — measure current coverage, inventory gaps, prioritize by regression evidence | done | 2 | Done: analysis-only coverage extension contract finalized. Added docs/test-coverage-extension-plan-2.9.0.md plus module/function inventory CSVs and a 225-row extension-items CSV partitioning all 5562 below-target sample functions exactly once. Measurement used 24 sequential memory-capped focused files: 284 passed, 2 failed, 2 skipped; both failures are stale execution-target tests missing mandatory reasons and are documented as repair evidence. Stratified sample result over testorchestrator is 31.74 percent combined line/branch coverage, honestly documented as a lower-bound directional baseline rather than full-suite truth. Plan includes exact coverage==7.18.0 and pytest-bdd==9.0.1 dependency pins, coverage and feature-file layout conventions, defect-prioritized P0 rows and broad functional slices. CHANGELOG and tracker updated. Implementation validation passed memory-capped tests/test_tm_changelog.py 4 passed, custom documentation validation confirmed links, CSV partition, row counts and whitespace, and git diff --check was clean. Finalize validation PASSED: linked CSV inventories present, 225 extension rows partition 5562 below-target functions exactly once across 6484 functions/231 modules. External verification PASSED 2026-12-31T19:51:57+01:00: no changed Python files so syntax and SonarLint gates were correctly skipped; all-template Jinja parse passed, fresh-SQLite migration chain passed, and memory-capped regression core passed 1198 tests with 7 skipped in 1025.12s with 214 warnings. Caveats: sample is directional lower-bound evidence rather than full-suite coverage; scripts/build/manual/worker/migration/tooling scopes are inventoried but not measured yet; no product code, schema migration or mass test-writing was added. |
-| T149 | FEATURE: implement the test-coverage extension — minimum 85% coverage of every function, pytest-bdd behavioral flows plus unit tests | pending | 0 |  |
+| T149 | FEATURE: implement coverage scaffolding and P0-1 licence activation coverage slice | done | 2 | Done: coverage/pytest-bdd scaffolding and the defect-critical P0-1 licence activation slice finalized after honest decomposition of the original 5562-function coverage row. Added exact development pins, branch-coverage configuration, permanent tests/bdd feature layout and external-verification inclusion; licence administration now has 5 pytest-bdd scenarios for valid restart/audit persistence, expired, future, tampered rejection and audit-failure atomic refusal plus 18 focused unit tests for parse rejection branches, corrupt stored shapes, duplicate activation, installer seeds, stored-row re-verification, usability and the compatibility resume route. Stored licence settings now ignore non-list/non-dictionary corrupt shapes before activation/status logic. Continuation rows T149A-T149T carry full-suite baseline reconciliation, remaining defect families and broad areas. External verification PASSED 2026-12-31T21:19:50+01:00: py_compile of 3 changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1221 passed/7 skipped in 1061.36s with 214 warnings, and memory-capped SonarLint scanned 532 files with 0 file errors/0 diagnostics, gate scope 3 changed Python files. Finalize focused branch measurement over the two new licence files plus the existing activation-persistence file passed 30 tests in 25.07s; licensing.py measured 99.479 percent combined coverage with 100 percent statements and 97.826 percent branches, all P0-1 target functions parse/stored/add/seed_from_file/current_status/usable and route functions licence_admin/licence_resume measured 100 percent, and only the defensive absent-production-key-file branch of _load_production_key remained partial with that function still at 90.909 percent. CHANGELOG, licensing documentation, coverage plan and tracker updated. Caveats: this is only the first vertical slice and does not claim whole-program coverage; the focused measurement is not the T149A full-suite baseline and does not yet solve subprocess coverage inventory reconciliation; evidence is Linux-hosted Flask-test-client/unit coverage rather than a packaged browser or Windows rehearsal; no schema migration was needed. |
+| T149A | COVERAGE-BASELINE: implement full-suite coverage measurement, refresh inventories, reconcile confirmed gaps | pending | 0 |  |
+| T149B | COVERAGE P0-2: mandatory audit reasons, audit writes, failure handling and stale execution-target contract | pending | 0 |  |
+| T149C | COVERAGE P0-3: portable repository identity, Git synchronization and discovery failure behavior | pending | 0 |  |
+| T149D | COVERAGE P0-4: backup archive completeness, validation and restore transaction behavior | pending | 0 |  |
+| T149E | COVERAGE P0-5: upgrade, install identity, PostgreSQL migration and updater recovery behavior | pending | 0 |  |
+| T149F | COVERAGE P0-6: service state detection, scheduler/systemd invocation and TLS listener lifecycle | pending | 0 |  |
+| T149G | COVERAGE P0-7: network settings, certificates, provenance and product naming | pending | 0 |  |
+| T149H | COVERAGE P0-8: release artifact, installer payload and package-completeness behavior | pending | 0 |  |
+| T149I | COVERAGE P0-9: manual document build locale independence and failure behavior | pending | 0 |  |
+| T149J | COVERAGE P1: reporting queries, rollups, rendering and export formats | pending | 0 |  |
+| T149K | COVERAGE P1: TM copying, import/export, XML and generated documents | pending | 0 |  |
+| T149L | COVERAGE P1: TM requirements, ERS, intake and automation link bridge | pending | 0 |  |
+| T149M | COVERAGE P1: TM manual execution, evidence, corrections and assignments | pending | 0 |  |
+| T149N | COVERAGE P1: TM REST API endpoint surface, validation and permission scoping | pending | 0 |  |
+| T149O | COVERAGE P1: TM storage, attachments, object stores and baseline lifecycle | pending | 0 |  |
+| T149P | COVERAGE P1: TM specification, workflow, versioning, issues, repository and watch behavior | pending | 0 |  |
+| T149Q | COVERAGE P1: automation portal, dispatch, ingestion, adapters and framework discovery | pending | 0 |  |
+| T149R | COVERAGE P1: authentication, SSO, LDAP/SAML/OIDC and permission boundaries | pending | 0 |  |
+| T149S | COVERAGE P1: audit review, validation, alarms, retention and operational logs | pending | 0 |  |
+| T149T | COVERAGE P1: platform administration and shared infrastructure remainder | pending | 0 |  |
 | T150 | FINAL-REGRESSION rerun cycle 3: full Linux VM regression at post-fix post-coverage commit | pending | 0 |  |
 | T151 | FINAL-REGRESSION rerun cycle 3: full Windows VM regression at the same commit | pending | 0 |  |
 | T152 | FINAL-REGRESSION: cycle-3 report — and self-perpetuating continuation until fully green | pending | 0 |  |
@@ -3814,6 +3834,9 @@ T148 extension list.
 - Watch memory: coverage instrumentation inflates RSS; heavy
   measurement runs go through run-capped.sh like everything else.
 
+
+Implementation decomposition note: the original 5,562-function/225-item coverage requirement cannot honestly complete in one implementation row. T149 is therefore the first coherent vertical slice: dependency and coverage/pytest-bdd scaffolding plus the defect-critical P0-1 licence activation target. T149A-T149T are queued immediately after this row in priority order for the full-suite baseline, remaining P0 defect families and broad functional areas; those rows carry the remainder of the original requirement rather than silently dropping it.
+
 ### T150
 
 User directive 2026-12-31: "Then rerun again, until we won't have
@@ -3876,3 +3899,163 @@ THE SELF-PERPETUATION RULE — this is the important part:
   may say READY, no continuation rows are queued, and the regression
   programme is complete. That is the terminal condition the user
   asked for.
+
+### T149A
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **coverage measurement infrastructure and full-suite baseline reconciliation** (all first-party scopes before further pruning).
+
+Establish the repeatable full-suite branch-coverage measurement path promised by the coverage plan, including subprocess coverage and machine-readable refreshed module/function inventories. Reconcile the sample-only candidate rows against full-suite evidence without deleting defect-driven behavior rows. This row owns measurement infrastructure, not mass test writing.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149B
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P0-2 mandatory audit reasons** (testorchestrator/audit_foundation.py and testorchestrator/system/routes.py rows).
+
+Implement the mandatory-audit-reason slice, including missing/blank/oversized and legacy embedded reasons, policy validation, monotonic clock/audit-write failure behavior, real form flows for worker password reissue and SSH host-key approval, and repair of the stale tests/test_execution_targets.py mandatory-reason contract without deleting the original behavior assertions.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149C
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P0-3 repository identity and sync** (dispatch.py, gitsync.py, portal/routes.py, repo_paths.py and reporting/queries.py rows).
+
+Implement the repository-identity slice: legacy backslash reuse and normalization, direct/parent bindings, canonical containment rejection, sync route outcomes, discovery failure preservation, execution snapshots and mixed-separator report/release matching. Use pytest-bdd for the operator binding/sync journey and unit tests for helper/adapter/dispatch branches.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149D
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P0-4 backup and restore scope** (backup.py and backup/restore routes rows).
+
+Implement the backup/restore slice: complete TM section and file payload creation, validation, decryption refusal, restore transaction semantics, cancel/apply/report flows and post-restore evidence. Use pytest-bdd for the administrator create/restore/reject-corrupt-archive flow and unit tests for archive validation and rollback branches.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149E
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P0-5 upgrade and database migration** (downgrade_guard.py, install_identity.py, pgmigrate.py, updater.py and database migration routes rows).
+
+Implement the upgrade/migration slice: downgrade assessment, path-rename idempotence, database target configuration/copy/recovery, updater verification/drain/activate/recover/resume and migration route failure branches. Prefer isolated filesystem/subprocess unit tests; do not require destructive real upgrades for branch coverage.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149F
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P0-6 service state and TLS lifecycle** (frontend.py and service-control helper rows).
+
+Implement the service/TLS slice: process/scheduler/systemd state detection, invocation construction, host gate/redirect application, certificate watching, listener stop/serve lifecycle and TLS abort resilience. Mock only platform service boundaries; assert real state transitions and error propagation.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149G
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P0-7 network, certificate and provenance** (network/certificate/api/system-route rows plus provenance and naming evidence).
+
+Implement the network/certificate slice: invalid address/port combinations, apply/rollback failure, SAN wildcard and IP matching, malformed PEM chains/keys, certificate preservation, deployed provenance fallback, legacy-name rejection and administrator configuration flows. Use pytest-bdd for readable network/certificate administration journeys.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149H
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P0-8 release artifact and package completeness** (build-scripts and scripts packaging rows outside the original sample measurement).
+
+Implement the release-artifact slice. Measure the outside-sample build/package scopes, then test include/exclude policy, manifest generation, corresponding-source copying, example asset inclusion, Windows payload-completeness gate behavior and packaged-test consistency. Do not require a full installer build for every pure branch.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149I
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P0-9 manual document build locale independence** (Manuals-Doc/build_manual_pdfs.py scope outside the original sample measurement).
+
+Implement the manual-builder slice. Measure the outside-sample manual scope, then cover forced non-UTF-8 locale behavior, UTF-8-only punctuation/emoji, outline extraction failure, missing tool handling, write errors and locale-independent release metadata with unit/subprocess tests.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149J
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P1 reporting and exports** (the 11 reporting/export modules in the extension-items CSV).
+
+Implement reporting/export coverage in CSV item order: query correctness, permission scoping, rollup/count semantics, CSV/DOCX/XLSX/PDF content, chart rendering and empty/large data behavior. Split into further continuation rows if the full slice cannot be completed honestly.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149K
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P1 TM copy, exchange and documents** (the 20 copy/exchange/document modules in the extension-items CSV).
+
+Implement copy/exchange/document coverage in CSV item order: dry-run/copy dependency matching, origin tracking, CSV/XML round-trips, malformed input refusal and large document jobs. Split into further continuation rows if needed rather than lowering behavioral quality.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149L
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P1 requirements, ERS, intake and link bridge** (the 10 requirements/ERS/intake/link modules in the extension-items CSV).
+
+Implement requirement/link-bridge coverage in CSV item order: requirement versions/coverage, external sync preview/apply, automated result publication, release readiness, stale-link behavior and broken-link data preservation. Include pytest-bdd J2/J3/J6-style journeys where user-visible.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149M
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P1 TM execution and assignments** (the 5 execution/assignment modules in the extension-items CSV).
+
+Implement execution/assignment coverage: build/platform selection, step evidence, immutable results/corrections, dependency enforcement, bulk entry, assignment workload, validation and file/evidence rollback. Include a pytest-bdd manual execution journey.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149N
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P1 TM REST API surface** (the REST/OpenAPI modules in the extension-items CSV).
+
+Implement REST API coverage: token authentication, error shape, permission scoping, validation, pagination/filtering, audit-reason enforcement and OpenAPI truthfulness across endpoint families. Use API-client unit/integration tests and representative consumer workflows only where pytest-bdd adds value.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149O
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P1 TM storage, attachments and baselines** (the 8 storage/attachment/baseline modules in the extension-items CSV).
+
+Implement storage/attachment coverage: portable object keys, checksum copy/migration, deletion safety, backend errors, approved-root containment, resumability and baseline lifecycle. Use fake backends/filesystems at external-service boundaries and a pytest-bdd attachment/migration/restore flow where useful.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149P
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P1 TM specification and workflow** (the 41 specification/workflow modules in the extension-items CSV).
+
+Implement specification/workflow coverage in CSV item order: suite tree, case CRUD, immutable versioning, review workflow, deletion protection, bulk operations, search criteria, issues, repository, rich text, templates, signatures, watch and workflow behavior. This is deliberately broad; decompose into smaller continuation rows in CSV order rather than claiming false completion.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149Q
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P1 automation portal, dispatch and adapters** (the 43 portal/dispatch/adapter/discovery modules in the extension-items CSV).
+
+Implement automation coverage in CSV item order: project/binding creation, inventory synchronization, execution launch/cancel/collect, result ingestion, stale inventory, idempotent retries, framework adapter parsing, missing metadata, path normalization and failure preservation. This is deliberately broad; decompose into smaller continuation rows in CSV order rather than claiming false completion.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149R
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P1 authentication, SSO and directory integration** (the 15 authentication/SSO/directory modules in the extension-items CSV).
+
+Implement authentication/identity coverage: login throttling, external identity mapping, linking/lockout, role translation, CSRF/session behavior, fixed permission matrix and private-project negative cases. Use fake IdP/directory boundaries; never weaken permission checks for convenience.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149S
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P1 audit, validation, alarms and operational logs** (the 14 audit/validation/alarm/log modules in the extension-items CSV).
+
+Implement audit/operations coverage: sealing/verification, export/retention/legal hold, installation validation, baselines, periodic review, alarms, signatures and operational-log behavior. Include administrator review/validation flows where user-visible.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.
+
+### T149T
+
+Continuation of the decomposed T149 coverage implementation. Read docs/test-coverage-extension-plan-2.9.0.md and docs/test-coverage-extension-items-2026-12-31.csv first; this row owns **P1 platform administration and shared infrastructure** (the 28 platform/shared-infrastructure modules in the extension-items CSV).
+
+Implement the remaining platform/shared-infrastructure slice in CSV item order: application startup, analytics, API/admin routes, bootstrap, CLI, modules, readiness, retention, secrets, settings, SSH checks, storage, system setup/routes, time monitoring and timezone behavior. Decompose further in CSV order if needed; no silent gaps.
+
+Execution rules: write real behavioral/unit assertions in the layouts established by T149, use pytest-bdd for user-visible journeys where the plan requires it, keep permission and visibility negative cases mandatory, measure the named target functions with branch coverage, and record any genuinely defensive or host-unreachable remainder with per-function reasons. Do not coverage-game, do not weaken product permissions, and do not claim whole-area completion unless every item in this row scope is either at least 85% combined line/branch coverage or explicitly justified. If the scope is still too large for one honest implementation row, complete the next coherent chunk in CSV/priority order and queue the remainder as follow-on rows through taskfile.sh.

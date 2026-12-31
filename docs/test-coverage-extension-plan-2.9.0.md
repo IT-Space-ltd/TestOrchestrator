@@ -585,3 +585,40 @@ mock only external systems (SSH, IdP, object storage, Buildbot) at their boundar
   the first test-consistency repair item. Do not silence them by deleting the
   tests; update them to the mandatory-reason contract and retain their original
   toggle/host-key behavior assertions.
+
+## 9. Implementation progress
+
+### 2026-12-31 — first licence slice
+
+The first implementation slice added the planned development dependencies,
+`.coveragerc`, the `tests/bdd/` feature layout and inclusion of pytest-bdd
+behavioural files in external regression verification. Licence administration
+is the first defect-driven vertical slice: behavioural scenarios cover valid
+activation with restart/audit persistence, expired and not-yet-valid states,
+tampered-code rejection and audit-failure atomic refusal; focused unit tests
+cover parsing rejection branches, corrupt stored-state shapes, duplicates,
+installer seeds, stored-row re-verification, real usability and the licence
+compatibility route.
+
+Focused sequential branch measurement over the new licence tests plus the
+existing activation-persistence regression file reports every P0-1 target
+function (`parse`, `stored`, `add`, `seed_from_file`, `current_status`,
+`usable`, `licence_admin` and `licence_resume`) at 100% combined line/branch
+coverage. The licensing module measures 99%; `_load_production_key` measures
+90.9%, with only the defensive absent-production-key-file branch untaken.
+That remains above the 85% floor and is not a silent gap. This focused
+measurement is not the full-suite baseline required above; T149A owns that
+baseline and T149B-T149T carry the remaining prioritized implementation
+slices. No claim of whole-program coverage completion is made here.
+
+Finalize validation independently reran the focused measurement over the two
+new licence test files plus the existing activation-persistence regression
+file: 30 passed in 25.07s. `testorchestrator/licensing.py` measured 99.479%
+combined coverage (100% statements, 97.826% branches); all P0-1 target
+functions and the two licence administration route functions measured 100%,
+with only the defensive absent-production-key-file branch partial in
+`_load_production_key` (90.909% function coverage, still above the floor).
+External heavyweight verification passed with the behavioural files included
+in the permanent regression core: 1221 passed, 7 skipped in 1061.36s, plus
+syntax, template-parse, fresh-migration and zero-finding static-analysis
+gates recorded in `.devin/verification/T149.log`.

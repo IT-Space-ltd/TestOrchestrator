@@ -124,9 +124,12 @@ def stored() -> list[dict]:
     from . import settings
     raw = settings.get("licences", "[]")
     try:
-        return json.loads(raw)
+        rows = json.loads(raw)
     except (ValueError, TypeError):
         return []
+    if not isinstance(rows, list):
+        return []
+    return [row for row in rows if isinstance(row, dict)]
 
 
 def add(code: str, *, actor: str = "licence") -> tuple[bool, str]:
@@ -143,7 +146,7 @@ def add(code: str, *, actor: str = "licence") -> tuple[bool, str]:
                              "valid_until", "key_id")}
     lic["code"] = code.strip()
     rows = stored()
-    if any(r["licence_id"] == lic["licence_id"] for r in rows):
+    if any(r.get("licence_id") == lic["licence_id"] for r in rows):
         return True, "That licence is already activated."
     rows.append(lic)
     from . import settings
