@@ -543,6 +543,12 @@
   payloads, and continues to accept pre-coverage backups without silently
   deleting existing Drumlin data.
 
+- **Test coverage extension plan.** Release engineering documentation now
+  includes a point-in-time coverage baseline inventory and a prioritized plan
+  for expanding behavioral and unit testing, putting regression-proven defect
+  areas first and defining the pytest-bdd and coverage measurement conventions
+  used by the follow-up work.
+
 ### Changed
 - **Arktos Cryosphere product rename.** The suite, modules, services, install locations,
   backup downloads, release artifacts, installers and documentation use the new product

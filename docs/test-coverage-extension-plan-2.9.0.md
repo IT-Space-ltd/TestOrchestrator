@@ -1,0 +1,587 @@
+# Test coverage extension plan — 2.9.0
+
+Point-in-time analysis at source commit
+`aa74a98d63797b9a7105d21c8611f58d83e768a1` (2026-12-31). This is the input
+contract for the follow-on coverage implementation work: it records what was
+measured, what is only a candidate gap until a full-suite baseline is run,
+which defect-proven areas must be extended first, and the exact pytest-bdd /
+coverage scaffolding decision.
+
+## 1. Target and scope
+
+The user requirement is **at least 85% coverage of every function**, using both
+pytest-bdd behavioural flows and plain unit tests. For this plan the mechanical
+measurement is coverage.py's per-function `percent_covered` with branch coverage
+enabled: a function reaches the numeric target when its combined line/branch
+coverage is at least 85%. A line-only 85% is not enough when important branches
+remain untested. Branch percentages are still reported separately because a
+weighted numeric pass does not by itself close a defect-critical behavioral row.
+
+Coverage is a means to expose missing behavioral assertions, not the objective.
+New tests must assert externally meaningful behavior, defect regression shapes,
+validation failures, permission/visibility outcomes, persistence and rollback
+semantics. Tests that merely execute code or monkeypatch away the behavior being
+measured do not satisfy this plan.
+
+### First-party scope
+
+The coverage implementation should measure all first-party Python except tests,
+caches, vendored dependencies and generated installer payload copies:
+
+| Scope | Static inventory | Measurement status in this analysis |
+|---|---:|---|
+| `testorchestrator/` application package | 231 files / 6,484 functions / 67,991 statements | measured by the stratified sample below |
+| `scripts/` operational install/build/support scripts | 19 files / 205 functions | outside the mandated `testorchestrator/` sample; must be added |
+| `packaging/windows/bb-worker-payload-src/` worker payload source | 3 files / 29 functions | outside the sample; contains defect-critical tray/service logic |
+| `migrations/versions/` alembic operations | 135 files / 331 functions | outside the sample; fresh-chain execution is necessary but subprocess coverage must be captured explicitly |
+| `build-scripts/` release builders | 4 files / 55 functions | outside the sample; contains release-artifact defect logic |
+| `Manuals-Doc/` manual build/generation code | 7 files / 63 functions | outside the sample; contains the locale-dependent manual-build defect area |
+| `tools/` first-party verification/support tools | 4 files / 75 functions | lowest-priority first-party tooling scope |
+| root entrypoints `run_worker.py`, `toctl.py`, `wsgi.py` | 38 lines, no function definitions | covered only incidentally by import/smoke tests; no independent function target |
+
+The explicit exclusions are `tests/` themselves, `.venv/`, `3rdparty/`,
+`packaging/windows/app-payload/` and `packaging/windows/bb-worker-payload/`
+generated copies, `build/`, `dist/`, `instance/`, and `__pycache__/`. Generated
+payload copies must not be measured instead of their editable source.
+
+## 2. Honest current measurement
+
+### Method actually used
+
+No coverage tooling existed in the project: neither `coverage` nor `pytest-cov`
+nor `pytest-bdd` was installed or pinned, and there was no `.coveragerc`,
+coverage output or pytest-bdd feature tree. For this analysis only,
+`coverage==7.18.0` was installed into the local virtualenv. No project dependency
+file was changed.
+
+The implementation-phase boundary prohibits running the full suite in this
+agent, so the task's fallback was used: a **representative stratified sample**
+rather than a claimed full-suite measurement. Twenty-four focused test files
+were executed strictly sequentially, each as its own memory-capped
+`coverage run --branch --source=testorchestrator -m pytest <one-file> -q`
+invocation, and the resulting data files were combined. The strata were chosen
+around regression-defect areas plus broad product areas:
+
+- defect/hardening strata: licence activation persistence, repository-relative
+  paths, backup/restore, Windows upgrade link migration, worker tray state,
+  Cheroot TLS aborts, SQLite migration downgrade, audit integrity, audit-reason
+  confirmation UI, portable storage keys, manual-document encoding, report-export
+  packaging, installer upgrade defense, network settings, SSH checks, backup
+  regressions, settings backup, execution targets and service control;
+- broad functional strata: TM REST API, specification, execution, framework
+  discovery, reporting.
+
+Sample outcome: **284 passed, 2 failed, 2 skipped** in 24 files, about 282
+seconds of pytest runtime. The two failures were both in
+`tests/test_execution_targets.py` (`test_toggle_and_remove_semantics` and
+`test_approve_hostkey_pins_displayed_fingerprint`): the old tests post without
+the now-mandatory audit reason and receive HTTP 400/unchanged state. This is
+not counted as a product failure in this analysis — the focused mandatory-reason
+suite passed — but it is direct evidence that stale non-TM tests still encode the
+pre-mandatory-reason contract and must be repaired as part of the coverage work.
+
+### Aggregate sample result over `testorchestrator/`
+
+| Metric | Result |
+|---|---:|
+| Combined line+branch coverage | **31.74%** |
+| Statement coverage | **36.03%** (24,495 / 67,991) |
+| Branch coverage | **18.11%** (3,873 / 21,388) |
+| Modules at or above 85% combined coverage in the sample | **35 / 231** |
+| Modules below 85% combined coverage in the sample | **196 / 231** |
+| Functions at or above 85% | **922 / 6,484** (14.22%) |
+| Functions below 85% | **5,562 / 6,484** (85.78%) |
+| Functions with zero sample coverage | **4,596 / 6,484** (70.88%) |
+
+The complete distilled inventories are versioned beside this document:
+
+- [`test-coverage-inventory-2026-12-31-modules.csv`](test-coverage-inventory-2026-12-31-modules.csv) —
+  one row per `testorchestrator/` module, with combined line+branch, statement
+  and branch percentages, missing-line ranges, function counts, below-target
+  counts and zero-coverage counts.
+- [`test-coverage-inventory-2026-12-31-functions.csv`](test-coverage-inventory-2026-12-31-functions.csv) —
+  one row per coverage.py-reported function (6,484 rows), with start line,
+  combined/statement/branch percentages and missing-line ranges.
+- [`test-coverage-extension-items-2026-12-31.csv`](test-coverage-extension-items-2026-12-31.csv) —
+  the actionable extension queue: 225 grouped rows partitioning all 5,562
+  below-target sample functions exactly once. Each row names the module and
+  target functions, the behavior that needs assertions, the required test type
+  (unit, pytest-bdd, or both), and the motivating defect or measurement
+  evidence. Defect-area classification is a priority-routing cue, not a claim
+  that every function in the row caused the cited defect. The CSV is the
+  mechanical below-85 queue; the P0 prose rows in section 4 additionally require
+  defect-behavior tests for a small number of numerically passing functions whose
+  branch evidence is still shallow.
+
+### How to read these numbers honestly
+
+This sample is a **lower-bound, directional baseline**, not a final statement of
+whole-suite coverage. Because only 24 focused files were run, a module can show
+zero here even when another existing test file covers it. Conversely, anything
+already at or above 85% in this subset is genuinely at least that high under a
+larger additive run. Therefore:
+
+1. Treat every below-85 row in the CSVs as a **candidate gap requiring full-suite
+   baseline confirmation or targeted extension**, not as proof that no test exists.
+2. Treat the defect-driven rows below as real coverage gaps even when a focused
+   regression now exists: the defect register is proof that the pre-fix test suite
+   missed the behavior, and branch data shows many regressions cover only the
+   happy path added during the fix.
+3. Do not delete or defer an item merely because the sample is low. Re-baseline
+   with the full suite as soon as the coverage tooling is added, then split rows
+   into confirmed gaps versus already-covered functions.
+4. Do not game the denominator. Defensive/unreachable branches may be justified
+   individually, with the reason recorded beside the item; broad exclusions are
+   not acceptable.
+
+Package-level sample aggregation:
+
+| Package | Combined sample coverage | Files | Statements | Functions | Below 85% | Zero coverage |
+|---|---:|---:|---:|---:|---:|---:|
+| `testorchestrator` root modules | 37.8% | 87 | 21,899 | 2,047 | 1,625 | 1,260 |
+| `testorchestrator/adapters` | 24.0% | 11 | 968 | 102 | 97 | 92 |
+| `testorchestrator/api` | 17.6% | 2 | 294 | 29 | 26 | 26 |
+| `testorchestrator/auth` | 33.8% | 3 | 182 | 13 | 12 | 9 |
+| `testorchestrator/discovery` | 78.4% | 14 | 1,603 | 158 | 94 | 12 |
+| `testorchestrator/main` | 40.7% | 2 | 280 | 28 | 24 | 22 |
+| `testorchestrator/portal` | 19.6% | 4 | 3,833 | 289 | 274 | 252 |
+| `testorchestrator/reporting` | 7.4% | 8 | 3,089 | 278 | 269 | 262 |
+| `testorchestrator/system` | 33.8% | 4 | 3,023 | 209 | 182 | 155 |
+| `testorchestrator/tm` | 29.1% | 96 | 32,820 | 3,331 | 2,959 | 2,506 |
+
+## 3. Scaffolding decision for the implementation row
+
+### Dependencies
+
+`pytest-bdd` is not currently a dependency and there are no `*.feature` files.
+Use pytest-bdd rather than inventing a local Gherkin runner. The exact minimum
+addition to `requirements-dev.txt` is:
+
+```text
+coverage==7.18.0
+pytest-bdd==9.0.1
+gherkin-official==43.1.2
+parse==1.22.4
+parse-type==0.6.6
+six==1.17.0
+```
+
+Rationale and age check on 2026-12-31:
+
+- `coverage==7.18.0` was uploaded 2026-11-29. The newer 7.18.1 was uploaded
+  2026-12-27 and is intentionally rejected by the seven-day minimum-age rule.
+- `pytest-bdd==9.0.1` was uploaded 2026-10-31 and supports `pytest>=7`; the
+  project already pins `pytest==9.2.0`.
+- `gherkin-official==43.1.2` was uploaded 2026-12-19, so it is older than seven
+  days. `parse==1.22.4`, `parse-type==0.6.6` and `six==1.17.0` are older still.
+- `Mako==1.4.3`, `MarkupSafe==3.0.4`, `typing_extensions==4.16.0`,
+  `packaging==26.4`, `pluggy==1.7.0`, `iniconfig==2.3.1` and `pytest==9.2.0`
+  are already pinned in the runtime/dev requirement set and must not be duplicated
+  unless the resolver proves a version conflict.
+
+### pytest-bdd layout convention
+
+Use a dedicated tree so behavioural flows are discoverable without disturbing the
+existing flat unit-test layout:
+
+```text
+tests/bdd/
+  features/
+    licence_activation.feature
+    audit_reasons.feature
+    repository_sync.feature
+    backup_restore.feature
+    tm_manual_project.feature
+    ...
+  test_bdd_licence_activation.py
+  test_bdd_audit_reasons.py
+  test_bdd_repository_sync.py
+  ...
+```
+
+Conventions:
+
+- Feature files use business language and independent scenarios; one defect or
+  user-visible behavior per scenario, with regression-evidence comments linking
+  the defect ID.
+- Step modules live in `tests/bdd/test_bdd_*.py`, call `scenarios("features/...")`
+  or bind individual scenarios, and reuse the existing `tests/conftest.py`
+  harness (`app`/`fresh_app`, `client`, `login_as`, the `login` helper and
+  pytest's `tmp_path`) rather than creating a parallel app harness.
+- Shared steps go in `tests/bdd/steps_common.py` only after duplication is real;
+  do not create a large generic step library up front.
+- Browser-free Flask test client flows are the default. Existing Playwright
+  browser tests remain the place for layout/JavaScript/browser-matrix assertions;
+  pytest-bdd is not a replacement for that tier.
+- Plain pytest unit tests remain in the existing flat `tests/test_*.py` files or
+  in new focused files for function-level logic, error branches, migrations,
+  filesystem/object-store behavior and subprocess contracts.
+- All tests integrate into the permanent suite. No xfail/skip is acceptable for
+  a behavior that the product supports; environmental skips must state the exact
+  missing platform capability.
+
+### Coverage configuration decision
+
+Add a small `.coveragerc` rather than relying on command-line repetition. Proposed
+shape:
+
+```ini
+[run]
+branch = True
+parallel = True
+source =
+    testorchestrator
+    scripts
+    packaging/windows/bb-worker-payload-src
+    build-scripts
+    Manuals-Doc
+    migrations/versions
+    tools
+omit =
+    */__pycache__/*
+
+[report]
+show_missing = True
+skip_covered = False
+```
+
+Run subprocess-containing measurements with `COVERAGE_PROCESS_START=.coveragerc`;
+the coverage wheel installs its `a1_coverage.pth` startup hook, so subprocesses
+can participate when that environment variable is present. Combine the parallel
+data with `coverage combine`, then produce both human and machine output. The
+heavyweight full command must run under `.devin/run-capped.sh` like the existing
+suite:
+
+```bash
+COVERAGE_PROCESS_START=.coveragerc \
+  .devin/run-capped.sh .venv/bin/python -m coverage run -m pytest tests/ -q
+.devin/run-capped.sh .venv/bin/python -m coverage combine
+.devin/run-capped.sh .venv/bin/python -m coverage json --pretty-print -o coverage-function-data.json
+.devin/run-capped.sh .venv/bin/python -m coverage report -m
+```
+
+coverage.py 7.18 already emits per-function entries in its JSON report; the CSVs
+attached to this plan were derived directly from that JSON without changing
+coverage semantics. The first implementation step should repeat the distillation
+on the full-suite data and replace these sample CSVs or add a clearly dated full
+baseline pair.
+
+## 4. Priority zero — regression-defect-proven extension list
+
+The final regression programme's defect register is in
+`~/regression-2.9.0-final/REPORT.md`, section 7. Defects are ordered first
+because they are empirical proof of missing or ineffective coverage. “Sample
+coverage” values below are the directional values measured above, not full-suite
+truth.
+
+### P0-1. Licence activation, parsing and transaction persistence
+
+- **Target functions/behavior:** `testorchestrator/licensing.py:parse`,
+  `stored`, `add`, `seed_from_file`, `current_status`, `usable`;
+  `system/routes.py:licence_admin`; public activation and installer-seed paths.
+- **Sample evidence:** licensing module 79.7%; `parse` 60.8% / 56% branch,
+  `stored` 66.7%, `add` 83.3% / 50% branch, `seed_from_file` 73.7%,
+  `current_status` 78.3% / 62% branch, `usable` 0%. The route function is 100%
+  in the sample because the new focused regression ran, but helper branches are
+  not adequately covered.
+- **Untested behaviors:** malformed/tampered/wrong-key licence branches, multiple
+  stored licence selection, expired/not-yet-valid state rendering, audit failure
+  rollback, seed-file duplicates/invalid rows, empty/corrupt stored state, and
+  persistence across process/application restart.
+- **Required test type:** pytest-bdd admin activation flow for valid, expired,
+  not-yet-valid and rejected licences; plain unit tests for cryptographic parse
+  and status/selection branches and forced audit-write rollback.
+- **Regression evidence:** D-WIN-013 — admin activation flashed success while
+  never committing the licence. This is exactly the class of defect that branch
+  coverage must prevent from regressing.
+
+### P0-2. Mandatory audit reasons, audit writes and audit failure handling
+
+- **Target functions/behavior:** `audit_foundation.require_submitted_reason`,
+  `submitted_reason`, `write_audit_record`, `_write_audit_record`,
+  `audit_write_failed`, `_monotonic_audit_time`;
+  `system/routes.py:audit_reason_policy_save`, `approve_hostkey`,
+  `issue_bb_secret`, runner toggle/remove forms; every destructive or security
+  relevant form using mandatory reasons.
+- **Sample evidence:** `write_audit_record` 33.3% / 0% branch, `audit_write_failed`
+  0%, `audit_reason_policy_save` 0%, `approve_hostkey` 69.2% / 50% branch,
+  `issue_bb_secret` 88.9% but only 50% branch. `require_submitted_reason` now
+  executes in the focused UI suite, but failure/alarm branches remain shallow.
+- **Untested behaviors:** missing/blank/oversized reasons, embedded legacy reason
+  extraction, policy save validation, clock anomaly ordering, audit-write failure
+  rollback/alarm behavior, and every form's render-submit-persist cycle rather
+  than isolated helper calls.
+- **Required test type:** pytest-bdd flows for worker password issue and SSH
+  host-key approval through the unmodified UI; plain unit tests for reason-policy
+  parsing, audit-time monotonicity and forced write failures. Repair the stale
+  `test_execution_targets.py` posts as part of this row so the old contract no
+  longer fails for the wrong reason.
+- **Regression evidence:** D-LNX-004 and D-LNX-005 (mandatory-reason inputs absent
+  from real UI forms), D-WIN-002 (false backwards-clock audit anomalies), and the
+  two failing stale execution-target tests measured here.
+
+### P0-3. Portable repository identity, Git synchronization and discovery failure
+
+- **Target functions/behavior:** `repo_paths.repo_path_spellings` and
+  `clean_repo_path`; `gitsync.sync_binding`, `discover_project`, `list_test_cases`,
+  `list_test_suites`; `portal/routes.py:sync_binding`; framework-project root
+  normalization; dispatch snapshot path capture; reporting/release/traceability
+  canonical comparisons.
+- **Sample evidence:** `repo_path_spellings` and `clean_repo_path` are 0%;
+  `gitsync.sync_binding` 0%, `discover_project` 57.1% / 50% branch,
+  `list_test_cases` 83.3% / 75% branch, `list_test_suites` 73.3%;
+  `portal/routes.py:sync_binding` 0%; `dispatch._snapshot_suite_path` 0%;
+  `reporting/queries._apply_collection_filter` 0%.
+- **Untested behaviors:** legacy backslash reuse and normalization, direct and
+  parent/subdirectory bindings, canonical containment rejection, discovery failure
+  state preservation, sync route error/audit outcomes, execution snapshots and
+  release/report matching across mixed separators.
+- **Required test type:** pytest-bdd Git binding/sync flow with a Katalon-style
+  repository and a legacy Windows-row scenario; plain unit tests for canonical
+  helper spellings, containment, adapters, discovery exception paths and dispatch
+  snapshot serialization.
+- **Regression evidence:** D-WIN-014 (repo-relative Windows backslashes), the
+  related but distinct D-WIN-003 storage-key separator family, and D-LNX-008
+  (`NameError` masked discovery failure and risked inventory loss).
+
+### P0-4. Backup archive scope, validation and restore transaction behavior
+
+- **Target functions/behavior:** `backup.collect_tm_files`,
+  `tm_storage_manifest`, `create_backup`, `_validate_tm_section_completeness`,
+  `_validate_tm_file_completeness`, `decrypt_backup`,
+  `_prepare_tm_sections_for_restore`, `_restore_tm_files`, `apply_restore`;
+  `system/routes.py:backup_create`, `backup_restore_stage`,
+  `backup_restore_apply`.
+- **Sample evidence:** backup module improved to 80.0% after the backup strata,
+  but key branches remain below target: `tm_storage_manifest` 60%,
+  `create_backup` 78.9% / 50% branch, section completeness 57.1%, file
+  completeness 72%, `apply_restore` 68.8%. Route functions are only partly
+  sufficient: `backup_create` is 75% and `backup_restore_apply` 66.1% combined,
+  while `backup_restore_stage` reaches 89.3% combined but only 75% branch — the
+  latter passes the mechanical floor yet still lacks enough defect-behavior
+  branch evidence to close this row.
+- **Untested behaviors:** all 69 TM sections present exactly once, local/default
+  attachment payload embedding, external destination warnings, malformed checksums,
+  incomplete TM payload refusal, passphrase failure, pre-v2 compatibility,
+  restore-mode replacement/merge semantics, active-admin protection, maintenance
+  token lifecycle, and post-restore evidence report completion.
+- **Required test type:** pytest-bdd administrator backup/restore round trip and
+  incomplete-archive refusal; plain unit tests for manifest/file validation,
+  encryption/decryption failure branches, safe path handling and section ordering.
+- **Regression evidence:** D-WIN-005 — backup/restore omitted Drumlin module data
+  and attachment payload completeness. Backup scope defects are silent data-loss
+  defects, so happy-path archive creation is insufficient.
+
+### P0-5. Upgrade, rename migration, alembic rollback and PostgreSQL migration
+
+- **Target functions/behavior:** `scripts/provision_buildbot.py` link rewriting
+  and upgrade orchestration; `install_identity.plan_path_rename`,
+  `execute_path_renames`, `plan_linux_rename`, `execute_linux_rename`,
+  `unregister_legacy_systemd_units`; `pgmigrate` copy/recovery/progress functions;
+  alembic `upgrade()`/`downgrade()` operations in `migrations/versions/`.
+- **Sample evidence:** `install_identity` 64.4%; `execute_linux_rename`,
+  `execute_path_renames`, `plan_path_rename` are 0%, `unregister_legacy_systemd_units`
+  15.8%. `pgmigrate` is 10.5% with most copy/recovery functions at 0%. Scripts and
+  migration files are not yet inside the measured source set.
+- **Untested behaviors:** absolute/relative symlink and junction migration,
+  already-migrated idempotence, path replacement in tac/run-spec/dispatcher JSON,
+  rollback after partial migration, sequence restoration, batch copy type adaptation,
+  interrupted target recovery, downgrade constraint rebuilds, PostgreSQL/SQLite
+  differences, and secret/settings preservation.
+- **Required test type:** plain unit/integration tests dominate because these are
+  filesystem/database subprocess contracts; add a small pytest-bdd operator upgrade
+  scenario only for the visible “unassisted upgrade succeeds” behavior.
+- **Regression evidence:** D-WIN-004 and D-WIN-010 (unassisted upgrade and migrated
+  absolute `master.cfg` symlink) and D-LNX-009 (SQLite rollback constraint failure).
+  These defects cross process and schema boundaries, so route-level tests cannot
+  cover them.
+
+### P0-6. Windows tray/service state and Cheroot TLS lifecycle
+
+- **Target functions/behavior:** `packaging/windows/bb-worker-payload-src/worker-tray.py`
+  process inventory, `_worker_process_state`, `_has_worker_process`, `_state`,
+  `is_running`, `_schtasks`, menu/status refresh; `frontend.serve`,
+  `serve_production`, `_AbortResilientHTTPConnection._close_kernel_socket`;
+  service-control helpers.
+- **Sample evidence:** worker-tray is outside the current coverage source even
+  though its focused tests pass. `frontend` is 60%; `_close_kernel_socket` is 100%
+  in the focused sample, while `serve` is 64.2% / 50% branch and `serve_production`
+  is 0%.
+- **Untested behaviors:** accessible/inaccessible process image branches, exact
+  install path matching, lookalike rejection, scheduler fallback, stdin detachment,
+  theme/DPI-independent status refresh, unexpected socket errors, redirect listener
+  shutdown, repeated partial TLS handshakes and worker continuation.
+- **Required test type:** plain unit tests for Toolhelp/scheduler/socket state
+  branches with platform fakes; pytest-bdd operator-facing worker-state scenario
+  for running/stopped/scheduler-denied behavior where the harness can represent it;
+  live socket integration tests retained as plain pytest.
+- **Regression evidence:** D-WIN-006 (tray misreported a running worker across
+  sessions) and D-WIN-011 (aborted TLS connections permanently killed the web tier).
+
+### P0-7. Network settings, certificate import/generation, naming and provenance
+
+- **Target functions/behavior:** `system/routes.py:save_address`, `save_ports`,
+  `generate_certificate`, `import_certificate`, network apply/rollback helpers;
+  `network.effective_allowed_hosts`, `port_needs_privilege`; `certs.import_pem`,
+  `san_covers_host`, metadata parsing; `/api/v1/ping` deployed-version/build
+  fallback; server header and certificate identity naming.
+- **Sample evidence:** `save_address` reaches 88.5% combined but only 67%
+  branch after the network sample, so the numeric floor does not close the
+  defect-behavior row; `certs` module 42.7%, with `import_pem` and
+  `san_covers_host` 0%; `network` module 92.4% but still has small uncovered
+  branches. Certificate and provenance route branches need full-suite
+  confirmation.
+- **Untested behaviors:** invalid address/port combinations, rollback/apply
+  failure, SAN wildcard/IP matching, malformed PEM chains and keys, legacy-name
+  regression, release.json fallback when source-tree metadata is unavailable and
+  preservation of existing customer certificates during upgrade.
+- **Required test type:** pytest-bdd administrator network/certificate configuration
+  flows; plain unit tests for SAN/PEM/address parsing and ping metadata fallbacks.
+- **Regression evidence:** D-LNX-001/D-WIN-009 (network save HTTP 500),
+  D-LNX-002/D-WIN-008 (empty deployed provenance), D-LNX-003/D-WIN-007
+  (legacy naming in generated certificates/headers).
+
+### P0-8. Release artifact and package completeness
+
+- **Target functions/behavior:** `build-scripts/build_linux.py`,
+  `build_windows.py`, `_common.py`, `scripts/build_bundle.py`,
+  `scripts/build_linux_installer.py`, `scripts/validate_package.py`; include/exclude
+  policy evaluation, manifest generation, corresponding-source copying, example
+  extension/build asset inclusion and packaged-test consistency.
+- **Sample evidence:** these files were outside the `testorchestrator/` measurement.
+  `tests/test_report_export_packaging.py` passed but exercises only a narrow contract.
+- **Untested behaviors:** required source archives survive broad `*.tar.gz` exclusions,
+  manifest/payload/installed trees agree, Windows payload completeness gate cannot
+  falsely block or pass, documented example assets are included, and packaged tests
+  match the shipped mandatory-reason behavior.
+- **Required test type:** plain unit tests for pure include/exclude/path policy;
+  integration tests for manifest construction; one pytest-bdd release-build scenario
+  only where the scenario adds readable operator value. Do not require a full installer
+  build for every unit branch.
+- **Regression evidence:** D-LNX-010 (fpdf2 corresponding-source archive omitted),
+  D-WIN-001 (Windows payload-completeness gate blocked the first build), D-LNX-006
+  and D-LNX-007 (packaged assets/test consistency).
+
+### P0-9. Manual document build locale independence
+
+- **Target functions/behavior:** `Manuals-Doc/build_manual_pdfs.py` Markdown
+  reading, HTML writing, outline-title extraction, release metadata and `pdfinfo`
+  decoding; static UTF-8 encoding guards.
+- **Sample evidence:** focused `tests/test_tm_manual_docs.py` passed 12/12, but
+  the manual builder is outside the measured coverage source and therefore has no
+  honest percentage here.
+- **Untested behaviors:** forced non-UTF-8 locale child process, UTF-8-only punctuation
+  and emoji, PDF outline extraction failure, missing tool handling, write-error
+  behavior and locale-independent release metadata.
+- **Required test type:** plain unit/subprocess tests; a pytest-bdd flow is not
+  useful for this non-interactive builder beyond a single release-documentation
+  scenario if one is already present.
+- **Regression evidence:** D-WIN-012 — cp1252 locale defaults failed on UTF-8
+  manuals.
+
+## 5. Priority one — broad functional areas after defect rows
+
+Execute these only after the P0 defect families have real branch coverage. The
+module/function CSVs are the complete detailed inventory; this table groups the
+work into coherent vertical slices so tests can share fixtures and scenarios.
+
+| Priority slice | Candidate sample evidence | Target behavior | Required test type |
+|---|---|---|---|
+| Core automation portal and dispatch | `portal/routes.py` 17.6%, `dispatch.py` 13.6%, most dispatch functions below target | project/binding creation, inventory synchronization, execution launch/cancel/collect, result ingestion, stale inventory handling, idempotent retries | pytest-bdd operator flows for binding→sync→dispatch→result; unit tests for state machines, path handling, parsing, error recovery |
+| Reporting and exports | `reporting/` package 7.4%; `builder`, `chart_render`, `exports`, `rollup` all 0% in sample; `queries.py` 9.4% | report query correctness, permission scoping, rollup/count semantics, CSV/DOCX/XLSX/PDF export content, chart rendering, empty/large data behavior | unit tests for query/render/export functions; pytest-bdd report generation/download flows |
+| TM specification and versioning | `tm/spec_routes.py` about half-covered in sample but many branches/functions low; models high but not target-complete | suite tree, case CRUD, immutable versioning, review workflow, deletion protection, bulk operations, search criteria | pytest-bdd spec authoring/review/versioning journeys; unit tests for model/version transition validation |
+| TM manual execution and assignments | `tm/exec_routes.py` 56.9% in sample with many evidence/signature/bulk branches low | build/platform selection, step evidence, immutable results/corrections, dependency enforcement, bulk entry, assignment workload | pytest-bdd J1-style execution journey; unit tests for result ordering, validation, file/evidence rollback |
+| TM copying, import/export, XML and document generation | `requirement_copy` 8.8%, `plan_copy` 9.1%, `xml_import` 10.8%, `xml_export` 9.3%, `document_builders` 8.5% | dry-run/copy dependency matching, origin tracking, CSV/XML round-trip, malformed input refusal, large document jobs | pytest-bdd copy/import/export/document flows; unit tests for mapping, validation, cycle/dependency logic |
+| TM requirements, ERS, link bridge and intake | `ers_svc` 10.2%, `intake_svc` 10.7%, `link_reports` 0% sample candidate | requirement versions/coverage, external sync preview/apply, automated result publication, release readiness, broken-link behavior | pytest-bdd J2/J3/J6 journeys; unit tests for idempotence, mapping, conflict and stale-link semantics |
+| TM REST API surface | `tm/api_routes.py` 41.2%, 375/503 functions below target in sample | token auth, error shape, permission scoping, validation, pagination/filtering, audit-reason enforcement, OpenAPI truthfulness | plain unit/API-client tests for every endpoint family; pytest-bdd only for representative end-to-end API consumer workflows |
+| Storage, attachments and object stores | `storage.py` 25.7%, `tm/storage_svc.py` 40.1%, Azure/S3/GCS branches mostly 0% in sample | portable object keys, checksum-verified copy/migration, deletion safety, backend errors, approved root containment, resumability | unit tests with fake backends/filesystem; pytest-bdd attachment upload/migration/restore flow |
+| Authentication, SSO, LDAP, SAML/OIDC and permissions | `auth` package 33.8%, `sso_routes` 11.3%, `ldap_client` 7.1%, `saml_sp` 0% sample candidate | login throttling, external identity mapping, linking/lockout, role translation, CSRF/session behavior, fixed permission matrix and private-project 404s | pytest-bdd sign-in/external identity journeys where fake IdP/directory exists; unit tests for mapping, token/crypto, permission negative cases |
+| Operational logs, validation, alarms and audit review | several zero/low modules including validation/API sections in `tm/api_routes.py` | audit sealing/verification, export/retention/legal hold, installation verification, baselines, periodic review, alarms and signatures | unit tests for integrity/crypto/retention state; pytest-bdd administrator review/validation flows |
+| Framework adapters and discovery edge cases | `discovery` sample high at 78.4% due focused file, but adapters package only 24.0% | every framework adapter's discovery parsing, missing metadata, path normalization, collection idempotence and failure preservation | mostly plain unit tests per adapter; one pytest-bdd sync flow per representative framework family |
+| Installer/service/platform operational scripts | outside measurement | install/upgrade/service start-stop/status, Linux/Windows differences, idempotence and failure diagnostics | plain subprocess/unit tests; pytest-bdd operator lifecycle scenarios only for stable high-level paths |
+
+## 6. pytest-bdd behavioral flow backlog
+
+The first feature files should encode these user-visible flows, in this order:
+
+1. **Licence activation:** valid, expired, not-yet-valid and tampered licences;
+   success state persists across restart; audit failure refuses activation.
+2. **Mandatory reasons:** worker password reissue and SSH host-key approval render
+   reason inputs, reject omission and persist audited outcomes.
+3. **Repository synchronization:** bind/sync a repository, enumerate POSIX logical
+   paths, reconcile a legacy backslash row and preserve inventory on discovery
+   failure.
+4. **Backup/restore:** create a complete TM backup, restore it, reject an
+   incomplete/corrupt archive and preserve evidence/report state.
+5. **Manual TM project end to end:** functional-spec journey J1 — create project,
+   suites/cases, import, plan/build/assignments, execute with evidence, report and
+   export.
+6. **Link bridge:** functional-spec journeys J2, J3 and J6 — link later, publish
+   automated results, combined readiness, stale automation becomes Broken without
+   data loss.
+7. **Module/workspace switching:** functional-spec journeys J4/J5 with permission
+   negative cases.
+8. **Network/certificate administration:** save valid/invalid network settings,
+   generate/import certificate, preserve/rollback safely.
+9. **Copy/exchange:** dry-run then copy across projects, CSV/XML round-trip and
+   malformed-input refusal.
+10. **Report/export:** generate permission-scoped reports and download exported
+    formats with correct content.
+
+Each scenario must cite the defect ID or acceptance journey motivating it in a
+comment. Step implementation should use real database state and real Flask routes;
+mock only external systems (SSH, IdP, object storage, Buildbot) at their boundary.
+
+## 7. Execution rules for the implementation row
+
+1. Add the exact dependency/scaffolding changes first, then run a full-suite
+   coverage baseline under the memory cap before pruning candidate rows. Keep the
+   sample CSVs as historical evidence; do not overwrite them with incompatible
+   semantics.
+2. Work P0 rows in the order shown. Within each row, write the failing behavioral
+   or unit test first where practical, then extend implementation only when the
+   test exposes a real product gap. Coverage extension must not become a product
+   refactor row.
+3. After each vertical slice, run only the focused test file(s) in the
+   implementation agent. Heavy full measurements go through the memory-capped
+   verification path.
+4. A row is complete only when every named function reaches 85% combined
+   line/branch coverage in the measured data or has a written per-function
+   justification (for example a platform-specific defensive branch genuinely not
+   reachable on the supported test host). “Covered by accident” without an
+   assertion does not count.
+5. Keep permission and visibility negative tests mandatory. In particular,
+   private-project non-member access remains 404 and fixed TM roles are never
+   weakened to make a test convenient.
+6. If the scope cannot finish in one implementation row honestly, continue in
+   priority order and queue continuation rows. Do not flatten the requirement by
+   measuring only easy helper modules.
+7. The complete below-target inventory is the function CSV; the executable
+   work queue is the extension-items CSV. Do not manually copy either into
+   prose. Refresh both from full-suite measurements as rows are completed so
+   the plan remains data-driven, while retaining this dated sample as the
+   original baseline evidence.
+
+## 8. Known measurement caveats and open work
+
+- The 2026-12-31 sample is not a full-suite measurement and must not be quoted as
+  final coverage. It is retained because it is honest, reproducible and already
+  exposes branch gaps in defect-critical code.
+- `scripts/`, `build-scripts/`, `Manuals-Doc/`, worker payload source, alembic
+  operations and `tools/` have no percentages yet. Their function counts are in
+  section 1 so they are not silent scope gaps.
+- Subprocess coverage requires `COVERAGE_PROCESS_START` and `coverage combine`;
+  without that, migration/build subprocess tests falsely appear uncovered.
+- Monkeypatching can hide real code from the measurement even when tests pass.
+  In particular, the conftest autouse `_test_licence` monkeypatch stubs
+  `licensing.usable`, which is why that function reports 0% in the sample despite
+  licence-focused tests passing. T149 must add direct tests for such functions or
+  selectively disable the broad stub; similar monkeypatch-hidden coverage must be
+  reviewed rather than treated as proof of missing runtime behavior.
+- JavaScript/browser behavior is outside coverage.py. Browser regressions remain
+  separate evidence; pytest-bdd flows should use server-side assertions unless a
+  browser behavior is the actual target.
+- The two stale `test_execution_targets.py` failures observed during sampling are
+  the first test-consistency repair item. Do not silence them by deleting the
+  tests; update them to the mandatory-reason contract and retain their original
+  toggle/host-key behavior assertions.
