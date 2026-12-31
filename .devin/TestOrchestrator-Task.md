@@ -156,6 +156,8 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T145 | FIX (minor): manual print build locale-dependent — fails on UTF-8 manuals under Windows cp1252 — D-WIN-012 | done | 3 | Finalized locale-independent manual print generation. build_manual_pdfs.py now explicitly uses UTF-8 for Markdown input in rendering and outline-title extraction, generated print HTML, release/release.json metadata and pdfinfo output decoding; no locale-dependent builder text IO remains. tests/test_tm_manual_docs.py adds AST static coverage rejecting read_text/write_text/check_output without encoding=utf-8 and a child-process regression with LC_ALL=C, PYTHONCOERCECLOCALE=0 and PYTHONUTF8=0 rendering UTF-8-only em dash, smart quote, snowman and emoji content. Implementation feedback passed py_compile, memory-capped manual-docs 12 passed in 0.68s, memory-capped changelog 4 passed in 0.16s and git diff --check. External verification PASSED 2026-12-30T21:37:51+01:00: py_compile of both changed Python files, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1184 passed in 1032.39s with 208 warnings, and memory-capped SonarLint scanned 527 files with 0 file errors and 0 diagnostics, gate scope 2 changed Python files. CHANGELOG and tracker updated. Caveats: Linux-hosted source-level plus forced non-UTF-8-locale subprocess evidence only; no packaged Windows VM cp1252 rehearsal or complete forced-locale PDF build was performed in this row, so native target confirmation remains with final regression rows. No schema migration. |
 | T146 | FIX (major, platform-independent): admin licence activation flashes success but never commits the licence — D-WIN-013 | pending | 0 |  |
 | T147 | FIX (major, Windows): Git/Katalon repo-relative case and suite paths use backslashes — D-WIN-014 | pending | 0 |  |
+| T148 | ANALYSIS: build the test-coverage extension plan — measure current coverage, inventory gaps, prioritize by regression evidence | pending | 0 |  |
+| T149 | FEATURE: implement the test-coverage extension — minimum 85% coverage of every function, pytest-bdd behavioral flows plus unit tests | pending | 0 |  |
 
 ## Task details
 
@@ -3748,3 +3750,63 @@ exact reproduction, fix normalization at the boundary, regression-
 test on both representations, and sweep for further producers of
 non-portable path separators in persisted data — this is now the
 second instance of the family, so the sweep matters.
+
+### T148
+
+User directive 2026-12-31: "During the run now also create a list
+what kind of tests should be extended with the current lists. After
+the successful executions we will extend the test coverage. Minimum
+of 85% of every functions. Use pytest bdd style and unit tests as
+well."
+
+This row produces the LIST (analysis only, no mass test-writing yet):
+
+- Measure current test coverage honestly: coverage.py (or the
+  project's existing tooling if present — check first) over the full
+  test suite under the memory cap, producing per-module/per-function
+  coverage data for testorchestrator/. If the suite runtime makes
+  full measurement disproportionate, measure a representative
+  stratified sample and say so honestly.
+- Build the extension list as a versioned document (docs/ or
+  .devin/ as fits project convention): every module/function area
+  below the 85% target, what behaviors are untested, and what kind
+  of test each gap needs — unit test vs pytest-bdd behavioral flow.
+- Prioritize using the regression programme's defect register:
+  areas that produced real defects (licensing transactions, audit
+  reason forms, path separators, backup scope, upgrade migration,
+  tray/service detection) rank first — defects are proof of missing
+  coverage, and the list should say so explicitly per item.
+- Include the BDD scaffolding decision: check whether pytest-bdd is
+  already a dependency; if not, propose the exact pinned addition
+  (respecting the 7-day minimum-age rule) and the directory/feature
+  file conventions matching existing test layout, so T149 executes
+  rather than deliberates.
+- Output must be actionable: each list item names the target
+  function/behavior, the test type, and the evidence that motivated
+  it. This document is the input contract for T149.
+
+### T149
+
+User directive 2026-12-31: extend test coverage to a minimum of 85%
+of every function, using pytest-bdd style and unit tests, per the
+T148 extension list.
+
+- Execute the T148 list in priority order (regression-defect areas
+  first). Every new test must be a real behavioral assertion, not
+  coverage-gaming: tests verify what the function MUST do, including
+  the defect regression cases the list cites.
+- pytest-bdd flows for user-visible/end-to-end behaviors (feature
+  files with scenarios in Given/When/Then); plain unit tests for
+  function-level logic. Follow existing test layout and fixture
+  conventions; all tests integrate into the permanent suite and run
+  in verification.
+- Measure as you go: the row is done when every function/module
+  named in the T148 list measures at least 85% coverage, or the
+  remainder is explicitly justified as uncoverable/defensive with
+  per-item reasons — no silent gaps.
+- SIZING REALITY: this may be very large. If the list cannot
+  complete in one row honestly, implement in priority order and
+  queue continuation rows yourself through taskfile.sh — coverage
+  growth in honest increments beats one heroic incomplete row.
+- Watch memory: coverage instrumentation inflates RSS; heavy
+  measurement runs go through run-capped.sh like everything else.
