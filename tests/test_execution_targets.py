@@ -88,6 +88,7 @@ def test_toggle_and_remove_semantics(app, client):
         r = Runner.query.filter_by(name="edge-1").one()
         rid = r.id
     resp = client.post(f"/system/infrastructure/runners/{rid}/toggle",
+                       data={"reason": "maintenance window isolation"},
                        follow_redirects=True)
     assert resp.status_code == 200
     with app.app_context():
@@ -99,6 +100,7 @@ def test_toggle_and_remove_semantics(app, client):
             executable_path="/opt/kre/katalonc"))
         db.session.commit()
     resp = client.post(f"/system/infrastructure/runners/{rid}/remove",
+                       data={"reason": "decommissioned execution target"},
                        follow_redirects=True)
     assert b"still bound" in resp.data
     with app.app_context():
@@ -115,6 +117,7 @@ def test_toggle_and_remove_semantics(app, client):
         db.session.add(ex)
         db.session.commit()
     resp = client.post(f"/system/infrastructure/runners/{rid}/remove",
+                       data={"reason": "decommissioned execution target"},
                        follow_redirects=True)
     assert b"still reference it" in resp.data
     with app.app_context():
@@ -122,6 +125,7 @@ def test_toggle_and_remove_semantics(app, client):
         ex.state = ExecutionState.COMPLETED
         db.session.commit()
     resp = client.post(f"/system/infrastructure/runners/{rid}/remove",
+                       data={"reason": "decommissioned execution target"},
                        follow_redirects=True)
     with app.app_context():
         assert db.session.get(Runner, rid) is None
@@ -204,7 +208,8 @@ def test_approve_hostkey_pins_displayed_fingerprint(app, client,
                         lambda h, p: ("ssh-ed25519", "SHA256:Displayed"))
     client.post(
         f"/system/infrastructure/runners/{rid}/approve-hostkey",
-        data={"fingerprint": "SHA256:Displayed"},
+        data={"fingerprint": "SHA256:Displayed",
+              "reason": "verified host key out of band"},
         follow_redirects=True)
     with app.app_context():
         r = db.session.get(Runner, rid)
@@ -222,7 +227,8 @@ def test_approve_hostkey_pins_displayed_fingerprint(app, client,
         db.session.commit()
     client.post(
         f"/system/infrastructure/runners/{rid}/approve-hostkey",
-        data={"fingerprint": "SHA256:Displayed"},
+        data={"fingerprint": "SHA256:Displayed",
+              "reason": "verified host key out of band"},
         follow_redirects=True)
     with app.app_context():
         assert db.session.get(Runner, rid).ssh_host_key_fingerprint \

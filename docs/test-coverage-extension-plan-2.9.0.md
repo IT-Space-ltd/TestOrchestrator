@@ -802,3 +802,65 @@ sample-derived queue, not a claim that the whole coverage programme is complete;
 the newly measured non-package inventories are the input evidence for the
 outside-sample scopes already assigned to later slices. No mass test-writing or
 whole-program coverage completion is claimed by this infrastructure row.
+
+### 2027-01-01 — P0-2 mandatory-audit-reason first implementation slice
+
+T149B implemented the defect-critical core of the mandatory-audit-reason row
+rather than claiming the entire two-module item. The new focused unit tests in
+`tests/test_tm_audit_reason_coverage.py` cover form/JSON reason extraction,
+missing/blank/short/oversized and non-string reasons, administrator-added
+mandatory codes and pre-migration fallback, legacy embedded `reason:` detail
+compatibility, catalogue/outcome validation, monotonic clock decision logic,
+audit-write alarm and operational-log fallback behavior, write-failure atomic
+refusal, audit reason-policy add/remove/idempotent validation, external
+seal-anchor validation and the runner toggle/remove/security-action permission
+boundaries. The stale `tests/test_execution_targets.py` contract was repaired
+by adding the now-mandatory reasons to the original toggle/remove/host-key
+posts while preserving the original runtime-binding, active-execution and
+fingerprint-pinning assertions.
+
+The pytest-bdd journeys required by this slice live in
+`tests/bdd/features/execution_target_audit_reasons.feature` and
+`tests/bdd/test_bdd_execution_target_audit_reasons.py`. They render the real
+infrastructure forms, verify that the mandatory reason control is visible,
+submit and persist worker-password reissue and SSH host-key approval with their
+audit reasons, and prove missing/blank reasons atomically preserve the existing
+password or unpinned host key. No product implementation change was needed:
+the slice confirms the existing mandatory-reason behavior and repairs stale
+test expectations.
+
+Implementation feedback was sequential and memory-capped. The four focused
+coverage-instrumented files passed 45 tests in total:
+`tests/test_tm_audit_reason_coverage.py` 16 passed,
+`tests/bdd/test_bdd_execution_target_audit_reasons.py` 4 passed,
+`tests/test_execution_targets.py` 13 passed and
+`tests/test_tm_audit_integrity.py` 12 passed. After combining those sequential
+coverage runs, the core measured functions were: `mandatory_reason_codes`,
+`submitted_reason`, `require_valid_reason`, `require_submitted_reason`,
+`extract_embedded_reason`, `write_audit_record`, `audit_write_failed`,
+`_monotonic_audit_time`, `validate_event_code` and `_validated_outcome` at
+100% combined line/branch coverage; `_write_audit_record` at 91.43% with only
+the defensive first-write bootstrap ordering guard at lines 1310-1311
+unexecuted; and route functions `audit_reason_policy_save`,
+`audit_integrity_config_save`, `toggle_runner`, `remove_runner`,
+`approve_hostkey` and `issue_bb_secret` all at 100%. This is focused evidence
+for the implemented slice, not a refreshed full-suite baseline.
+
+The original P0-2 CSV item also contains broad audit-object/change-capture
+helpers and many unrelated administration forms. Those were too large for one
+honest implementation row and are explicitly queued as T149B1-T149B4 before
+T149C: audit-foundation helper/correlation coverage; API token, webhook,
+integration/reporting and operational-log forms; user and credential-store
+lifecycle forms; and alarm/time/restart/module/workspace-settings forms. No
+whole-P0-2 coverage completion is claimed by this slice.
+
+Independent final verification PASSED at 2027-01-01T04:20:10+01:00:
+py_compile of the 3 changed Python files, all-template Jinja parsing and the
+fresh-SQLite migration chain passed; the memory-capped regression core passed
+1254 tests with 7 skipped and 230 warnings in 964.59 seconds; and the
+memory-capped SonarLint gate scanned 535 files with 0 file errors and
+0 diagnostics, with the 3 changed Python files in scope. That gate is
+regression/static-analysis evidence and does not replace the focused branch
+measurement above. Execution evidence is Linux-hosted Flask test-client,
+unit and pytest-bdd coverage rather than a live multi-browser, packaged
+installer or native Windows rehearsal.

@@ -564,6 +564,12 @@
   sources, excludes generated installer payload copies and validates complete
   first-party file coverage.
 
+- **Mandatory audit-reason regression coverage.** Security-sensitive execution-target
+  administration now has behavioral coverage for worker password reissue and SSH
+  host-key approval, including refusal without a reason and persisted audit reasons.
+  Focused regression coverage also pins legacy embedded reasons, audit-write
+  rollback/alarm fallback and monotonic audit-clock handling.
+
 ### Changed
 - **Arktos Cryosphere product rename.** The suite, modules, services, install locations,
   backup downloads, release artifacts, installers and documentation use the new product
