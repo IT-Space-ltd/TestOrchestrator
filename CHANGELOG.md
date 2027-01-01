@@ -556,7 +556,7 @@
   restore, corrupted-archive refusal and restore rollback behavior are now
   covered by focused regression and behavioral tests.
 
-- **Operational upgrade, service and TLS regression coverage.** Offline
+- **Operational, service, document and reporting regression coverage.** Offline
   update bundle verification, staging, activation, checkpoint resume and
   backup recovery now have behavior-focused regression coverage, as do
   downgrade assessment, renamed install/data path migration, PostgreSQL target
@@ -574,7 +574,11 @@
   covered for UTF-8 punctuation and emoji under a forced non-UTF-8 process
   locale, locale-independent release metadata, print HTML write failures,
   PDF outline success and failure, and missing browser/PDF-inspection tool
-  failure behavior.
+  failure behavior. Custom report builder composition now has behavior-focused
+  regression coverage for section normalization, administrator-only audit-section
+  visibility, source caching, chart reconstruction, bounded previews, dropped
+  invalid or disallowed sections, CSV formula escaping and timestamp/filter
+  metadata.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan

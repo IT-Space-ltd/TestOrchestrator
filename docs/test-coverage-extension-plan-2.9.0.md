@@ -1671,3 +1671,60 @@ browser-rendering child process and `pdfinfo` executable are substituted at
 external-tool boundaries, so the slice is not a visual manual-PDF rehearsal,
 real-browser rendering rehearsal or refreshed full-suite coverage baseline.
 No known in-scope functional gap remains.
+
+## T149J custom report builder coverage
+
+Implementation slice: the original P1 reporting/export row spans eleven
+modules and cannot honestly complete in one implementation row. The first
+CSV-order module, `testorchestrator/reporting/builder.py`, is completed here;
+the remaining chart-rendering, export, query, rollup, scheduling and TM report
+surfaces are queued as T149J1 rather than silently dropped.
+
+`tests/test_tm_reporting_builder_coverage.py` adds 13 behavior-first tests for
+builder section normalization and bounding, duplicate/unknown/admin-only drops,
+administrator and non-administrator option visibility, reconstruction of every
+supported Plotly figure contract, source report/CSV pairing, metadata-column
+removal, per-source caching, composite row ordering and union columns, bounded
+100-row previews with complete bounded export rows, spreadsheet-formula escaping,
+timezone/filter/selected-section metadata and fallback behavior when every
+requested section is invalid or disallowed. The composition tests substitute
+only the source report query/CSV collaborator functions so builder behavior can
+be asserted against controlled representation shapes; chart construction itself
+uses the real chart builders. This is a unit-row item in the extension CSV, so
+no additional pytest-bdd journey is claimed for this slice; user-visible report
+route surfaces remain in the continuation scope.
+
+The composite-row tests deliberately pin the existing export contract: every
+selected section contributes its backing source rows to the canonical rows,
+with the controlled `section` value preventing numbers from different sections
+from being silently merged. Selecting both a metric/chart section and its
+matching table therefore produces separately labelled backing rows rather than
+deduplicating them; the matching table selection remains necessary for a
+visible table in the report page. No product code changed in this slice.
+
+Focused implementation evidence: memory-capped `py_compile` passed for the
+builder module and test file; the uninstrumented focused file passed 13 tests
+in 0.25 seconds; the memory-capped coverage-instrumented focused measurement
+passed 13 tests in 0.56 seconds and combined one coverage data file.
+`.devin/verification/t149j-builder-coverage/target-summary.csv` reports all 13
+row-named `reporting/builder.py` target functions at 100% combined line/branch
+coverage with no missing lines or branches, leaving no uncovered target
+remainder to justify for this module. This focused measurement is not a
+refreshed full-suite baseline and makes no claim about the remaining P1
+reporting/export modules queued in T149J1.
+
+External heavyweight verification PASSED at 2027-01-01T23:24:39+01:00:
+`py_compile` passed for the changed Python file, all-template Jinja parsing
+passed, the fresh-SQLite migration chain passed, the memory-capped regression
+core passed 1789 tests with 7 skipped and 349 warnings in 1351.11 seconds, and
+memory-capped SonarLint scanned 554 files with 0 file errors and 0 diagnostics;
+the gate scope contained one changed Python file.
+
+Finalize review found no implementation gap and made no test or product-code
+correction after external verification. Caveats: this is Linux-hosted unit
+coverage, not a route/browser rehearsal or refreshed full-suite baseline. The
+composition tests substitute source report query/CSV collaborators with
+controlled representation shapes while using real chart builders and real
+CSV/metadata assembly. Only the first of the eleven original reporting/export
+modules is complete; the remaining surfaces are explicitly queued as T149J1,
+so no whole-area completion is claimed.
