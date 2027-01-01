@@ -1227,3 +1227,78 @@ gate scope.
 Caveats: evidence is Linux-hosted unit/Flask-test-client/pytest-bdd coverage
 rather than live multi-browser, packaged-installer or native Windows
 rehearsal; the focused measurement is not a refreshed full-suite baseline.
+
+## T149D backup archive completeness, validation and restore transaction behavior
+
+Implementation slice: behavior-first coverage in
+`tests/test_tm_backup_restore_coverage.py` (37 tests) plus the pytest-bdd
+operator journeys `tests/bdd/test_bdd_backup_restore.py` /
+`tests/bdd/features/backup_restore.feature` (4 scenarios) exercise the P0-4
+backup and restore surface. The pre-existing compact Test Management object
+graph used by `tests/test_tm_backup_restore.py` was extracted unchanged into
+`tests/backup_restore_helpers.py` so the original round-trip tests, the new
+unit coverage and the behavioral journeys seed the same projects, suites,
+cases, plans, builds, executions, attachment, generated document and baseline
+payloads. No product code or schema migration changed.
+
+The unit coverage pins complete table-catalogue inclusion, unmapped-table and
+unsortable dependency-graph refusal, stable payload identity, KDF refusal,
+file-entry reading, collection of local attachment/document/baseline bytes
+and explicit non-embedding of externally stored objects, storage-manifest
+missing/error states, backup creation passphrase and payload-size boundaries,
+archive magic/version/header/payload-size and checksum rejection, unexpected
+or missing payload file names, malformed/truncated/hash-mismatched file
+entries, incomplete or unexpected Test Management sections, incomplete file
+payloads, oversized/non-JSON decrypted payloads, setup-token lifecycle and
+digest/expiry validation, staged-path traversal/cleanup behavior, schedule
+re-arm outcomes, restored-row key/schedule/timezone normalization, partial
+and pre-coverage backup section handling, safe local payload path refusal and
+writing, metadata checksum/size matching and byte validation. Restore tests
+cover unknown-section evidence, corrupt format-version refusal before
+mutation, row/evidence rollback after local-file metadata failure, preserved
+original failure when rollback auditing itself fails, non-rollback integrity
+marker failure, restore-mode validation, last-backup metadata handling,
+fresh-install backup page availability, administrator create mismatch/error
+auditing, cancellation cleanup, invalid staging forms, authorization and
+staged-token failures, active-execution deferral, retained staged files after
+restore failure, acting-administrator absence after restore and missing
+report redirection. The pytest-bdd journeys cover an administrator
+downloading a complete Test Management backup, restoring a validated backup
+with post-restore evidence, corrupt-archive rejection before mutation, and
+non-administrator refusal across backup administration actions.
+
+Focused evidence is sequential and memory-capped. Python compilation passed
+for the changed Python files. Coverage-instrumented focused runs passed the
+new unit file with 37 tests in 38.74 seconds,
+`tests/test_tm_backup_restore.py` with 8 tests in 15.57 seconds,
+`tests/test_settings_backup.py` with 16 tests in 24.53 seconds and the
+pytest-bdd file with 4 scenarios in 8.10 seconds. Their four sequential
+coverage data files were combined for the target measurement. All 33 named
+`testorchestrator/backup.py` target functions and all five named backup route
+functions in `testorchestrator/system/routes.py` measure 100% combined
+line/branch coverage in that focused set, so no uncovered target remainder
+requires justification. Coverage tracing trips SQLAlchemy 2.1.10 compiled
+Cython cache-key code on this host, so the measurement used the documented
+temporary PYTHONPATH shadow of the same installed SQLAlchemy source tree with
+only its optional `.so` files removed; this measures this application's
+Python branches and is not evidence about SQLAlchemy internals. This focused
+measurement is not a refreshed full-suite baseline.
+
+External heavyweight verification PASSED at 2027-01-01T15:09:14+01:00 after
+one static-analysis repair pass. The first verification regression command
+already passed 1414 tests with 7 skipped and 300 warnings in 1125.60 seconds,
+but the initial SonarLint gate failed 13 Major test-shape findings in the new
+coverage file (11 `python:S5778` exception-test-shape findings and 2
+`python:S9073` composite-assertion findings). Those test-shape defects were
+refactored without weakening behavior assertions. The final passing
+verification compiled the four changed Python files, passed the all-template
+Jinja parse and fresh-SQLite migration-chain gates, passed the memory-capped
+regression core with 1414 tests passed, 7 skipped and 300 warnings in
+1155.61 seconds, and completed the memory-capped SonarLint scan of 544 files
+with 0 file errors, 0 diagnostics and a 4-changed-Python-file gate scope.
+
+Caveats: evidence is Linux-hosted unit/Flask-test-client/pytest-bdd coverage
+rather than live multi-browser, packaged-installer or native Windows
+rehearsal; backup/restore behavior outside the focused archive transaction
+surface remains covered only by pre-existing regression tests and the
+external TM regression-core gate rather than a refreshed whole-suite baseline.

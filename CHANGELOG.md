@@ -546,7 +546,9 @@
   remain explicitly warned as infrastructure-backup responsibility. Restore
   uses foreign-key-safe ordering, rejects incomplete Test Management
   payloads, and continues to accept pre-coverage backups without silently
-  deleting existing Drumlin data.
+  deleting existing Drumlin data. Administrator backup download, validated
+  restore, corrupted-archive refusal and restore rollback behavior are now
+  covered by focused regression and behavioral tests.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan
