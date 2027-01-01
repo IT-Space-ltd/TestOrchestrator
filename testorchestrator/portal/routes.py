@@ -2316,7 +2316,10 @@ def sync_binding(binding_id):
     db.session.add(OutboxEvent(
         kind="git-sync",
         payload_json=json.dumps({"binding_id": binding.id})))
-    record_audit(current_user.username, "binding.sync_queued", binding.id)
+    record_audit(current_user.username, "binding.sync_queued", binding.id,
+                 object_type="git_binding", object_id=binding.id,
+                 project_id=binding.project_id,
+                 changes={"sync_queued": {"old": None, "new": True}})
     return redirect(url_for(PORTAL_PROJECT_DETAIL,
                           project_id=binding.project_id))
 

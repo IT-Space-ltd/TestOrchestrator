@@ -924,14 +924,31 @@
   no longer pass through as activation rows; only list-shaped dictionary rows
   are read, so malformed local state cannot distort activation/status handling.
 
-- **Portable Git repository paths.** Repository-relative test case, suite,
-  collection, framework-inventory, authoring, release and imported-report
-  paths are now stored and matched with forward slashes on every operating
-  system. Windows-style backslash spellings in existing rows and posted
-  selections remain readable and are reconciled to the same logical object,
-  so Windows-synced bindings can be consumed by Linux controllers without
-  duplicate or missing targets. Normalized framework roots remain
-  containment-checked inside the repository checkout.
+- **Git repository synchronization portability and failure honesty.**
+  Repository bindings, discovery, export and queued synchronization are
+  corrected together so mixed-operating-system installations behave
+  consistently.
+  - Repository-relative test case, suite, collection, framework-inventory,
+    authoring, release and imported-report paths are now stored and matched
+    with forward slashes on every operating system. Windows-style backslash
+    spellings in existing rows and posted selections remain readable and are
+    reconciled to the same logical object, so Windows-synced bindings can be
+    consumed by Linux controllers without duplicate or missing targets.
+    Normalized framework roots remain containment-checked inside the
+    repository checkout.
+  - Failed Katalon inventory discovery now records the actionable failed
+    state and preserves the prior inventory instead of crashing inside its
+    error handler. Fetching or cloning a source binding remains separate
+    from inventory validation. The neighboring static-discovery sweep also
+    corrected Behave feature files without an explicit title so they
+    inventory by filename instead of failing discovery.
+  - The credential-store reference configured for the definition/evidence
+    export remote is now actually resolved when pushing; previously the
+    configured reference was read from the wrong settings key and never
+    applied, so pushes to authenticated remotes could not use it. Queued
+    repository synchronization requests now also write structured
+    object-correlated audit records with their project lineage, consistent
+    with other audited mutations.
 - **Licence activation persistence.** Cryptographically valid licences added
   through Admin → Licence are now committed atomically with their audit record
   before success is shown; audit failure refuses the activation instead of
@@ -952,12 +969,6 @@
   pre-existing rows and unrelated indexes, and neighboring audit and
   framework-discovery rollback paths no longer interrupt recovery with raw
   constraint errors.
-- **Git source-discovery failure preservation.** Failed Katalon inventory
-  discovery now records the actionable failed state and preserves the prior
-  inventory instead of crashing inside its error handler. Fetching or cloning a
-  source binding remains separate from inventory validation. The neighboring
-  static-discovery sweep also corrected Behave feature files without an
-  explicit title so they inventory by filename instead of failing discovery.
 - **Authentication layout alignment.** The forced bootstrap and normal
   change-password screens now use the same branded split-panel layout as
   sign-in, with a natural title/explanation/form/requirements order and

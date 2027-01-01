@@ -1142,3 +1142,88 @@ evidence is Linux-hosted Flask-test-client/unit coverage rather than a live
 multi-browser, packaged installer or native Windows/service-manager rehearsal;
 the focused measurement is not a refreshed full-suite baseline; and no real
 host service was restarted by the coverage tests.
+
+## T149C portable repository identity, Git synchronization and discovery failure behavior
+
+Implementation slice: behavior-first coverage in
+`tests/test_tm_repository_identity_coverage.py` (39 tests) plus the pytest-bdd
+operator journey `tests/bdd/test_bdd_repository_sync.py` /
+`tests/bdd/features/repository_sync.feature` (3 scenarios) exercise the P0-3
+repository-identity and synchronization surface. Unit coverage pins legacy
+backslash spelling reuse and normalization in `repo_paths`, direct and
+parent/subdirectory binding listing, canonical containment rejection
+(symlink escapes are warned and never inventoried), synchronization
+backend-failure honesty (status failed, last-good SHA preserved), HTTPS/SSH
+binding credential shapes, export-remote credential resolution, execution
+snapshot suite-path precedence and normalization, mixed-separator
+collection-filter and release-scope matching, malformed/oversized/empty XML
+boundaries, dynamic-suite hint verification, removal-policy
+preserved-non-selectable versus deleted-unreferenced reconciliation with
+idempotent markers and collection-entry survival, Katalon project-root
+detection errors, subdirectory discovery with stale-SHA skip and honest
+removal warnings, framework-project warning failure state and
+kept/added/removed reconciliation with stable row identity, export evidence
+whitelisting/checksum verification, report publication through the public
+locked entry point (success, idempotent digest skip, invalid-branch and
+not-opted-in refusals, push-failure preservation) and synchronized report
+deletion outcomes. The pytest-bdd journeys cover durable audited sync
+queueing for an allowed operator, permission refusal without queueing, and
+unknown-binding rejection.
+
+The implementation repaired two real defects the coverage exposed. The
+export-remote credential was resolved from the wrong settings key
+(`git_export_credential` instead of the registered
+`git_export_credential_ref`), so a configured credential-store reference was
+never applied to authenticated pushes. The synchronization queue route wrote
+a bare legacy audit row; it now writes a structured object-correlated audit
+record with the binding identity, project lineage and the queued state
+change, consistent with the other audited mutations. No schema migration was
+required.
+
+Focused evidence is sequential and memory-capped. Python compilation passed
+for the changed Python files. The new unit file passed 39 tests in 11.07
+seconds and the pytest-bdd file passed 3 scenarios in 2.75 seconds against
+the normal compiled SQLAlchemy installation. The focused branch measurement
+combined six sequentially measured files — the new unit file,
+`tests/test_tm_repo_relative_paths.py` (14 passed),
+`tests/test_tm_gitsync_failure_preservation.py` (4 passed), the pytest-bdd
+file, plus the pre-existing focused single files
+`tests/test_gitsync_remote.py` (7 passed) and `tests/test_report_pub.py`
+(12 passed) that already behaviorally cover the definition export/push/
+restore and report-publication functions in this row's scope. Every named
+target function either measured at least 85% combined line/branch coverage or
+has the explicit defensive-remainder justification below:
+`dispatch._snapshot_suite_path`,
+`portal/routes.py:sync_binding`, both `repo_paths` helpers,
+`reporting/queries._apply_collection_filter` and 32 of the 42 named
+`gitsync` functions measure 100%. `push_export` measures 89.47% (only the
+no-remote-configured refusal line untested in this set), the restore helpers
+measure 85.71-91.67%, `sync_framework_project` 96.47%, `delete_report`
+97.01% and `parse_collection_detail` 100%. The single remainder below the
+floor is `_xml_root` at 84.62%: its only uncovered line is the defensive
+`malformed: empty` fallthrough after the iterparse loop, which is logically
+unreachable because every XML document either yields a root start event or
+raises a parse error — an empty or rootless document raises before the loop
+can complete. That line is pure defensive dead-fallthrough protection, not a
+behavioral gap. Coverage tracing trips SQLAlchemy 2.1.10 compiled Cython
+cache-key code on this host, so the measurement used the documented
+temporary pure-Python shadow of the same installed SQLAlchemy source tree;
+normal uninstrumented test evidence used the real compiled installation.
+This focused measurement is not a refreshed full-suite baseline.
+
+External heavyweight verification PASSED at 2027-01-01T13:13:14+01:00 after
+one repair pass. The first regression attempt exposed only
+`tests/test_tm_changelog.py::test_290_incremental_entries_are_grouped_for_release_readers`:
+the unreleased changelog had reached the 60-top-level-entry reader limit. The
+repair consolidated the two related Git-repository fix entries into one
+release-note item without changing product behavior, and the final passing
+verification then compiled the four changed Python files, passed the
+all-template Jinja parse and fresh-SQLite migration-chain gates, passed the
+memory-capped regression core with 1373 tests passed, 7 skipped and 291
+warnings in 1096.82 seconds, and completed the memory-capped SonarLint scan
+of 541 files with 0 file errors, 0 diagnostics and a 4-changed-Python-file
+gate scope.
+
+Caveats: evidence is Linux-hosted unit/Flask-test-client/pytest-bdd coverage
+rather than live multi-browser, packaged-installer or native Windows
+rehearsal; the focused measurement is not a refreshed full-suite baseline.

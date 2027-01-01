@@ -295,10 +295,10 @@ def push_export(credential_ref: str = "") -> str:
 
 
 def _remote_auth(credential_ref: str = ""):
-    """Export-remote credential: the git_export_credential setting holds a
+    """Export-remote credential: the git_export_credential_ref setting holds a
     SecretRef name; https remotes get (user, pass), ssh relies on the
     host ssh/agent — never embedded in URLs or logs."""
-    name = credential_ref or settings_mod.get("git_export_credential", "")
+    name = credential_ref or settings_mod.get("git_export_credential_ref", "")
     if not name:
         return None
     try:
