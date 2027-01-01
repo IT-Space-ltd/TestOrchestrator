@@ -62,7 +62,9 @@
               {% if not projects %}<p class="muted">No projects exist yet.</p>{% endif %}
             </fieldset>
             <div class="form-actions users-create-actions">
-              <button type="submit" class="button primary">Create</button>
+              {{ reason_ui.reason_confirm("Create", "Create user",
+                      'Creating an account grants the selected role and project access; the temporary password must be replaced at first sign-in.',
+                      button_class="button primary") }}
               <button type="button" class="button danger" data-cancel-details>Cancel</button>
             </div>
           </form>
@@ -193,7 +195,9 @@
                          placeholder="New temporary password (min. 12 chars)">
                 </label>
                 <span class="users-reset-actions">
-                  <button type="submit" class="button primary sm">Reset password</button>
+                  {{ reason_ui.reason_confirm("Reset password", "Reset password for " ~ u.username,
+                          'Resetting replaces the password with a temporary one, requires a change at next sign-in and revokes existing sessions.',
+                          button_class="button primary sm") }}
                   <label for="reset-{{ u.id }}" class="button ghost sm">Cancel</label>
                 </span>
               </form>

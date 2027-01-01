@@ -157,7 +157,7 @@ def test_create_user_form_is_part_of_the_toolbar_not_a_footer_strip(client):
     body = toolbar.group("body")
 
     create = re.search(
-        r'<details class="users-create-details">(?P<body>.*?)</details>',
+        r'<details class="users-create-details">(?P<body>.*?</form>)',
         body, re.DOTALL)
     assert create, "create-user disclosure missing from toolbar"
     form = create.group("body")
@@ -172,7 +172,7 @@ def test_create_user_form_is_part_of_the_toolbar_not_a_footer_strip(client):
 
 def test_reason_requiring_user_actions_use_the_shared_confirmation_contract():
     template = USERS_TEMPLATE.read_text(encoding="utf-8")
-    assert template.count("reason_ui.reason_confirm") == 3
+    assert template.count("reason_ui.reason_confirm") == 5
     assert template.index('reason_confirm("Deactivate"') < \
         template.index('reason_confirm("Delete"') < \
         template.index('reason_confirm("Pseudonymise"')

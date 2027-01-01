@@ -75,6 +75,7 @@ def test_admin_create_reset_revokes_sessions(client, login_as, app):
     resp = admin_client.post("/system/users", data={
         "username": "newbie", "display_name": "", "role": "tester",
         "temporary_password": "Temp-Password-12345",
+        "reason": "documented account provisioning",
     })
     assert resp.status_code == 302
     with app.app_context():
@@ -96,7 +97,8 @@ def test_admin_create_reset_revokes_sessions(client, login_as, app):
     with app.app_context():
         uid = User.query.filter_by(username="newbie").first().id
     admin_client.post(f"/system/users/{uid}/reset",
-                      data={"temporary_password": "Reset-Temp-99999"})
+                      data={"temporary_password": "Reset-Temp-99999",
+                           "reason": "documented password reset"})
     response = newbie_client.get("/")
     assert response.status_code == 302
     assert "/login" in response.headers["Location"]

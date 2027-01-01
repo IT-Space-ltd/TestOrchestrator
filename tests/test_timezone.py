@@ -175,6 +175,7 @@ class TestPreference:
             "username": "tzuser", "display_name": "",
             "role": "tester", "timezone": "Europe/Budapest",
             "temporary_password": "Temporary-12345",
+            "reason": "documented account provisioning",
         }, follow_redirects=True)
         assert r.status_code == 200
         with app.app_context():
@@ -187,6 +188,7 @@ class TestPreference:
             "username": "badzone", "display_name": "",
             "role": "tester", "timezone": "Nowhere/Fake",
             "temporary_password": "Temporary-12345",
+            "reason": "documented account provisioning",
         }, follow_redirects=True)
         assert r.status_code == 200
         with app.app_context():

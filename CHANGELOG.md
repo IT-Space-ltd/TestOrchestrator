@@ -327,17 +327,20 @@
     network-configuration, database-target and storage/evidence-cleanup writes
     keep their audit rows atomic with the business change. Deletions,
     corrections, workflow transitions, membership, module and configuration
-    changes, API-token creation/revocation, webhook creation, enablement and
-    deletion, retention actions, baseline deletion and administrator overrides
-    now require a reason of at least ten characters;
-    administrators can extend but never reduce that mandatory list in Audit
-    settings. Pre-upgrade entries remain unchanged and are visibly marked
-    "legacy, pre-chain" in the audit page and exports. Administrator audit
-    reads, the event catalogue, reason policies and lawful-erasure
-    pseudonymisation are also available through the REST API and OpenAPI
-    document. Legacy automation API and ingestion audit rows record the token
-    id and, for user-owned tokens, the owning individual; the administrator
-    manual documents the stable catalogue codes and fixed reason baseline.
+    changes, local-account creation and administrator password resets,
+    API-token creation/revocation, webhook creation, enablement and
+    deletion, credential-scope updates and deletion, retention actions,
+    baseline deletion and administrator overrides now require a reason of at
+    least ten characters. Administrators can extend but never reduce that
+    mandatory list in Audit settings. User creation and password-reset forms
+    use the shared audited confirmation step. Pre-upgrade entries remain
+    unchanged and are visibly marked "legacy, pre-chain" in the audit page
+    and exports. Administrator audit reads, the event catalogue, reason
+    policies and lawful-erasure pseudonymisation are also available through
+    the REST API and OpenAPI document. Legacy automation API and ingestion
+    audit rows record the token id and, for user-owned tokens, the owning
+    individual; the administrator manual documents the stable catalogue codes
+    and fixed reason baseline.
   - **Tamper-evident audit integrity chain.** Every new audit record is
     hash-chained with SHA-256 over its canonical content plus the previous
     record's hash, starting from a documented chain-start record that seals

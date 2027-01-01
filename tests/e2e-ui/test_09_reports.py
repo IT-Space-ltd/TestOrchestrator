@@ -117,13 +117,18 @@ def test_reports_chart_filter_builder_saved_shared_and_share_link(browser, admin
     from test_02_users import TESTER_PW
     page.goto("/system/users")
     if "ui-tester" not in page.inner_text("body"):
-        page.locator("details.add-block summary").click()
-        form = page.locator("details.add-block")
+        page.locator("details.users-create-details > summary").click()
+        form = page.locator("details.users-create-details")
         form.locator("input[name=username]").fill("ui-tester")
         form.locator("input[name=display_name]").fill("UI Tester")
         form.locator("input[name=role][value=tester]").check()
         form.locator("input[name=temporary_password]").fill(TESTER_PW)
-        page.locator("details.add-block button[type=submit]", has_text="Create").click()
+        form.locator("details.reason-confirm-inline > summary").click()
+        modal = page.locator(".reason-modal-backdrop")
+        expect(modal).to_be_visible()
+        modal.locator("input[name=reason]").fill(
+            "documented ui account provisioning")
+        modal.locator("button[type=submit]", has_text="Create").click()
         page.wait_for_load_state("load")
 
     ctx = browser.new_context(ignore_https_errors=True, base_url=BASE_URL)

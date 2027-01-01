@@ -34,15 +34,20 @@ def test_create_tester_user(admin_page):
     page = admin_page
     page.goto("/system/users")
     expect(page.locator("h1")).to_contain_text("Users")
-    page.locator("details.add-block summary").click()
-    form = page.locator("details.add-block")
+    page.locator("details.users-create-details > summary").click()
+    form = page.locator("details.users-create-details")
     form.locator("input[name=username]").fill("ui-tester")
     form.locator("input[name=display_name]").fill("UI Tester")
     form.locator("select[name=timezone]").select_option(
         "Europe/Budapest")
     form.locator("input[name=role][value=tester]").check()
     form.locator("input[name=temporary_password]").fill(TESTER_PW)
-    page.locator("details.add-block button[type=submit]", has_text="Create").click()
+    form.locator("details.reason-confirm-inline > summary").click()
+    modal = page.locator(".reason-modal-backdrop")
+    expect(modal).to_be_visible()
+    modal.locator("input[name=reason]").fill(
+        "documented ui account provisioning")
+    modal.locator("button[type=submit]", has_text="Create").click()
     expect(page.locator("td", has_text="ui-tester").first).to_be_visible()
 
 

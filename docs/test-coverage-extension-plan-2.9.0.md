@@ -979,3 +979,83 @@ T149B3-T149B4 before T149C. Caveats: execution evidence is Linux-hosted
 Flask-test-client/unit coverage rather than a live multi-browser, packaged
 installer or native Windows rehearsal, and the focused measurement is not a
 full-suite baseline.
+
+## T149B3 user and credential-store lifecycle forms
+
+Implementation slice: behavior-first coverage in
+`tests/test_tm_user_credential_reason_coverage.py` exercises administrator
+rendering and non-administrator refusal, missing/blank/short reason refusal
+before mutation, accepted oversized/free-text valid reasons, audited
+persistence and forced audit-write rollback for local-user creation,
+administrator password reset, deactivation, deletion, lawful-erasure
+pseudonymisation, project-access assignment, credential authorization-scope
+updates and credential deletion. The user lifecycle assertions include duplicate
+and invalid-form boundaries, administrator versus non-administrator project
+assignment behavior, self-delete protection, last-active-admin deactivation
+protection, audit-footprint deletion conversion into deactivation, hard deletion
+of footprint-free accounts, exact stable object correlation and safe scalar
+old/new change content. Pseudonymisation coverage proves identity snapshots are
+rewritten while the original audit row, stable actor id and audit-trail username
+projection remain evidentiary records. Credential coverage includes malformed
+JSON and scope-shape refusal, system-managed credential protection, missing-row
+idempotence, migration-review clearing, exact scope old/new content and proof
+that plaintext credential material never enters audit detail or change payloads.
+
+The implementation repaired the missing shared confirmation-step reason
+controls and server enforcement for local-user creation and password reset.
+Both mutations now validate the administrator reason before changing state and
+write structured object-correlated audit rows atomically with the user change;
+forced audit-write failure rolls back the new account or the password/session
+invalidation change. Audit change labels deliberately use non-secret semantic
+names (`forced_signin_change` and `login_revision`) because the redaction
+rules correctly treat field names containing password/session vocabulary as
+secret-shaped. Deactivation audit rows now record the actual prior active
+state rather than a hard-coded `True`, and credential deletion uses a
+`presence` change field so the secret redactor does not erase the lifecycle
+metadata. Administrator Manual workflow text now documents the create/reset
+reason step; screenshots were not recaptured in this coverage row. No schema
+migration was required.
+
+Focused evidence is sequential and memory-capped. The new file passed
+18 tests in 16.06 seconds; `tests/test_tm_ui_system_users.py` passed 6 tests,
+`tests/test_tm_reason_confirmation_ui.py` passed 9 tests,
+`tests/test_infra.py` passed 10 tests and `tests/test_project_access.py`
+passed 17 tests. The two browser end-to-end user-creation flows were updated
+for the confirmation-step contract and current create-form selectors, but were
+not run because browser end-to-end execution is outside this implementation
+phase; both files compile. Python compilation passed for the changed Python
+files. A focused coverage-instrumented run of the new file passed 18 tests in
+22.95 seconds. Seven row-named targets — `create_user`, `reset_user`,
+`deactivate_user`, `pseudonymise_user`, `save_user_access`,
+`update_secret_scope_route` and `delete_secret` — measured 100% combined
+line/branch coverage. `delete_user` measured 93.02% combined coverage
+(93.94% statements, 90% branches). Its only uncovered branch is the inner
+last-active-admin hard-delete refusal: the self-delete refusal necessarily
+runs first, and any other active administrator performing the request is
+itself another active administrator counted by the protection query. That
+branch is therefore defensive identity-state protection rather than a
+behavioral gap reachable through the unmodified permission/session rules.
+Coverage tracing on this host trips SQLAlchemy 2.1.10 compiled Cython
+cache-key code, so the measurement used the temporary pure-Python shadow of
+the same installed SQLAlchemy source tree established for the preceding row;
+the normal uninstrumented focused run used the real compiled installation.
+This focused measurement is not a refreshed full-suite baseline.
+
+The directly impacted `tests/test_timezone.py` file was also run as a check:
+36 tests passed and 2 pre-existing time-sensitive analytics tests failed on
+fixed 2026 dates in the now-current 2027 clock, matching the unresolved
+time-sensitive broad-suite failures already recorded by the full-suite
+baseline row. Those failures are unrelated to the user-creation reason
+change; the create-user timezone tests in that file passed.
+
+This row does not close the whole original P0-2 item: remaining operational
+administration forms stay queued as T149B4 before T149C. Caveats: execution
+evidence is Linux-hosted Flask-test-client/unit coverage rather than a live
+multi-browser, packaged installer or native Windows rehearsal, and the
+focused measurement is not a full-suite baseline. External heavyweight
+verification PASSED on 2027-01-01T09:30:03+01:00: Python compilation of the
+seven changed Python files, all-template Jinja parsing and a fresh-SQLite
+migration chain passed; the memory-capped regression core passed 1308 tests
+with 7 skipped and 291 warnings in 1167.18 seconds; and the memory-capped
+SonarLint scan covered 538 files with 0 file errors, 0 diagnostics and a
+7-changed-Python-file gate scope.

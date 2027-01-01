@@ -1515,7 +1515,9 @@ shows identity, role, status, display time zone and project access in
 aligned columns. Use the page toolbar to create users with role Admin /
 Test Manager / Tester / PO and a temporary password (≥12 chars, must be
 replaced at first sign-in), or to import accounts from a connected SCIM
-directory. Row actions reset passwords or open the Manage disclosure for
+directory. Creation and password reset use the shared audited confirmation
+step with a reason of at least ten characters. Row actions reset passwords
+or open the Manage disclosure for
 deactivation, deletion and lawful-erasure pseudonymisation. Passwords are
 argon2-hashed; a session-version counter invalidates sessions on
 credential change.
@@ -1938,11 +1940,12 @@ evidence download.
 
 **Reset password** on the users page expands an aligned row panel and
 issues a new initial password for the account — communicate it out of
-band; the user must replace it at first sign-in. Deactivate, delete and
-pseudonymise are deliberately grouped under the row's **Manage** action
-and use the shared audited confirmation step. **Save project access** on
-the user-access page applies the per-project grants for the selected user —
-project visibility updates immediately.
+band; the user must replace it at first sign-in. Reset, deactivate, delete
+and pseudonymise use the shared audited confirmation step with a mandatory
+reason. Deactivate, delete and pseudonymise are deliberately grouped under
+the row's **Manage** action. **Save project access** on the user-access
+page applies the per-project grants for the selected user — project
+visibility updates immediately.
 
 ## 8. Backup, restore, and upgrades
 
@@ -2388,16 +2391,16 @@ card):
 
 1. **Administration → Settings → Users → Create user**: *Username*
    (unique, ≤64 chars), *Display name*, *Display time zone*, *Role*
-   (radio), optional starting *Project access*, and *Temporary password*
-   (≥12 chars).
+   (radio), optional starting *Project access*, *Temporary password*
+   (≥12 chars), and an audit *Reason* (≥10 chars).
 
    ![Create user form — username, display name, role, temporary password](Screenshot-Doc/admin/user-new.png)
 2. Hand the temporary password to the user — **first login forces a
    password change** (`must_change_password` is set on every created
    account; there is no way to create a user without it).
-3. **Password reset** (same page): sets a new temporary password,
-   flags the mandatory change again, **and revokes all existing
-   sessions** for that user.
+3. **Password reset** (same page): requires an audit reason, sets a new
+   temporary password, flags the mandatory change again, **and revokes all
+   existing sessions** for that user.
 4. **Deactivate**: disables the account and revokes its sessions.
    The portal refuses to deactivate the last active Admin — promote
    another admin first.

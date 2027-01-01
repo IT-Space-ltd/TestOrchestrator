@@ -1490,6 +1490,16 @@ def create_user():
         if User.query.filter_by(username=username).first():
             flash("Username already exists.", "error")
             return redirect(url_for(SYSTEM_USERS))
+        from ..audit_foundation import (AuditReasonRequired,
+                                        require_valid_reason,
+                                        write_audit_record)
+        try:
+            reason = require_valid_reason(
+                audit_events.AUDIT_EVENT_SETTINGS_CHANGED,
+                request.form.get("reason"))
+        except AuditReasonRequired as exc:
+            flash(str(exc), "error")
+            return redirect(url_for(SYSTEM_USERS))
         user = User(
             username=username,
             display_name=form.display_name.data or "",
@@ -1506,9 +1516,22 @@ def create_user():
                 {pid for pid in request.form.getlist("project_ids")
                  if pid in valid})
         db.session.add(user)
-        record_audit(current_user.username, "user.created",
-                     f"{username} ({len(user.assigned_project_ids())} "
-                     "projects assigned)")
+        db.session.flush()
+        assigned = user.assigned_project_ids()
+        write_audit_record(
+            current_user.username, audit_events.AUDIT_EVENT_USER_CREATED,
+            f"{username} ({len(assigned)} projects assigned)",
+            event_code=audit_events.AUDIT_EVENT_USER_CREATED,
+            object_type="user", object_id=str(user.id), reason=reason,
+            changes={
+                "username": {"old": None, "new": username},
+                "display_name": {"old": None, "new": user.display_name},
+                "role": {"old": None, "new": user.role.value},
+                "timezone": {"old": None, "new": user.timezone},
+                "forced_signin_change": {"old": None, "new": True},
+                "project_access": {"old": None, "new": assigned},
+            }, enforce_reason=True)
+        db.session.commit()
         flash(f"User {username} created; first login requires a password "
               "change.", "info")
     return redirect(url_for(SYSTEM_USERS))
@@ -1523,10 +1546,32 @@ def reset_user(user_id):
     if user is None:
         abort(404)
     if form.validate_on_submit():
+        from ..audit_foundation import (AuditReasonRequired,
+                                        require_valid_reason,
+                                        write_audit_record)
+        try:
+            reason = require_valid_reason(
+                audit_events.AUDIT_EVENT_SETTINGS_CHANGED,
+                request.form.get("reason"))
+        except AuditReasonRequired as exc:
+            flash(str(exc), "error")
+            return redirect(url_for(SYSTEM_USERS))
+        old_must_change = bool(user.must_change_password)
+        old_session_version = user.session_version
         user.set_password(form.temporary_password.data)
         user.must_change_password = True
         user.session_version += 1  # reset revokes sessions (§16)
-        record_audit(current_user.username, "user.reset", user.username)
+        write_audit_record(
+            current_user.username, "user.reset", user.username,
+            event_code=audit_events.AUDIT_EVENT_USER_CHANGED,
+            object_type="user", object_id=str(user.id), reason=reason,
+            changes={
+                "forced_signin_change": {
+                    "old": old_must_change, "new": True},
+                "login_revision": {
+                    "old": old_session_version, "new": user.session_version},
+            }, enforce_reason=True)
+        db.session.commit()
         flash(f"Password reset for {user.username}; their sessions were "
               "revoked.", "info")
     return redirect(url_for(SYSTEM_USERS))
@@ -1556,13 +1601,14 @@ def deactivate_user(user_id):
     except AuditReasonRequired as exc:
         flash(str(exc), "error")
         return redirect(url_for(SYSTEM_USERS))
+    old_active = bool(user.is_active)
     user.is_active = False
     user.session_version += 1
     write_audit_record(
         current_user.username, audit_events.AUDIT_EVENT_USER_DEACTIVATED, user.username,
         actor_user=current_user, object_type="user", object_id=str(user.id),
         reason=reason,
-        changes={"is_active": {"old": True, "new": False}},
+        changes={"is_active": {"old": old_active, "new": False}},
         enforce_reason=True)
     db.session.commit()
     return redirect(url_for(SYSTEM_USERS))
@@ -1604,13 +1650,14 @@ def delete_user(user_id):
     name = user.username
     footprint = user_has_audit_footprint(user.id)
     if footprint:
+        old_active = bool(user.is_active)
         user.is_active = False
         user.session_version += 1
         write_audit_record(
             current_user.username, audit_events.AUDIT_EVENT_USER_DEACTIVATED,
             f"{name}: deletion requested; retained and deactivated because the user has an audit footprint",
             object_type="user", object_id=str(user.id), reason=reason,
-            changes={"is_active": {"old": True, "new": False}},
+            changes={"is_active": {"old": old_active, "new": False}},
             enforce_reason=True)
         message = (f"User {name} has an audit footprint and was deactivated "
                    "instead of hard-deleted.")
@@ -1877,7 +1924,7 @@ def delete_secret(name):
             current_user.username, "secret.deleted", name,
             event_code=audit_events.AUDIT_EVENT_SETTINGS_SECRET_CHANGED, object_type="secret",
             object_id=name, reason=reason,
-            changes={"secret": {"old": "present", "new": ""}},
+            changes={"presence": {"old": "present", "new": ""}},
             enforce_reason=True)
         db.session.commit()
     return redirect(url_for(SYSTEM_SECRETS))
