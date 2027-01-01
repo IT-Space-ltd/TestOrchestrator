@@ -326,9 +326,10 @@
     report, ingestion, runtime-credential, cancellation, execution-queueing,
     network-configuration, database-target and storage/evidence-cleanup writes
     keep their audit rows atomic with the business change. Deletions,
-    corrections, workflow transitions, membership,
-    module and configuration changes, retention actions, baseline deletion and
-    administrator overrides now require a reason of at least ten characters;
+    corrections, workflow transitions, membership, module and configuration
+    changes, API-token creation/revocation, webhook creation, enablement and
+    deletion, retention actions, baseline deletion and administrator overrides
+    now require a reason of at least ten characters;
     administrators can extend but never reduce that mandatory list in Audit
     settings. Pre-upgrade entries remain unchanged and are visibly marked
     "legacy, pre-chain" in the audit page and exports. Administrator audit

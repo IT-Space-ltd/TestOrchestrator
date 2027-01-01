@@ -659,13 +659,29 @@ def create_api_token():
         from ..execution import utcnow as _utcnow
         expires_at = _utcnow() + _td(days=days)
         expiry_note = f"expires {expires_at.date().isoformat()}"
+    reason = _submitted_configuration_reason()
+    if reason is None:
+        return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
     row = ApiToken(name=name, scope=scope, allowed_projects=projects,
                    token_hash=hashlib.sha256(token.encode()).hexdigest(),
                    created_by=current_user.username,
                    expires_at=expires_at)
     db.session.add(row)
-    record_audit(current_user.username, "api.token.created",
-                 f"{name} scope={scope} {expiry_note}")
+    db.session.flush()
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_user.username, "api.token.created",
+        f"{name} scope={scope} {expiry_note}",
+        event_code="user.api_token_created", object_type="api_token",
+        object_id=row.id, reason=reason,
+        changes={
+            "name": {"old": None, "new": name},
+            "scope": {"old": None, "new": scope},
+            "allowed_projects": {"old": None,
+                                  "new": request.form.getlist("project_ids")},
+            "expires_at": {"old": None, "new": expires_at},
+        }, enforce_reason=True)
+    db.session.commit()
     return _one_time_secret_page(
         "API token created",
         (("Token name", name), ("Expiry", expiry_note),
@@ -682,8 +698,18 @@ def revoke_api_token(token_id):
     if row is None:
         abort(404)
     if row.revoked_at is None:
+        reason = _submitted_configuration_reason()
+        if reason is None:
+            return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
         row.revoked_at = utcnow()
-        record_audit(current_user.username, "api.token.revoked", row.name)
+        from ..audit_foundation import write_audit_record
+        write_audit_record(
+            current_user.username, "api.token.revoked", row.name,
+            event_code="user.api_token_revoked", object_type="api_token",
+            object_id=row.id, reason=reason,
+            changes={"revoked_at": {"old": None, "new": row.revoked_at}},
+            enforce_reason=True)
+        db.session.commit()
         flash(f"Token {row.name!r} revoked.", "info")
     return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
 
@@ -706,6 +732,9 @@ def create_webhook():
     if not name or not url.startswith(("http://", "https://")):
         flash("Webhook name and an http(s) URL are required.", "error")
         return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
+    reason = _submitted_configuration_reason()
+    if reason is None:
+        return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
     ep = WebhookEndpoint(
         name=name, url=url, events=events,
         project_scope=_json.dumps(request.form.getlist("project_ids")),
@@ -717,8 +746,19 @@ def create_webhook():
         secrets_store.store_secret(current_app, ref, "webhook",
                                    _secrets.token_hex(32), commit=False)
         ep.secret_ref = ref
-    record_audit(current_user.username, "webhook.endpoint.created",
-                 f"{name} -> {url} events={events}")
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_user.username, "webhook.endpoint.created",
+        f"{name} -> {url} events={events}",
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED,
+        object_type="webhook_endpoint", object_id=ep.id, reason=reason,
+        changes={
+            "name": {"old": None, "new": name},
+            "url": {"old": None, "new": url},
+            "events": {"old": None, "new": events},
+            "signed": {"old": None, "new": bool(ep.secret_ref)},
+        }, enforce_reason=True)
+    db.session.commit()
     flash(f"Webhook {name!r} created.", "info")
     return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
 
@@ -731,10 +771,21 @@ def toggle_webhook(endpoint_id):
     ep = db.session.get(WebhookEndpoint, endpoint_id)
     if ep is None:
         abort(404)
+    reason = _submitted_configuration_reason()
+    if reason is None:
+        return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
+    old_enabled = bool(ep.enabled)
     ep.enabled = not ep.enabled
-    record_audit(current_user.username,
-                 "webhook.endpoint." + ("enabled" if ep.enabled
-                                        else "disabled"), ep.name)
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_user.username,
+        "webhook.endpoint." + ("enabled" if ep.enabled else "disabled"),
+        ep.name,
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED,
+        object_type="webhook_endpoint", object_id=ep.id, reason=reason,
+        changes={"enabled": {"old": old_enabled, "new": bool(ep.enabled)}},
+        enforce_reason=True)
+    db.session.commit()
     return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
 
 
@@ -747,12 +798,29 @@ def delete_webhook(endpoint_id):
     ep = db.session.get(WebhookEndpoint, endpoint_id)
     if ep is None:
         abort(404)
+    reason = _submitted_configuration_reason()
+    if reason is None:
+        return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
+    endpoint_name = ep.name
+    endpoint_snapshot = {
+        "name": ep.name,
+        "url": ep.url,
+        "events": ep.events,
+        "enabled": bool(ep.enabled),
+        "signed": bool(ep.secret_ref),
+    }
     if ep.secret_ref:
         secrets_store.delete_secret(ep.secret_ref, commit=False)
     db.session.delete(ep)
-    record_audit(current_user.username, "webhook.endpoint.deleted",
-                 ep.name)
-    flash(f"Webhook {ep.name!r} deleted.", "info")
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_user.username, "webhook.endpoint.deleted", endpoint_name,
+        event_code=audit_events.AUDIT_EVENT_SETTINGS_CHANGED,
+        object_type="webhook_endpoint", object_id=endpoint_id, reason=reason,
+        changes={"presence": {"old": endpoint_snapshot, "new": None}},
+        enforce_reason=True)
+    db.session.commit()
+    flash(f"Webhook {endpoint_name!r} deleted.", "info")
     return redirect(url_for(SYSTEM_INTEGRATIONS_PAGE))
 
 

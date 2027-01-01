@@ -136,7 +136,7 @@ def test_ci_token_secret_is_rendered_once_without_session_flash(
 
     response = client.post("/system/integrations/tokens", data={
         "name": "security-review-token", "scope": "read",
-        "expires_days": "30"})
+        "expires_days": "30", "reason": "security review token issuance"})
 
     assert response.status_code == 200
     match = re.search(rb"to_[0-9a-f]{48}", response.get_data())

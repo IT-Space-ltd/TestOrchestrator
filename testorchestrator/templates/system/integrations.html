@@ -90,7 +90,9 @@ git_export_ref: main</pre></details>
         <form method="post" style="display:inline"
               action="{{ url_for('system.revoke_api_token', token_id=t.id) }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button class="button secondary" type="submit">Revoke</button>
+          {{ reason_ui.reason_confirm("Revoke", "Revoke API token " ~ t.name,
+                  'Revoking immediately disables this automation credential; the token row remains as audit evidence.',
+                  button_class="button secondary") }}
         </form>
       {% else %}revoked {{ t.revoked_at|localtime_short }}{% endif %}</td>
     </tr>
@@ -119,7 +121,9 @@ git_export_ref: main</pre></details>
       <label class="inline"><input type="checkbox" name="project_ids"
              value="{{ p.id }}"> {{ p.name }}</label>
       {% endfor %}</label></div>
-    <button class="button" type="submit">Create token</button>
+    {{ reason_ui.reason_confirm("Create token", "Create API token",
+            'Creating issues a new automation credential. The bearer token is shown once and only its hash is stored.',
+            button_class="button") }}
   </form>
 </section>
 
@@ -183,7 +187,9 @@ git_export_ref: main</pre></details>
     <div class="field"><label class="inline">
       <input type="checkbox" name="sign" value="1" checked>
       Sign payloads (generated HMAC key, stored encrypted)</label></div>
-    <button class="button" type="submit">Create webhook</button>
+    {{ reason_ui.reason_confirm("Create webhook", "Create webhook",
+            'Creating subscribes this URL to future execution notifications.',
+            button_class="button") }}
   </form>
 </section>
 

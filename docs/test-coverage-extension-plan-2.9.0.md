@@ -910,3 +910,72 @@ than live vendor rehearsal; the focused measurement is not a refreshed
 full-suite baseline; and execution evidence is Linux-hosted Flask
 test-client/unit coverage rather than a live multi-browser, packaged installer
 or native Windows rehearsal.
+
+## T149B2 administration integration/reporting/log forms
+
+Finalized slice: behavior-first coverage in
+`tests/test_tm_system_integration_reason_coverage.py` exercises administrator
+rendering and non-administrator refusal, missing/blank/short reason refusal
+before mutation, valid-reason audited persistence, validation failures and
+forced audit-write rollback for API-token creation/revocation, webhook
+creation/enablement/deletion, integration settings, reporting settings,
+operational-log retention and legal-hold changes. The API-token flow pins
+one-time bearer disclosure without persisting the plaintext in the token row
+or audit payload; webhook coverage includes signing-secret creation and
+removal, unsigned endpoints, enable/disable state transitions and
+not-found/idempotent boundaries. Operational-log coverage includes category
+retention floors, review-state persistence, archive-path configuration and
+legal-hold enable/disable transitions with their audit and operational-log
+records.
+
+The implementation repaired the missing form controls and fail-closed server
+enforcement for API-token creation/revocation and webhook
+creation/toggle/delete. Those mutations now validate the administrator reason
+before changing state and write structured audit rows with stable object
+identity and scalar old/new change data in the same database transaction; an
+audit-write failure rolls back the credential, endpoint or signing-secret
+change. The integrations page uses the shared confirmation-step reason
+component rather than permanent inline reason inputs. Integration, reporting,
+retention and legal-hold forms already had the underlying reason enforcement;
+this row pins their behavior rather than redesigning them. No schema migration
+was required.
+
+Focused evidence is sequential and memory-capped. During implementation the
+new file passed 19 tests in 13.60 seconds, the reconciled pre-existing
+`tests/test_tm_security_review.py` token-disclosure regression file passed
+8 tests, and the shared confirmation-step regression file
+`tests/test_tm_reason_confirmation_ui.py` passed 9 tests; Python compilation
+and whitespace checks also passed. Finalize re-ran the new file without
+coverage instrumentation against the normal compiled SQLAlchemy installation:
+19 passed in 13.93 seconds. The focused branch measurement also passed
+19 tests in 21.76 seconds and reports all ten row-named targets —
+`_submitted_configuration_reason`, `create_api_token`, `revoke_api_token`,
+`create_webhook`, `toggle_webhook`, `delete_webhook`, `integrations_save`,
+`reporting_save`, `operational_log_retention_save` and
+`operational_log_legal_hold_save` — at 100% combined line/branch coverage,
+so no per-function uncovered remainder requires justification. This is a
+focused branch measurement, not a refreshed full-suite baseline. Coverage
+tracing currently trips SQLAlchemy 2.1.10's compiled Cython cache-key path on
+this host (`TypeError: 'InternalTraversal' object is not callable` before the
+application fixture finishes), so the measurement copy used a temporary
+PYTHONPATH shadow of the same installed SQLAlchemy source tree with only its
+optional `.so` files removed. That substitution measures this application's
+Python route branches; it is not evidence about SQLAlchemy's compiled internals,
+and the normal uninstrumented test/regression evidence used the real compiled
+installation.
+
+Independent final verification PASSED at 2027-01-01T07:51:15+01:00:
+py_compile of the 3 changed Python files, all-template Jinja parsing and the
+fresh-SQLite migration chain passed; the memory-capped regression core passed
+1290 tests with 7 skipped and 230 warnings in 986.58 seconds; and the
+memory-capped SonarLint gate scanned 537 files with 0 file errors and
+0 diagnostics, with the 3 changed Python files in scope. That gate is
+regression/static-analysis evidence and does not replace the focused branch
+measurement above.
+
+This row does not close the whole original P0-2 item: user/credential
+lifecycle and remaining operational administration forms stay queued as
+T149B3-T149B4 before T149C. Caveats: execution evidence is Linux-hosted
+Flask-test-client/unit coverage rather than a live multi-browser, packaged
+installer or native Windows rehearsal, and the focused measurement is not a
+full-suite baseline.
