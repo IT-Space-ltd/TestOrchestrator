@@ -1611,3 +1611,63 @@ package-manager, pip-download and compiler edges are substituted rather than
 live-downloaded or code-signed. The focused branch measurement covers the
 row-owned release/package functions and is not a whole-program completion
 claim. No known in-scope functional gap remains.
+
+## T149I manual document build locale and failure coverage
+
+Implementation slice: `tests/test_tm_manual_documentation_coverage.py` adds 11
+behavior-first tests for the outside-sample `Manuals-Doc/build_manual_pdfs.py`
+builder. The tests use real temporary Markdown, release metadata, generated
+HTML and pypdf PDF files. They substitute only the two external tool boundaries
+that are inappropriate for unit coverage: the Playwright browser-rendering
+child process and the `pdfinfo` executable. The forced-locale test executes the
+builder in a child Python process with `LC_ALL=C`, `PYTHONCOERCECLOCALE=0` and
+`PYTHONUTF8=0`; that child still performs real Markdown rendering, release
+metadata loading and PDF-outline rewriting while its substituted browser
+boundary writes a real destination-shaped PDF.
+
+The coverage pins UTF-8 punctuation and emoji in source and generated print
+HTML, unresolved-internal-link refusal before writing, write-error propagation,
+TOC title extraction, outline insertion for valid destinations and short
+coordinate-fallback destinations, skipping of untitled/missing-page
+destinations, refusal when no usable outline exists, outline-write failure
+preserving the original PDF, release-metadata decoding,
+browser/pdfinfo invocation identity, missing-`pdfinfo` failure before a success
+result and browser failure stopping before the second manual. A pytest-bdd
+journey is not useful for this non-interactive builder beyond these behavioral
+unit/subprocess tests, matching the conditional test-type decision in P0-9.
+
+Before implementation, a memory-capped focused measurement of the pre-existing
+`tests/test_tm_manual_docs.py` file passed 12 tests and measured this row's
+previously unmeasured functions at `render` 77.78%, `toc_titles` 72.73%,
+`add_pdf_outlines` 0% and `build` 0% combined line/branch coverage. After the
+new slice, the memory-capped coverage-instrumented focused file passed 11
+tests in 11.80 seconds, and coverage combination merged two parallel data
+files, including the forced-locale child Python process.
+`.devin/verification/t149i-coverage/target-summary.csv` reports
+`render`, `toc_titles` and `build` at 100% combined line/branch coverage and
+`add_pdf_outlines` at 97.56%. The single unexecuted branch in
+`add_pdf_outlines` is the defensive continuation for a page object without an
+indirect reference; valid PDF page objects in the generated input shape are
+indirect, so this remainder is a defensive malformed-PDF guard rather than a
+host-reachable behavioral gap. No product-code change, schema migration,
+permission change or additional user journey was needed.
+
+External heavyweight verification PASSED at 2027-01-01T22:14:26+01:00:
+`py_compile` passed for the changed Python files, all-template Jinja parsing
+passed, the fresh-SQLite migration chain passed, the memory-capped regression
+core passed 1776 tests with 7 skipped and 349 warnings in 1273.29 seconds,
+and memory-capped SonarLint scanned 553 files with 0 file errors and 0
+diagnostics; at the time of verification the gate scope contained three
+changed Python files because the workspace still carried the already finalized
+but not yet committed T149H packaging slice.
+
+Finalize review corrected only documentation wording: the two-element short
+PDF destination case exercises the builder's coordinate-fallback outline path
+rather than being skipped. No test or product-code correction was needed after
+external verification.
+
+Caveats: this is Linux-hosted unit/subprocess evidence. The Playwright
+browser-rendering child process and `pdfinfo` executable are substituted at
+external-tool boundaries, so the slice is not a visual manual-PDF rehearsal,
+real-browser rendering rehearsal or refreshed full-suite coverage baseline.
+No known in-scope functional gap remains.

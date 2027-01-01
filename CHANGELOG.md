@@ -570,7 +570,11 @@
   tests. Network address and port changes, certificate generation/import,
   certificate-chain validation, rollback recovery, public CA export, deployed
   revision metadata and product naming now have the same behavior-focused
-  administrator and unit regression coverage.
+  administrator and unit regression coverage. Printable manual generation is
+  covered for UTF-8 punctuation and emoji under a forced non-UTF-8 process
+  locale, locale-independent release metadata, print HTML write failures,
+  PDF outline success and failure, and missing browser/PDF-inspection tool
+  failure behavior.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan
