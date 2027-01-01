@@ -158,7 +158,7 @@ def test_reconfiguration_allowed_after_abandon(app, monkeypatch):
     operation is abandoned, saving a new target succeeds — no manual
     MAINTENANCE deletion anywhere in the path."""
     with app.app_context():
-        monkeypatch.setattr(settings_mod, "update", lambda values: None)
+        monkeypatch.setattr(settings_mod, "update", lambda values, commit=True: None)
         monkeypatch.setattr(pgmigrate, "target_fingerprint", lambda app: "fp")
         monkeypatch.setattr(pgmigrate, "write_state", lambda app, **kw: {})
         monkeypatch.setattr(pgmigrate, "redacted_target", lambda app: {})

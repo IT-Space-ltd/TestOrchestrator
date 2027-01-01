@@ -67,6 +67,7 @@ def test_save_target_config_protects_password(tmp_path):
         "host": "pg.example", "port": "5432", "database": "to_target",
         "username": "to_user", "password": "super-secret-password",
         "sslmode": "require", "sslrootcert": "",
+        "reason": "configure migration target",
     }, follow_redirects=True)
     assert r.status_code == 200
     body = r.get_data(as_text=True)

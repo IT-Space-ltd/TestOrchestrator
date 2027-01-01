@@ -1302,3 +1302,92 @@ rather than live multi-browser, packaged-installer or native Windows
 rehearsal; backup/restore behavior outside the focused archive transaction
 surface remains covered only by pre-existing regression tests and the
 external TM regression-core gate rather than a refreshed whole-suite baseline.
+
+## T149E upgrade, install identity, PostgreSQL migration and updater recovery behavior
+
+Implementation slice: behavior-first coverage in
+`tests/test_tm_upgrade_migration_coverage.py` (121 tests) plus the pytest-bdd
+operator journey `tests/bdd/test_bdd_operator_upgrade.py` /
+`tests/bdd/features/operator_upgrade.feature` (1 scenario) exercise the P0-5
+upgrade and database-migration surface. The downgrade-guard coverage uses real
+temporary Alembic chains, SQLite stamp tables, unreadable database URI files
+and subprocess timeout/failure shapes to pin chain parsing, current/newer/
+older/unverifiable install verdicts and active-backend selection. Install
+identity coverage exercises dynamic Windows ProgramData pairing, canonical
+Linux payload/data/config rename planning, custom-layout exclusion, conflict
+refusal before mutation, same-parent moves with compatibility symlinks and
+legacy systemd unregistration dry-run/no-root/race behavior. Updater coverage
+uses real RSA-signed bundles and tar archives for digest/signature/platform
+validation, payload staging, checkpoint persistence, backup retention, drain
+timeout/success, health-check failure, live-directory retirement, corrupt or
+empty archive refusal before extraction, archived/foreign SQLite WAL sibling
+handling and checkpoint resume refusal/reporting. PostgreSQL migration
+coverage exercises target validation and encrypted-password storage, URL
+redaction/fingerprinting, connection success/failure sanitization, target
+shape classification, Alembic initialization and post-upgrade head mismatch,
+value/datetime adaptation, deterministic content hashing, integrity mismatch
+reporting, row-copy progress, sequence reset, write-lock refusal, migration
+worker state transitions, start guards, interruption recovery classifications,
+activation, abandonment and restart completion. The six administrator database
+migration routes are covered for administrator/non-administrator access,
+missing confirmation, success/failure redirection, audit persistence and
+password non-disclosure. The pytest-bdd journey covers unassisted Buildbot
+reprovisioning after the product-rename data-tree move: a broken absolute
+legacy `master.cfg` link is canonicalized before `upgrade-master`, and a
+persisted run specification is rewritten to the renamed home.
+
+No product code or schema migration changed. Two stale pre-existing focused
+tests were reconciled with current behavior rather than weakening assertions:
+`tests/test_pg_migration_defects.py` now matches the settings update API's
+commit keyword, and `tests/test_database_status.py` supplies the mandatory
+administrator reason required for a successful audited target save.
+
+Focused evidence is sequential and memory-capped. Python compilation passed
+for the four changed Python test files. The new unit file passed uninstrumented
+against the normal compiled SQLAlchemy installation with 121 tests in 42.50
+seconds (12 pre-existing SQLAlchemy reflection warnings). Twelve focused files
+were then measured sequentially with branch coverage: the new file
+(121 passed in 52.43 seconds), `tests/test_downgrade_guard.py` (6 passed in
+0.48 seconds), `tests/test_downgrade_guard_pg.py` (6 passed in 0.46 seconds),
+`tests/test_pg_migration.py` (13 passed, 1 skipped in 14.42 seconds),
+`tests/test_pg_migration_defects.py` (6 passed in 6.07 seconds),
+`tests/test_database_status.py` (5 passed in 5.76 seconds),
+`tests/test_migration_idempotency.py` (5 passed in 24.43 seconds),
+`tests/test_tm_sqlite_migration_downgrade.py` (3 passed in 7.23 seconds),
+`tests/test_tm_windows_upgrade_link_migration.py` (4 passed in 1.78 seconds),
+`tests/test_updater.py` (9 passed in 4.61 seconds),
+`tests/test_update_workflow.py` (5 passed in 5.79 seconds) and
+`tests/bdd/test_bdd_operator_upgrade.py` (1 passed in 1.68 seconds): 184
+passed and 1 skipped in total. Their explicitly enumerated coverage data files
+were combined for the target measurement; this focused measurement is not a
+refreshed full-suite baseline.
+
+All 90 row-named target functions measure at least 85% combined line/branch
+coverage, so no uncovered target remainder requires justification. Eighty
+targets measure 100%. The remaining passing targets are
+`read_active_stamp` 89.47%, `unregister_legacy_systemd_units` 92.11%,
+`initialize_schema` 92.45%, `_table_content_hash` 90.91%,
+`content_integrity_check` 85.71%, `_copy_table` 86.67%,
+`_reset_integer_sequences` 90.00%, `_copy_data` 95.83%,
+`_migration_worker` 91.67% and `recover_interrupted_migration` 88.89%.
+Coverage tracing trips SQLAlchemy 2.1.10 compiled Cython cache-key code on
+this host, so the measurement used the documented temporary PYTHONPATH shadow
+of the same installed SQLAlchemy source tree with only its optional `.so`
+files removed; this measures this application's Python branches and is not
+evidence about SQLAlchemy internals. The normal uninstrumented focused test
+run used the real compiled installation.
+
+External heavyweight verification PASSED 2027-01-01T16:21:57+01:00:
+py_compile of the four changed Python test files, all-template Jinja parse and
+fresh-SQLite migration chain passed; the memory-capped TM regression core
+passed 1536 tests with 7 skipped and 312 warnings in 1176.55 seconds; and
+memory-capped SonarLint scanned 546 files with 0 file errors and 0
+diagnostics, with the quality gate scoped to the four changed Python files.
+
+Caveats: evidence is Linux-hosted unit/Flask-test-client/pytest-bdd coverage
+rather than a packaged installer, native Windows service/scheduler, live
+systemd or live PostgreSQL-server rehearsal. PostgreSQL copy and recovery
+branches are exercised through controlled SQLite-backed test doubles and
+monkeypatched engine boundaries where a real server is unavailable; the
+operator journey uses local Buildbot tooling in a temporary tree rather than a
+production upgrade.

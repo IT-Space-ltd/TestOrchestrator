@@ -550,6 +550,14 @@
   restore, corrupted-archive refusal and restore rollback behavior are now
   covered by focused regression and behavioral tests.
 
+- **Upgrade and database migration regression coverage.** Offline update
+  bundle verification, staging, activation, checkpoint resume and backup
+  recovery now have behavior-focused regression coverage, as do downgrade
+  assessment, renamed install/data path migration, PostgreSQL target setup,
+  copy verification, interruption recovery, explicit activation/abandonment
+  and administrator migration routes. A behavioral operator journey covers
+  unassisted reprovisioning after the product-rename Buildbot data-tree move.
+
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan
   for expanding behavioral and unit testing, putting regression-proven defect
