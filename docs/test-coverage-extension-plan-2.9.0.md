@@ -864,3 +864,49 @@ regression/static-analysis evidence and does not replace the focused branch
 measurement above. Execution evidence is Linux-hosted Flask test-client,
 unit and pytest-bdd coverage rather than a live multi-browser, packaged
 installer or native Windows rehearsal.
+
+## T149B1 audit-foundation change capture/correlation helpers
+
+Finalized slice: the remaining audit-foundation helper coverage row now has
+behavior-first coverage in `tests/test_tm_audit_foundation_helpers.py` for
+scalar/container/enum/portable and oversized change serialization, malformed
+stored change payloads, sequence-counter bootstrap/allocation failure behavior,
+request/session/token correlation, mapper/table/primary-key/project inference,
+capture-error merging, composite-key fallbacks, source inference, chain-start
+failure handling and legacy/current actor-footprint retention checks. The
+implementation also corrected sequence-counter bootstrap dialect detection to
+use the active SQLAlchemy session bind; the PostgreSQL branch is asserted
+through its emitted conflict-safe insert shape in a unit test, not through a
+live PostgreSQL service.
+
+Sequential memory-capped implementation feedback passed `py_compile` for the
+two changed Python files and `git diff --check`. Focused coverage-instrumented
+checks were run strictly sequentially: the new helper file 17 passed in
+10.92 seconds, `tests/test_tm_audit_reason_coverage.py` 16 passed in
+12.88 seconds, `tests/test_tm_audit_foundation.py` 49 passed in 48.60 seconds
+and `tests/test_tm_audit_integrity.py` 12 passed in 11.50 seconds. Combining
+those four focused coverage runs measured all 26 row-named helper functions at
+100% combined line/branch coverage. The evidence set also included overlapping
+T149B reason/write/validation targets and adjacent audit helpers; all
+44 distinct audit functions in the measurement set were at 100% combined
+line/branch coverage, so no uncovered per-function remainder needed
+justification in this slice. `testorchestrator/audit_foundation.py` measured
+97.81% as a whole in this focused evidence set.
+
+Independent final verification PASSED at 2027-01-01T06:04:07+01:00:
+py_compile of the 2 changed Python files, all-template Jinja parsing and the
+fresh-SQLite migration chain passed; the memory-capped regression core passed
+1271 tests with 7 skipped and 230 warnings in 985.62 seconds; and the
+memory-capped SonarLint gate scanned 536 files with 0 file errors and
+0 diagnostics, with the 2 changed Python files in scope. That gate is
+regression/static-analysis evidence and does not replace the focused branch
+measurement above.
+
+This row does not close the whole original P0-2 item:
+administration/API-token/webhook/integration, user/credential lifecycle and
+operational settings forms remain queued as T149B2-T149B4 before T149C.
+Caveats: PostgreSQL evidence is unit insert-statement-shape coverage rather
+than live vendor rehearsal; the focused measurement is not a refreshed
+full-suite baseline; and execution evidence is Linux-hosted Flask
+test-client/unit coverage rather than a live multi-browser, packaged installer
+or native Windows rehearsal.

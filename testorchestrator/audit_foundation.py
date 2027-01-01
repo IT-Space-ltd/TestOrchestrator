@@ -295,7 +295,8 @@ def expanded_changes(row: AuditEvent) -> list[dict]:
 
 
 def _ensure_sequence_row() -> None:
-    dialect = db.session.bind.dialect.name if db.session.bind else ""
+    bind = db.session.get_bind()
+    dialect = bind.dialect.name if bind else ""
     if dialect == "sqlite":
         db.session.execute(text(
             "INSERT OR IGNORE INTO audit_sequence_state (id, next_sequence) "
