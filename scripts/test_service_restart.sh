@@ -135,9 +135,12 @@ code=$(curl -s -o /dev/null -w "%{http_code}" -b "$CJ" -X POST \
 HTOK=$(curl -sf -b "$CJ" "http://127.0.0.1:$PORT/system/health" \
   | grep -oP 'name="csrf_token"[^>]*value="\K[^"]+' | head -1)
 [ -n "$HTOK" ] || { echo "no health-page csrf token"; exit 1; }
-# Route contract: 302 redirect on accepted dispatch (CSRF-only form).
+# Route contract: 302 redirect on accepted dispatch. The restart mutation
+# requires the same mandatory operational reason as the browser control.
 rcode=$(curl -s -o /dev/null -w "%{http_code}" -b "$CJ" -X POST \
-  "http://127.0.0.1:$PORT/system/services/restart" -d "csrf_token=$HTOK")
+  "http://127.0.0.1:$PORT/system/services/restart" \
+  -d "csrf_token=$HTOK" \
+  --data-urlencode "reason=controlled service restart verification")
 [ "$rcode" = 302 ] && note "restart accepted ($rcode)" \
   || fail "restart POST got $rcode (expected 302)"
 # Deduplication is deliberately NOT exercised here — a second POST

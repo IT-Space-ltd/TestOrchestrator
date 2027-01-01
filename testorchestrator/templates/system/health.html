@@ -336,11 +336,15 @@
     above via the platform's service manager (systemd). The browser
     disconnects briefly — reconnect and check this page for the result.
     Remote workers and their KRE executions are not touched.</p>
-  <form method="post" action="{{ url_for('system.restart_services') }}"
-        data-confirm="Restart {{ product_display_name }} services? The browser will disconnect briefly.">
+  <form method="post" action="{{ url_for('system.restart_services') }}">
     {{ restart_form.csrf_token }}
-    <button class="button primary" type="submit"
-      {{ "disabled" if not status.managed }}>Restart services</button>
+    {% if status.managed %}
+    {{ reason_ui.reason_confirm("Restart services", "Restart services",
+            'Restarting disconnects this browser briefly and restarts the application-managed services; remote workers and their executions are not touched.',
+            confirm_label="Restart services", button_class="button primary") }}
+    {% else %}
+    <button class="button primary" type="submit" disabled>Restart services</button>
+    {% endif %}
   </form>
   {% endif %}
   {% if last_restart %}

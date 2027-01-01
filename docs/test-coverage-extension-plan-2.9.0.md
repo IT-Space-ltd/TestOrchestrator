@@ -1059,3 +1059,86 @@ migration chain passed; the memory-capped regression core passed 1308 tests
 with 7 skipped and 291 warnings in 1167.18 seconds; and the memory-capped
 SonarLint scan covered 538 files with 0 file errors, 0 diagnostics and a
 7-changed-Python-file gate scope.
+
+## T149B4 operational administration forms
+
+Implementation slice: behavior-first coverage in
+`tests/test_tm_operational_reason_coverage.py` exercises administrator
+rendering and non-administrator refusal, missing/blank/short reason refusal
+before mutation, valid-reason audited persistence, validation boundaries and
+forced audit-write rollback for system alarm settings, clock-drift monitoring,
+controlled service restart, module toggles and per-user workspace/preference
+settings. Alarm coverage pins numeric/range validation, persisted aliases and
+exact object-correlated old/new values. Time-monitoring coverage pins host/port
+and drift-threshold validation plus disable/re-enable behavior. Module-toggle
+coverage pins unknown-module/no-op/last-module protection, active-execution
+explicit-choice behavior and the audited cancel-and-disable branch.
+Workspace-settings coverage pins module-off behavior, invalid preference
+refusal, both-workspace removal protection, exact access/role/default/
+notification changes and missing-user refusal. Restart coverage uses only
+controlled service-manager fakes and temporary files: it covers invalid-form
+and reason refusal, unmanaged/invalid/active/duplicate guards, audited
+successful dispatch, launch failure cleanup, audit-write failure before file
+or service mutation, and generated helper syntax/command content for user,
+system and Windows `schtasks` scopes without restarting or requiring host
+services.
+
+The implementation repaired the controlled service-restart mutation. The route
+now validates its POST form, requires a free-text reason of at least ten
+characters before any marker/helper file or service-manager mutation, writes a
+structured object-correlated audit row for the service set, and keeps that
+audit write ordered before dispatch. File-write or launch failure/exception
+rolls back the uncommitted audit transaction and removes both request
+artifacts, while a forced audit-sequence failure prevents marker/helper
+creation and launch entirely. The System health restart control now uses the
+shared audited confirmation step instead of a bare browser confirm, and the
+isolated managed-restart rehearsal script submits the same mandatory reason.
+Per-user workspace settings already enforced the reason and transaction
+boundary; their audit row now carries the stable module-membership event
+code.
+Module-toggle enforcement already existed, but the active-execution cancellation audit used the legacy
+committing writer: cancellation is now staged without committing and the
+last-module refusal rolls the session back, so execution cancellation, its
+audit row and the module state change share the toggle transaction. Alarm and
+clock-monitoring forms already had the underlying enforcement and are pinned
+behaviorally rather than redesigned. No schema migration was required.
+
+Focused evidence is sequential and memory-capped. Python compilation passed
+for the changed Python files and `git diff --check` is clean. The new focused
+file passed 23 tests in 19.28 seconds against the normal compiled SQLAlchemy
+installation. The directly impacted shared confirmation UI file passed
+9 tests, the time-handling regression file passed 15 tests and the user-access
+UI regression file passed 3 tests. The pre-existing service-control test file
+was updated to submit the now-mandatory reason but, as a non-`test_tm_*.py`
+file, is reserved for external regression verification in this phase.
+
+The focused coverage-instrumented implementation run passed 23 tests in
+29.83 seconds.
+Finalize independently reproduced the measurement with the same temporary
+pure-Python SQLAlchemy shadow: 23 passed in 29.28 seconds.
+`system_alarm_settings_save`, `time_monitoring_config_save`,
+`restart_services`, `module_toggle` and `save_user_tm_settings` measured
+100% combined line/branch coverage. The invalid-form guard is exercised
+through a localized forced form-validation failure that does not weaken the
+global test security configuration; controlled filesystem-write and
+service-manager exception rollback paths are behaviorally covered as well.
+No host service was mutated for any measurement.
+Coverage tracing on this host trips SQLAlchemy 2.1.10 compiled Cython
+cache-key code, so the measurement used the temporary pure-Python shadow of
+the same installed SQLAlchemy source tree established for the preceding rows;
+normal uninstrumented test evidence used the real compiled installation.
+This focused measurement is not a refreshed full-suite baseline.
+
+This completes the decomposed P0-2 mandatory-reason form queue for this row's
+scope. External heavyweight verification PASSED at 2027-01-01T11:21:29+01:00:
+Python compilation passed for the three changed Python files, the all-template
+Jinja parse and fresh-SQLite migration-chain gates passed, the memory-capped
+regression core passed 1331 tests with 7 skipped and 291 warnings in
+1039.02 seconds, and the memory-capped SonarLint scan covered 539 files with
+0 file errors, 0 diagnostics and a 3-changed-Python-file gate scope. During
+finalize the Administrator Manual was updated to document the restart control's
+mandatory audited reason and service-manager boundary. Caveats: execution
+evidence is Linux-hosted Flask-test-client/unit coverage rather than a live
+multi-browser, packaged installer or native Windows/service-manager rehearsal;
+the focused measurement is not a refreshed full-suite baseline; and no real
+host service was restarted by the coverage tests.

@@ -329,7 +329,8 @@
     corrections, workflow transitions, membership, module and configuration
     changes, local-account creation and administrator password resets,
     API-token creation/revocation, webhook creation, enablement and
-    deletion, credential-scope updates and deletion, retention actions,
+    deletion, credential-scope updates and deletion, controlled service-restart
+    requests, per-user workspace-access settings, retention actions,
     baseline deletion and administrator overrides now require a reason of at
     least ten characters. Administrators can extend but never reduce that
     mandatory list in Audit settings. User creation and password-reset forms
@@ -574,8 +575,11 @@
   Focused regression coverage also pins legacy embedded reasons, audit-write
   rollback/alarm fallback, monotonic audit-clock handling, audit change
   serialization, sequence-counter recovery, request/session/token correlation,
-  object/project inference and legacy actor-footprint behavior. Missing
-  sequence-counter recovery also uses the active database connection's dialect so
+  object/project inference and legacy actor-footprint behavior. Operational
+  alarm, clock-monitoring, module-toggle, controlled service-restart and
+  per-user workspace-preference mutations now have behavioral coverage for
+  reason refusal, audited persistence and rollback. Missing sequence-counter
+  recovery also uses the active database connection's dialect so
   SQLite/PostgreSQL bootstrap inserts remain atomic.
 
 ### Changed

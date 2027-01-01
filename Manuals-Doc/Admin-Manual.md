@@ -848,6 +848,12 @@ journalctl -u arktos-cryosphere-web -u arktos-cryosphere-worker \
   status), **Administration → Operational Logs** (application log, export,
   tail), **Administration → Audit** (recorded administrative/security events),
   **Administration → Changelog** (upgrade history).
+- The **Restart services** control on Health & services uses the shared
+  audited confirmation step and requires a reason of at least ten characters.
+  The product refuses the request while executions are active or another
+  restart is pending, dispatches only the installation-managed services through
+  the platform service manager, and leaves remote workers and their executions
+  untouched. Watch the same health page for the helper's writeback result.
 - `toctl readiness` probes the health endpoint on the configured port.
 - The **Server clock** health card compares the server clock with an
   administrator-configured plaintext NTP host or host:port. The drift alarm

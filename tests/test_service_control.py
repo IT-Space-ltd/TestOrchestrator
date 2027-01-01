@@ -229,6 +229,7 @@ def test_restart_dispatch_returns_redirect(app, client, login_as,
                         lambda hp, scope: "arktos-cryosphere-restart-helper-t1.service")
     login_as("admin")
     resp = client.post("/system/services/restart",
+                       data={"reason": "controlled service restart"},
                        follow_redirects=False)
     assert resp.status_code in (301, 302)
     assert "health" in (resp.headers.get("Location") or "")
@@ -253,7 +254,8 @@ def test_restart_records_exact_helper_unit(app, client, login_as,
     monkeypatch.setattr(r, "_launch_restart_helper",
                         lambda hp, scope: "arktos-cryosphere-restart-helper-u9.service")
     login_as("admin")
-    client.post("/system/services/restart")
+    client.post("/system/services/restart",
+                data={"reason": "controlled service restart"})
     marker = tmp_path / "rr.json"
     rec = json.loads(marker.read_text())
     assert rec["helper_unit"] == "arktos-cryosphere-restart-helper-u9.service"
@@ -279,7 +281,8 @@ def test_generated_helper_uses_path_for_marker(app, client, login_as,
     monkeypatch.setattr(r, "_launch_restart_helper",
                         lambda hp, scope: "h.service")
     login_as("admin")
-    client.post("/system/services/restart")
+    client.post("/system/services/restart",
+                data={"reason": "controlled service restart"})
     helper = tmp_path / "restart-helper.py"   # marker.parent, not
     # instance_path — the old path passed only via a stale leftover
     src = helper.read_text()

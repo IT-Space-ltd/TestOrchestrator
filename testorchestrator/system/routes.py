@@ -2492,6 +2492,8 @@ def restart_services():
     so completion does not depend on this web request surviving its own
     restart. Never touches remote workers or their KRE processes."""
     import json as _j
+    if not ApplyForm().validate_on_submit():
+        abort(400)
     status = _service_status()
     if not status["managed"]:
         flash("No managed services — this installation runs without "
@@ -2516,6 +2518,9 @@ def restart_services():
         return redirect(url_for(SYSTEM_SYSTEM_HEALTH))
     units = [s["unit"] for s in status["services"]]
     scope = _managed_config()["scope"]
+    reason = _submitted_configuration_reason()
+    if reason is None:
+        return redirect(url_for(SYSTEM_SYSTEM_HEALTH))
     pre_inv = _unit_invocations(units, scope)
     if scope == "schtasks":
         ctl = ["schtasks"]
@@ -2523,13 +2528,6 @@ def restart_services():
         ctl = ["systemctl", "--user"]
     else:
         ctl = ["systemctl"]
-    marker.write_text(_j.dumps({
-        "requested_by": current_user.username,
-        "requested_at": datetime.now(timezone.utc).isoformat(),
-        "units": units, "scope": scope,
-        "pre_invocations": pre_inv, "result": "pending"}))
-    record_audit(current_user.username, "services.restart_requested",
-                 ", ".join(units))
     # Independent completion: the service manager performs the restart;
     # the helper only reports the outcome into the marker afterwards.
     if scope == "schtasks":
@@ -2570,10 +2568,40 @@ def restart_services():
         "m.write_text(json.dumps(d))\n"
         "sys.exit(0 if ok else 1)\n")
     helper_path = marker.parent / "restart-helper.py"
-    helper_path.write_text(helper)
-    launched = _launch_restart_helper(helper_path, scope)
-    if not launched:
+    from ..audit_foundation import write_audit_record
+    write_audit_record(
+        current_user.username, "services.restart_requested",
+        ", ".join(units), actor_user=current_user,
+        event_code=audit_events.AUDIT_EVENT_SYSTEM_OPERATION,
+        object_type="service_set", object_id=scope, reason=reason,
+        changes={
+            "restart_request": {"old": "absent", "new": "pending"},
+            "units": {"old": [], "new": units},
+            "scope": {"old": "", "new": scope},
+        }, enforce_reason=True)
+    try:
+        marker.write_text(_j.dumps({
+            "requested_by": current_user.username,
+            "requested_at": datetime.now(timezone.utc).isoformat(),
+            "units": units, "scope": scope,
+            "pre_invocations": pre_inv, "result": "pending"}))
+        helper_path.write_text(helper)
+    except Exception:
+        db.session.rollback()
         marker.unlink(missing_ok=True)
+        helper_path.unlink(missing_ok=True)
+        raise
+    try:
+        launched = _launch_restart_helper(helper_path, scope)
+    except Exception:
+        db.session.rollback()
+        marker.unlink(missing_ok=True)
+        helper_path.unlink(missing_ok=True)
+        raise
+    if not launched:
+        db.session.rollback()
+        marker.unlink(missing_ok=True)
+        helper_path.unlink(missing_ok=True)
         flash("Restart could not be dispatched through the service "
               "manager.", "error")
         return redirect(url_for(SYSTEM_SYSTEM_HEALTH))
@@ -2582,6 +2610,7 @@ def restart_services():
     rec = _j.loads(marker.read_text())
     rec["helper_unit"] = launched
     marker.write_text(_j.dumps(rec))
+    db.session.commit()
     flash(f"Restart dispatched via {launched} — watch System health "
           "for the writeback result.", "info")
     return redirect(url_for(SYSTEM_SYSTEM_HEALTH))
@@ -4125,8 +4154,7 @@ def module_toggle(module):
     active/scheduled-run consequence choice. The confirmation dialog in
     the UI states the consequences; validation here is server-side and
     never relies on the UI hiding anything."""
-    from ..modules import (MODULES, MODULE_TO, set_enabled, states,
-                           to_active_run_counts)
+    from ..modules import MODULES, set_enabled, states
     if module not in MODULES:
         abort(404)
     enable = request.form.get("enable") == "1"
@@ -4141,28 +4169,47 @@ def module_toggle(module):
     except AuditReasonRequired as exc:
         flash(str(exc), "error")
         return redirect(url_for(SYSTEM_MODULES_PAGE_ENDPOINT))
-    if module == MODULE_TO and not enable:
-        counts = to_active_run_counts()
-        choice = request.form.get("active_runs", "")
-        if counts["active"] and choice not in ("finish", "cancel"):
-            flash("There are active executions — choose explicitly whether "
-                  "they may finish or should be cancelled.", "error")
-            return redirect(url_for(SYSTEM_MODULES_PAGE_ENDPOINT))
-        if counts["active"] and choice == "cancel":
-            from .. import dispatch as _dispatch
-            cancelled = _cancel_active_executions()
-            record_audit(current_user.username, "module.to.cancel_runs",
-                         f"cancelled {cancelled} active executions on "
-                         "module switch-off")
+    cancellation_audit, cancellation_error = (
+        _module_switchoff_cancellation(module, enable))
+    if cancellation_error is not None:
+        return cancellation_error
     try:
         set_enabled(module, enable, current_user.username, reason=reason)
     except ValueError as exc:
+        db.session.rollback()
         flash(str(exc), "error")
         return redirect(url_for(SYSTEM_MODULES_PAGE_ENDPOINT))
+    if cancellation_audit is not None:
+        from ..models import publish_audit_output
+        publish_audit_output(cancellation_audit)
     name = MODULES[module]["name"]
     flash(f"{name} module switched {'on' if enable else 'off'}. "
           "The change applies immediately; no data was removed.", "info")
     return redirect(url_for(SYSTEM_MODULES_PAGE_ENDPOINT))
+
+
+def _module_switchoff_cancellation(module, enable):
+    """Validate the TO switch-off consequence choice and stage its audit.
+
+    The cancellation audit row is intentionally returned uncommitted so it
+    commits atomically with the module-state mutation in the caller."""
+    from ..modules import MODULE_TO, to_active_run_counts
+    if module != MODULE_TO or enable:
+        return None, None
+    counts = to_active_run_counts()
+    choice = request.form.get("active_runs", "")
+    if counts["active"] and choice not in ("finish", "cancel"):
+        flash("There are active executions — choose explicitly whether "
+              "they may finish or should be cancelled.", "error")
+        return None, redirect(url_for(SYSTEM_MODULES_PAGE_ENDPOINT))
+    if counts["active"] and choice == "cancel":
+        from .. import dispatch as _dispatch
+        cancelled = _cancel_active_executions()
+        return record_audit(
+            current_user.username, "module.to.cancel_runs",
+            f"cancelled {cancelled} active executions on "
+            "module switch-off", commit=False), None
+    return None, None
 
 
 def _cancel_active_executions() -> int:
@@ -4233,6 +4280,7 @@ def save_user_tm_settings(user_id):
     write_audit_record(
         current_user.username, "user.tm_settings",
         f"{user.username}: {before} -> {after}",
+        event_code=audit_events.AUDIT_EVENT_USER_MEMBERSHIP_CHANGED,
         object_type="user", object_id=str(user.id), reason=reason,
         changes={"workspace_access": {"old": list(before), "new": list(after)}},
         enforce_reason=True)
