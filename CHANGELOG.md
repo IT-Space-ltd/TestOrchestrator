@@ -514,6 +514,12 @@
     Administrators can verify the installed files against the manifest at
     any time; every verification run with its pass/fail outcome is written
     to the audit trail and kept as immutable evidence.
+  - **Release artifact completeness.** Release packaging verification now
+    covers Linux and Windows inclusion and exclusion policy, payload manifests
+    and hashes, corresponding-source archives, documented examples, worker
+    downloads and packaged validation evidence against real wheel layouts and
+    namespace-package naming. Standard offline archives require the embedded
+    Python runtime, preventing silently invalid offline installation packages.
   - **Configuration baselines and periodic review reports.**
     Administrators can export a configuration baseline snapshot and
     compare it against the current configuration — for example after an

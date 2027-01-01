@@ -155,10 +155,12 @@ def candidate_includes(frozen: bool) -> list:
 
 
 def required_list(frozen: bool) -> list:
-    reqs = [r for r in REQUIRED
-            if r != "3rdparty/python-runtime/python/bin/python3"]
-    return reqs + ["dist/testorchestrator/toctl"] if frozen \
-        else reqs
+    reqs = list(REQUIRED)
+    if not frozen:
+        return reqs
+    return [r for r in reqs
+            if r != "3rdparty/python-runtime/python/bin/python3"] \
+        + ["dist/testorchestrator/toctl"]
 
 
 def check_frozen_fresh() -> str | None:

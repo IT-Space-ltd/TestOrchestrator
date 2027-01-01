@@ -1529,3 +1529,85 @@ Limits: Linux-hosted Flask-test-client/unit evidence rather than a packaged
 installer, native Windows service, live network listener or browser/pixel
 rehearsal; focused measurement rather than a refreshed full-suite baseline;
 no schema migration or permission-model change.
+
+## T149H release artifact and package-completeness coverage
+
+Implementation slice: `tests/test_tm_release_packaging_coverage.py` adds 98
+behavior-first test functions producing 125 collected cases across the six
+outside-sample release/package modules: `build-scripts/_common.py`,
+`build-scripts/build_linux.py`, `build-scripts/build_windows.py`,
+`scripts/build_bundle.py`, `scripts/build_linux_installer.py` and
+`scripts/validate_package.py`. The tests build real temporary file trees,
+archives, wheel ZIPs, checksum files, payload manifests and installer-shaped
+layouts. They substitute only network access, package-manager/pip download
+execution and the final compiler/installer subprocess boundaries; they do not
+require a complete Linux or Windows installer build for every pure branch.
+
+The coverage pins shared release logging, command output/error tails, pinned
+requirement lookup, cached/downloaded artifact verification, virtualenv and
+get-pip bootstrap behavior, NSIS discovery and user-space fallback, Linux
+worker runtime staging, pinned wheel closure and license extraction, worker
+bundle layout, exact corresponding-source archive generation, safe archive
+extraction, release finalization and checksums, Linux package validation and
+main-entrypoint failure/success selection. Windows coverage pins embedded
+Python staging, wheel extraction, application-source include/refusal policy,
+validation-test evidence copying, embedded `.pth` generation, installation
+manifests and symlinks, payload release identity, vendored reporting assets,
+worker download asset uniqueness, Buildbot runtime staging, package-name
+normalization including namespace packages, payload-completeness gate pass and
+aggregated refusal behavior, GPL approval, worker-version alignment and
+main-entrypoint failure codes. Bundle coverage pins the broad-archive
+exclusion policy while explicitly preserving required corresponding-source and
+worker archives, documented example inclusion, standard/frozen required-file
+swaps, frozen-build freshness, archive/installer payload-root agreement,
+uncopied-manifest refusal, installation-manifest/hash generation and stale or
+incomplete payload refusal. Installer-wrapper and offline-package validation
+coverage pins embedded payload generation, executable output modes, worker
+asset identity/version gates and offline dependency/reporting probes.
+
+One real release-completeness defect was fixed: the standard non-frozen
+bundle hard gate now retains the documented embedded Python runtime
+requirement, while the frozen gate still replaces that interpreter with
+`dist/testorchestrator/toctl`. Previously the standard archive could pass its
+required-file gate without the offline runtime. No schema migration,
+permission surface or interactive product behavior changed.
+
+The release builders are non-interactive operator tooling, so the conditional
+pytest-bdd option in the plan did not add readable operator value as an extra
+journey. The same externally visible outcomes are instead asserted through
+behavioral main-entrypoint tests with real filesystem artifacts. This is the
+same conditional use permitted by the row rather than a missing user-interface
+journey.
+
+Focused implementation evidence: memory-capped `py_compile` passed for the
+changed Python files; the uninstrumented focused file passed all 125 cases;
+the sequential memory-capped branch-coverage measurement passed all 125 cases
+in 0.85 seconds. The distilled measurement at
+`.devin/verification/t149h-coverage/target-summary.csv` contains all 69 static
+target functions in the six row-owned modules at or above 85% combined
+line/branch coverage. Fifty-eight functions measure 100%; the lowest in-scope
+function is `_local_makensis` at 85.71%, so no target remainder requires a
+host-limit justification. Module-level `scripts/build_linux_installer.py`
+remains lower only because its direct `__main__` epilogue is process-launch
+glue, while the actual `build` function measures 100%.
+
+During independent verification, the first heavyweight run exposed a release
+reader grouping failure in the initially too-detailed changelog entry; the
+entry was consolidated into concise release-note form. A later run exposed 11
+Major `python:S5778` exception-test-shape findings in the new test file; the
+exception assertions were restructured without weakening behavior. The final
+external heavyweight verification PASSED at 2027-01-01T21:10:37+01:00:
+`py_compile` passed for `scripts/build_bundle.py` and
+`tests/test_tm_release_packaging_coverage.py`, all-template Jinja parsing
+passed, the fresh-SQLite migration chain passed, the memory-capped regression
+core passed 1765 tests with 7 skipped and 349 warnings in 1274.10 seconds,
+and memory-capped SonarLint scanned 552 files with 0 file errors and 0
+diagnostics, with the gate scope covering the two changed Python files.
+
+Caveats: the evidence is Linux-hosted unit/main-entrypoint coverage rather
+than a complete Linux or Windows installer build, native Windows NSIS/service
+rehearsal or refreshed full-suite coverage baseline. Network,
+package-manager, pip-download and compiler edges are substituted rather than
+live-downloaded or code-signed. The focused branch measurement covers the
+row-owned release/package functions and is not a whole-program completion
+claim. No known in-scope functional gap remains.
