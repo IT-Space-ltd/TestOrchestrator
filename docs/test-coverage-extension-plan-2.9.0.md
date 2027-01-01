@@ -36,8 +36,8 @@ caches, vendored dependencies and generated installer payload copies:
 | `migrations/versions/` alembic operations | 135 files / 331 functions | outside the sample; fresh-chain execution is necessary but subprocess coverage must be captured explicitly |
 | `build-scripts/` release builders | 4 files / 55 functions | outside the sample; contains release-artifact defect logic |
 | `Manuals-Doc/` manual build/generation code | 7 files / 63 functions | outside the sample; contains the locale-dependent manual-build defect area |
-| `tools/` first-party verification/support tools | 4 files / 75 functions | lowest-priority first-party tooling scope |
-| root entrypoints `run_worker.py`, `toctl.py`, `wsgi.py` | 38 lines, no function definitions | covered only incidentally by import/smoke tests; no independent function target |
+| `tools/` first-party verification/support tools | 5 files / 119 functions, including the T149A baseline tool itself | lowest-priority first-party tooling scope |
+| root entrypoints `run_worker.py`, `toctl.py`, `wsgi.py` | 38 lines, no function definitions | must appear in the full module inventory even at 0%; no independent function target |
 
 The explicit exclusions are `tests/` themselves, `.venv/`, `3rdparty/`,
 `packaging/windows/app-payload/` and `packaging/windows/bb-worker-payload/`
@@ -222,43 +222,147 @@ Conventions:
 
 ### Coverage configuration decision
 
-Add a small `.coveragerc` rather than relying on command-line repetition. Proposed
-shape:
+Add a small `.coveragerc` rather than relying on command-line repetition. Implemented
+logical shape:
 
 ```ini
 [run]
 branch = True
 parallel = True
 source =
+    .
     testorchestrator
     scripts
     packaging/windows/bb-worker-payload-src
     build-scripts
     Manuals-Doc
+    Manuals-Doc/capture
     migrations/versions
     tools
+    tools/ingest-client
 omit =
     */__pycache__/*
+    tests/*
+    .venv/*
+    3rdparty/*
+    packaging/windows/app-payload/*
+    packaging/windows/bb-worker-payload/*
+    */payload/*
+    build/*
+    dist/*
+    instance/*
+    .devin/*
 
 [report]
 show_missing = True
 skip_covered = False
 ```
 
-Run subprocess-containing measurements with `COVERAGE_PROCESS_START=.coveragerc`;
-the coverage wheel installs its `a1_coverage.pth` startup hook, so subprocesses
-can participate when that environment variable is present. Combine the parallel
+The committed file contains equivalent absolute/relative glob variants for the
+exclusions. The root `.` source is required for the three root entrypoints;
+the explicit non-package subdirectories are required because coverage.py only
+discovers unexecuted files recursively below packages or directly inside an
+explicitly named directory. Coverage.py re-resolves relative package sources in
+each subprocess's current directory, so `tools/coverage_baseline.py` does not
+use the committed relative file verbatim for measurement: it renders a
+measurement-local rcfile with every source anchored to the absolute workspace
+path. That prevents a child process running inside a copied installer payload
+from measuring the copy as though it were editable source. The inventory
+distiller additionally filters any file outside the workspace or outside the
+declared first-party scopes and fails unless every declared source file is
+present exactly once, including zero-coverage files.
+
+The coverage wheel installs its `a1_coverage.pth` startup hook, so subprocesses
+can participate when `COVERAGE_PROCESS_START` is present. Combine the parallel
 data with `coverage combine`, then produce both human and machine output. The
-heavyweight full command must run under `.devin/run-capped.sh` like the existing
-suite:
+illustrative manual shape below was the original design reference; the supported
+full baseline path is the repeatable tool in the next subsection because that
+tool anchors sources and validates inventory completeness rather than using the
+relative rcfile verbatim:
 
 ```bash
 COVERAGE_PROCESS_START=.coveragerc \
-  .devin/run-capped.sh .venv/bin/python -m coverage run -m pytest tests/ -q
+  .devin/run-capped.sh .venv/bin/python -m coverage run -m pytest tests/ -q --ignore=tests/e2e-ui
 .devin/run-capped.sh .venv/bin/python -m coverage combine
 .devin/run-capped.sh .venv/bin/python -m coverage json --pretty-print -o coverage-function-data.json
 .devin/run-capped.sh .venv/bin/python -m coverage report -m
 ```
+
+### Implemented repeatable baseline command
+
+T149A implements the repeatable path in `tools/coverage_baseline.py`.  The normal
+operator/verification command is:
+
+```bash
+.devin/run-capped.sh .venv/bin/python tools/coverage_baseline.py baseline \
+  --workspace . --label full-YYYY-MM-DD
+```
+
+Use `--overwrite` only when intentionally replacing a same-label generated
+baseline.  The command validates the pinned coverage.py 7.18.0 executable and
+that `.coveragerc` still has branch and parallel measurement enabled for every
+first-party source scope plus the explicit test, vendored-dependency, cache,
+build-output and generated-payload exclusions. It renders a measurement-local
+rcfile whose sources are absolute workspace paths, exports
+`COVERAGE_PROCESS_START`, `COVERAGE_RCFILE` and a measurement-local
+`COVERAGE_FILE`, runs `coverage run -m pytest tests/ -q --ignore=tests/e2e-ui`,
+combines every parallel data file (including child Python processes started
+through the installed `a1_coverage.pth` hook), and writes a raw coverage JSON
+report, a human report, pytest JUnit XML, a measurement log and a manifest under
+`.devin/verification/coverage-baseline-<label>/`.  The manifest records the
+exact commands, return codes, pytest test/failure/error/skip counts,
+startup-hook state and parallel data-file evidence rather than asking the
+reader to infer whether subprocess coverage was active.  The ignore is deliberate
+scope definition, not suppression: `tests/e2e-ui` is the separate installed-package Playwright
+acceptance suite documented in its own README. It targets an already
+installed service through HTTP in an isolated environment, so it cannot measure
+this checkout's Python execution and its private acceptance harness must not be
+imported as the ordinary suite's top-level `conftest` module. Browser tests that
+launch this checkout in-process remain inside the coverage-measured suite.
+The default is strict: a nonzero pytest exit fails measurement.  The explicit
+allowance mode permits only pytest exit 1 (ordinary test failures), never usage,
+collection interruption, internal-error or no-tests exits.  The external
+baseline gate uses `--allow-test-failures` because the coverage-instrumented
+broad suite is larger than the strict regression core and is a measurement
+workload, not a release-clean certification suite.  The allowance never means
+the failing tests passed: exact counts remain explicit in the JUnit evidence,
+measurement log and final documentation, and unrelated host or product failures
+must not be mislabeled as belonging to one already-known stale-contract family.
+Coverage execution, data-combination and report-generation failures remain hard
+errors in both modes.
+
+The command then distills two machine-readable inventories in the same CSV
+shape as the original sample pair. Distillation is fail-closed inventory
+validation, not a trusting export: rows outside the workspace (including
+ephemeral installer payload copies) and rows outside the declared first-party
+scope are excluded, duplicate canonical module rows are errors, all 407 current
+first-party source files must appear exactly once even when uncovered, and the
+aggregate totals are recomputed from the filtered canonical rows rather than
+inherited from a contaminated raw report:
+
+- `docs/test-coverage-inventory-<label>-modules.csv`
+- `docs/test-coverage-inventory-<label>-functions.csv`
+
+It reconciles the original sample-derived extension queue against the fresh
+function inventory and writes:
+
+- `docs/test-coverage-extension-items-<label>.csv` — the refreshed actionable
+  grouped queue;
+- `docs/test-coverage-reconciliation-<label>.csv` — one auditable row per
+  original target function with sample/full percentages and status;
+- `docs/test-coverage-baseline-<label>.json` — machine-readable reconciliation
+  totals and row/target status counts.
+
+Rows whose only motivating evidence is exactly the stratified-sample candidate
+note are closed only when every named target reaches at least 85% combined
+line/branch coverage in the full-suite inventory.  Partially covered sample-only
+rows are retained with their target list narrowed to unresolved functions.
+Rows carrying defect, security, permission, journey or other behavioral
+evidence are never deleted merely because the numeric target is now met; they
+remain actionable as behavior rows.  Missing or renamed functions are explicit
+inventory mismatches, not silent closures.  This baseline workload is
+heavyweight and belongs in external verification, not inside implementation
+agents.
 
 coverage.py 7.18 already emits per-function entries in its JSON report; the CSVs
 attached to this plan were derived directly from that JSON without changing
@@ -567,9 +671,11 @@ mock only external systems (SSH, IdP, object storage, Buildbot) at their boundar
 - The 2026-12-31 sample is not a full-suite measurement and must not be quoted as
   final coverage. It is retained because it is honest, reproducible and already
   exposes branch gaps in defect-critical code.
-- `scripts/`, `build-scripts/`, `Manuals-Doc/`, worker payload source, alembic
-  operations and `tools/` have no percentages yet. Their function counts are in
-  section 1 so they are not silent scope gaps.
+- In the original sample, `scripts/`, `build-scripts/`, `Manuals-Doc/`, worker
+  payload source, alembic operations and `tools/` had no percentages. Their
+  function counts are in section 1 so they are not silent scope gaps; the
+  repeatable full baseline is required to measure them together with the root
+  entrypoints.
 - Subprocess coverage requires `COVERAGE_PROCESS_START` and `coverage combine`;
   without that, migration/build subprocess tests falsely appear uncovered.
 - Monkeypatching can hide real code from the measurement even when tests pass.
@@ -622,3 +728,77 @@ External heavyweight verification passed with the behavioural files included
 in the permanent regression core: 1221 passed, 7 skipped in 1061.36s, plus
 syntax, template-parse, fresh-migration and zero-finding static-analysis
 gates recorded in `.devin/verification/T149.log`.
+
+### 2027-01-01 — repeatable first-party baseline repair
+
+The first full-baseline implementation exposed a scope defect during semantic
+review: coverage.py re-resolved the relative `testorchestrator` source inside a
+subprocess whose working directory was a generated installer payload copy, so
+the ephemeral copy entered the inventory alongside the editable package. The
+baseline tool now renders a measurement-local rcfile with every source anchored
+to the absolute workspace path, extends discovery to the non-package
+`Manuals-Doc/capture` and `tools/ingest-client` trees plus the root entrypoints
+through the root source, and keeps tests, vendored dependencies, caches, build
+output and generated payload trees explicitly omitted.
+
+Inventory distillation is now fail-closed: only declared editable first-party
+files are eligible, files outside the workspace or scope are excluded with
+counts recorded in the machine report, duplicate canonical module rows are
+errors, and every declared source file must be present exactly once even at 0%
+coverage. Aggregate totals are recomputed from the filtered canonical rows.
+Implementation feedback was limited to the permitted focused infrastructure
+suite plus a focused coverage measurement smoke; that smoke distilled exactly
+407 canonical modules and 7,286 functions with all seven `Manuals-Doc` files
+and all three root entrypoints present and no `/tmp` payload-copy or `tests/`
+rows. The full-suite baseline percentages and reconciliation artifacts remain
+the responsibility of the external heavyweight verification run and are not
+claimed here.
+
+External heavyweight verification completed this repair on 2027-01-01. The
+`full-2026-12-31` label names the 2026-12-31 sample queue being reconciled; the
+machine report's `generated_at` field is the authoritative measurement time.
+The strict regression core first passed cleanly: 1,234 passed, 7 skipped and
+214 warnings in 953.46 seconds, following the repair of the licence-persistence
+test's hard-coded 2027 future window (production licensing already used the
+correct half-open validity instants).
+
+The coverage-instrumented broad suite then ran `tests/` with only the external
+installed-package `tests/e2e-ui` acceptance tree excluded. It completed 3,153
+tests in 3,007.98 seconds: 3,076 passed, 25 failed, 36 skipped and 16 errored.
+This is deliberately measurement evidence, not a clean full-suite certification.
+The 16 errors were host-environment Playwright startup errors because the
+Chromium headless-shell executable was not installed. The 25 failures spanned
+unresolved broad-suite contracts and behaviors: artifact-store/database/report
+form mutations now rejected without mandatory audit reasons, scheduler
+audit-event behavior, time-sensitive licence and timezone expectations,
+monkeypatch signature drift in migration and process-contention tests,
+normalizer renewal-cap/ownership behavior, the stale plan-removal route
+inventory and the installer-payload source assertion. Those
+failures mean the percentages are honest lower-bound execution evidence: code
+after a failing assertion did not run, so a below-target result is an actionable
+measurement gap rather than proof by itself that no passing test could ever
+cover it. They are preserved in the JUnit XML and measurement log rather than
+hidden or reassigned without evidence.
+
+Subprocess measurement was active through the installed `a1_coverage.pth`
+startup hook. Sixty-seven parallel data files existed before combine; coverage
+combined 32 files and skipped 35. Focused infrastructure tests additionally prove a real child Python process contributes the opposite
+branch through `COVERAGE_PROCESS_START`. Distillation produced exactly 407
+canonical editable-source modules and 7,286 functions with no duplicate module
+rows, no `/tmp` installer-payload-copy rows and no test rows. Raw coverage rows
+for `deploy/buildbot/master.cfg` and `migrations/env.py` were observed but
+excluded as outside the declared scopes in section 1; the machine report records
+that exclusion explicitly instead of silently dropping it. Recomputed canonical
+coverage is 76.7778% combined line/branch (79.5774% statements, 67.6125%
+branches) over 77,419 statements and 23,648 branches.
+
+Reconciliation consumed all 225 original sample-derived rows and all 5,562
+original target entries. It closed 5 pure sample-candidate rows because every
+target reached the numeric target, retained 17 defect/behavior rows even when
+numerically covered, refreshed 220 actionable grouped rows, found 2,720 targets
+at or above 85% and 2,842 below target in this baseline, and found zero missing
+target names. The refreshed row queue remains a reconciliation of the original
+sample-derived queue, not a claim that the whole coverage programme is complete;
+the newly measured non-package inventories are the input evidence for the
+outside-sample scopes already assigned to later slices. No mass test-writing or
+whole-program coverage completion is claimed by this infrastructure row.

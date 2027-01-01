@@ -95,6 +95,22 @@ PYEOF
 run_step "$PY" -m pytest tests/test_tm_*.py tests/bdd/test_bdd_*.py tests/test_modules.py \
     tests/test_workspaces.py -q || exit 1
 
+# T149A additionally owns the full-suite coverage baseline. That instrumented
+# measurement covers a broader and less release-clean pytest surface than the
+# strict regression core above. The explicit failure allowance is therefore a
+# measurement-only mode: exact failure/error counts and output remain in the
+# JUnit/log evidence, the allowance never certifies those tests as passing, and
+# operational coverage, combine, report or inventory-completeness failures still
+# fail this gate. The baseline tool's measured pytest scope excludes only
+# tests/e2e-ui, the separately installed acceptance suite that targets an
+# external installed service rather than this checkout in-process. The baseline
+# tool anchors sources to the editable workspace, excludes generated payload
+# copies and requires the complete declared first-party file inventory.
+if [ "$ID" = "T149A" ]; then
+    run_step "$PY" tools/coverage_baseline.py baseline --workspace "$ROOT" \
+        --label full-2026-12-31 --overwrite --allow-test-failures || exit 1
+fi
+
 # 5. SonarLint language-server static analysis. This is deliberately last:
 # it starts a JVM and is too heavyweight for implementation agents. Rows
 # with no Python changes cannot introduce Python diagnostics, so the scan is

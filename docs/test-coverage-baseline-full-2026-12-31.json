@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "generated_at": "2027-01-01T01:56:25+00:00",
+  "target_percent": 85.0,
+  "status_definitions": {
+    "covered-full-suite": "target reached at least the combined line/branch target in the full-suite inventory",
+    "confirmed-gap": "target remains below the combined line/branch target in the full-suite inventory",
+    "missing-in-full-inventory": "target name was not present in the full-suite inventory and requires investigation",
+    "already-covered-full-suite": "pure sample-candidate row closed because every target reached the numeric target",
+    "behavior-row-retained": "row reached the numeric target but remains actionable because its evidence requires behavioral assertions",
+    "inventory-mismatch": "row contains at least one missing target",
+    "empty-target-row": "row has no parseable target functions and requires queue repair"
+  },
+  "inputs": {
+    "items": "/home/szefi/Documents/TestOrchestrator/docs/test-coverage-extension-items-2026-12-31.csv",
+    "full_functions": "/home/szefi/Documents/TestOrchestrator/docs/test-coverage-inventory-full-2026-12-31-functions.csv",
+    "full_modules": "/home/szefi/Documents/TestOrchestrator/docs/test-coverage-inventory-full-2026-12-31-modules.csv",
+    "sample_functions": "/home/szefi/Documents/TestOrchestrator/docs/test-coverage-inventory-2026-12-31-functions.csv"
+  },
+  "outputs": {
+    "refreshed_items": "/home/szefi/Documents/TestOrchestrator/docs/test-coverage-extension-items-full-2026-12-31.csv",
+    "reconciliation": "/home/szefi/Documents/TestOrchestrator/docs/test-coverage-reconciliation-full-2026-12-31.csv"
+  },
+  "totals": {
+    "input_item_rows": 225,
+    "refreshed_item_rows": 220,
+    "closed_sample_only_rows": 5,
+    "retained_behavior_rows": 17,
+    "target_entries": 5562,
+    "confirmed_gap_targets": 2842,
+    "covered_targets": 2720,
+    "missing_targets": 0
+  },
+  "row_status_counts": {
+    "already-covered-full-suite": 5,
+    "behavior-row-retained": 17,
+    "confirmed-gap": 203
+  },
+  "target_status_counts": {
+    "confirmed-gap": 2842,
+    "covered-full-suite": 2720
+  },
+  "inventory_validation": {
+    "expected_first_party_files": 407,
+    "inventory_files": 407,
+    "dropped_outside_workspace_files": 0,
+    "dropped_out_of_scope_files": 2,
+    "dropped_outside_workspace_examples": [],
+    "dropped_out_of_scope_examples": [
+      "deploy/buildbot/master.cfg",
+      "migrations/env.py"
+    ]
+  },
+  "measurement": {
+    "pytest_returncode": 1,
+    "test_failures_allowed": true,
+    "parallel_data_files_before_combine": 67,
+    "pytest_junit": {
+      "tests": 3153,
+      "failures": 25,
+      "errors": 16,
+      "skipped": 36
+    },
+    "subprocess_startup_hook": {
+      "installed": true,
+      "path": "/home/szefi/Documents/TestOrchestrator/.venv/lib/python3.12/site-packages/a1_coverage.pth"
+    }
+  }
+}

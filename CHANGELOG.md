@@ -555,6 +555,15 @@
   licence-administration flow covers valid, expired, future and tampered
   activation outcomes, restart persistence and audit-failure rollback.
 
+- **Full-suite coverage baseline tooling.** Release verification can now run a
+  repeatable branch-coverage baseline across the declared first-party Python scopes,
+  including cooperating Python subprocesses. The measurement produces refreshed
+  machine-readable module and function inventories and reconciles sample-only
+  coverage candidates against full-suite evidence while retaining defect- and
+  behavior-driven test rows. Inventory generation is anchored to editable
+  sources, excludes generated installer payload copies and validates complete
+  first-party file coverage.
+
 ### Changed
 - **Arktos Cryosphere product rename.** The suite, modules, services, install locations,
   backup downloads, release artifacts, installers and documentation use the new product

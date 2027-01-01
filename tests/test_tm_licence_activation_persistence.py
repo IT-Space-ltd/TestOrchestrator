@@ -1,5 +1,6 @@
 """Licence activation persistence and audit transaction ownership regression."""
 import base64
+import datetime
 import json
 
 import pytest
@@ -19,8 +20,19 @@ ADMIN_LICENCE_URL = "/system/licence"
 LICENCE_CODE_FIELD = "licence_code"
 LICENCE_ID_FIELD = "licence_id"
 ACTIVATED_EVENT = "licence.activated"
-VALID_FROM = "2026-01-01T00:00:00+00:00"
-VALID_UNTIL = "2027-12-31T00:00:00+00:00"
+NOW = datetime.datetime.now(datetime.timezone.utc)
+
+
+def _iso_days(days):
+    return (NOW + datetime.timedelta(days=days)).isoformat(timespec="seconds")
+
+
+VALID_FROM = _iso_days(-30)
+VALID_UNTIL = _iso_days(335)
+EXPIRED_FROM = _iso_days(-395)
+EXPIRED_UNTIL = _iso_days(-30)
+FUTURE_FROM = _iso_days(30)
+FUTURE_UNTIL = _iso_days(395)
 AUDIT_LICENCE_ID = "T146-AUDIT"
 PUBLIC_LICENCE_ID = "T146-PUBLIC"
 SEEDED_LICENCE_ID = "T146-SEEDED"
@@ -49,9 +61,9 @@ def licence_key():
 @pytest.mark.parametrize(("vf", "vu", "lid", "expected_state"), [
     (VALID_FROM, VALID_UNTIL,
      "T146-VALID", "valid"),
-    ("2020-01-01T00:00:00+00:00", "2021-01-01T00:00:00+00:00",
+    (EXPIRED_FROM, EXPIRED_UNTIL,
      "T146-EXPIRED", "expired"),
-    ("2027-01-01T00:00:00+00:00", "2028-01-01T00:00:00+00:00",
+    (FUTURE_FROM, FUTURE_UNTIL,
      "T146-FUTURE", "not-yet-valid"),
 ])
 def test_admin_activation_persists_across_restart(tmp_path, vf, vu, lid,

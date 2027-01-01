@@ -2,15 +2,45 @@
 branch = True
 parallel = True
 source =
+    .
     testorchestrator
     scripts
     packaging/windows/bb-worker-payload-src
     build-scripts
     Manuals-Doc
+    Manuals-Doc/capture
     migrations/versions
     tools
+    tools/ingest-client
 omit =
     */__pycache__/*
+    tests/*
+    */tests/*
+    .venv/*
+    */.venv/*
+    3rdparty/*
+    */3rdparty/*
+    packaging/windows/app-payload/*
+    */packaging/windows/app-payload/*
+    packaging/windows/bb-worker-payload/*
+    */packaging/windows/bb-worker-payload/*
+    */payload/*
+    build/*
+    */build/*
+    dist/*
+    */dist/*
+    instance/*
+    */instance/*
+    .devin/*
+    */.devin/*
+    .pytest_cache/*
+    */.pytest_cache/*
+    evidence/*
+    */evidence/*
+    assets/*
+    */assets/*
+    examples/*
+    */examples/*
 
 [report]
 show_missing = True
