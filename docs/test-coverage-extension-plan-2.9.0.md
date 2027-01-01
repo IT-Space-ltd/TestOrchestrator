@@ -1391,3 +1391,65 @@ branches are exercised through controlled SQLite-backed test doubles and
 monkeypatched engine boundaries where a real server is unavailable; the
 operator journey uses local Buildbot tooling in a temporary tree rather than a
 production upgrade.
+
+## T149F service state detection, scheduler/systemd invocation and TLS listener lifecycle
+
+Implementation slice: behavior-first coverage in
+`tests/test_tm_service_tls_coverage.py` (43 tests) plus the pytest-bdd
+service-health journey `tests/bdd/test_bdd_service_health.py` /
+`tests/bdd/features/service_health.feature` (2 scenarios), measured together
+with the pre-existing Cheroot frontend integration, TLS-abort resilience and
+service-control regression files. The new unit coverage pins explicit frontend
+opt-out parsing, configured host-set construction, plain/port/IPv6 Host
+matching, 421 gating without application dispatch, redirect target and query
+construction, certificate-watch behavior across unchanged, missing, corrupt
+and valid replacement states, listener-stop error continuation, HTTPS/redirect
+IPv6-to-IPv4 bind fallback, absent-redirect tolerance, listener and watcher
+thread construction, production settings/default/environment port selection,
+Waitress startup, backend failure re-raise, frontend shutdown and process
+exit. Service-control coverage pins user/system systemctl command shapes,
+not-installed short-circuiting, active/unknown/inactive state preservation,
+verbose schtasks last-run extraction, missing invocation identity, MainPID
+fallbacks, per-service error conversion and invocation mapping. The pytest-bdd
+journey proves an administrator sees distinct active, inactive and
+not-installed service states on the health page while a non-administrator is
+forbidden. Only operating-system service-manager subprocesses, network
+socket-server implementations and the process-exit boundary are substituted;
+certificate material is real generated TLS material and the pre-existing
+socket integration tests exercise live Cheroot listeners and TLS aborts.
+
+No product code or schema migration changed. Sequential memory-capped
+implementation feedback passed `py_compile` for both new Python test files,
+the uninstrumented unit file with 43 tests in 7.00 seconds and the
+uninstrumented pytest-bdd file with 2 tests in 1.99 seconds. The final
+focused measurement then ran five files sequentially with branch coverage:
+the new unit file (43 passed in 9.71 seconds),
+`tests/test_frontend_cheroot.py` (11 passed in 23.11 seconds),
+`tests/test_tm_cheroot_tls_resilience.py` (4 passed in 4.22 seconds),
+`tests/test_service_control.py` (17 passed in 7.47 seconds) and the new
+pytest-bdd file (2 passed in 3.32 seconds). Their coverage data files were
+combined for the target measurement. All 15 row-named target functions —
+ten in `testorchestrator/frontend.py` and five service-control helpers in
+`testorchestrator/system/routes.py` — measure 100% combined line/branch
+coverage, so no uncovered target remainder requires justification. The
+measurement artifacts are under `.devin/verification/t149f-coverage/`.
+This slice did not need the temporary pure-Python SQLAlchemy shadow used by
+earlier rows; the instrumented focused files completed against the normal
+installed dependencies. This focused measurement is not a refreshed
+full-suite baseline.
+
+External heavyweight verification PASSED at 2027-01-01T17:34:12+01:00:
+`py_compile` for both new Python test files, all-template Jinja parsing and a
+fresh-SQLite migration chain all passed; the memory-capped regression core
+passed 1581 tests with 7 skipped and 312 warnings in 1172.54 seconds; and the
+memory-capped SonarLint check scanned 548 files with 0 file errors and 0
+diagnostics, with the quality-gate scope limited to the 2 changed Python
+files. This evidence remains Linux-hosted and focused-measurement based rather
+than a packaged-installer, native Windows or live-systemd rehearsal.
+
+Caveats: evidence is Linux-hosted unit/Flask-test-client/pytest-bdd and
+local-socket coverage rather than a packaged installer, native Windows
+scheduled-task/service-manager or live systemd rehearsal. The service-manager
+subprocess contract is pinned with controlled command fakes, while live
+TLS accept/abort behavior remains covered by the existing local Cheroot
+socket integration tests.
