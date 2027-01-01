@@ -23,7 +23,8 @@ from ..install_identity import (
     WINDOWS_RESTART_HELPER_PREFIX, WINDOWS_TASKS)
 
 from .. import settings as settings_mod
-from ..netconf import (NetApplyError, apply_config, rollback_config)
+from ..netconf import (NetApplyError, apply_config, network_config_snapshot,
+                       rollback_config)
 from ..certs import (CertificateError, generate_local, import_pem)
 from .. import dispatch
 from ..models import Role, record_audit
@@ -193,11 +194,11 @@ def _write_network_settings_change(event, detail, before: dict, updates: dict,
     db.session.commit()
 
 
-def _apply_and_report():
+def _apply_and_report(previous_settings=None):
     """Stage + validate + apply rendered Caddy config; flash the result."""
     try:
         result = apply_config(current_app, settings_mod.all_settings(),
-                              commit=False)
+                              commit=False, previous_settings=previous_settings)
     except NetApplyError as exc:
         flash(f"Configuration NOT applied: {exc}. {exc.stderr}", "error")
         record_audit(
@@ -243,13 +244,14 @@ def save_address():
     if reason is None:
         return redirect(url_for(SYSTEM_NETWORK))
     before = {key: settings_mod.get(key) for key in updates}
+    network_before = network_config_snapshot(settings_mod.all_settings())
     settings_mod.update(updates, commit=False)
     _write_network_settings_change(
         "network.address",
         f"external_enabled={updates['external_enabled']} "
         f"external_host={updates.get('external_host', '')}",
         before, updates, reason)
-    _apply_and_report()
+    _apply_and_report(network_before)
     return redirect(url_for(SYSTEM_NETWORK))
 
 
@@ -289,13 +291,14 @@ def save_ports():
     if reason is None:
         return redirect(url_for(SYSTEM_NETWORK))
     before = {key: settings_mod.get(key) for key in updates}
+    network_before = network_config_snapshot(settings_mod.all_settings())
     settings_mod.update(updates, commit=False)
     _write_network_settings_change(
         "network.ports",
         f"https={ports['https_port']} http={ports['http_port']} "
         f"internal={ports['internal_app_port']} mode={form.http_mode.data}",
         before, updates, reason)
-    _apply_and_report()
+    _apply_and_report(network_before)
     return redirect(url_for(SYSTEM_NETWORK))
 
 
@@ -326,13 +329,14 @@ def generate_certificate():
         "certificate_public_metadata": meta,
     }
     before = {key: settings_mod.get(key) for key in updates}
+    network_before = network_config_snapshot(settings_mod.all_settings())
     settings_mod.update(updates, commit=False)
     # Sanitized audit: fingerprints/paths only, never key material.
     _write_network_settings_change(
         "cert.generated",
         f"fingerprint={meta['fingerprint_sha256']} sans={','.join(meta['sans'])}",
         before, updates, reason)
-    _apply_and_report()
+    _apply_and_report(network_before)
     flash(
         "Local CA generated. Browsers must trust the local CA certificate "
         "(download below and install into the client trust store — your "
@@ -381,12 +385,13 @@ def import_certificate():
         "certificate_public_metadata": meta,
     }
     before = {key: settings_mod.get(key) for key in updates}
+    network_before = network_config_snapshot(settings_mod.all_settings())
     settings_mod.update(updates, commit=False)
     _write_network_settings_change(
         "cert.imported",
         f"fingerprint={meta['fingerprint_sha256']} subject={meta['subject']}",
         before, updates, reason)
-    _apply_and_report()
+    _apply_and_report(network_before)
     flash(
         "Certificate stored. Trust still cannot be guaranteed for every "
         "client — imported certificates do not change CA trust on user "
@@ -398,7 +403,13 @@ def import_certificate():
 @system_bp.route("/network/apply", methods=["POST"])
 @role_required(Role.ADMIN)
 def apply():
-    ApplyForm().validate_on_submit()  # CSRF only
+    form = ApplyForm()
+    if not form.validate_on_submit():
+        flash("Invalid network apply request.", "error")
+        return redirect(url_for(SYSTEM_NETWORK))
+    reason = _submitted_configuration_reason()
+    if reason is None:
+        return redirect(url_for(SYSTEM_NETWORK))
     _apply_and_report()
     return redirect(url_for(SYSTEM_NETWORK))
 
@@ -406,7 +417,13 @@ def apply():
 @system_bp.route("/network/rollback", methods=["POST"])
 @role_required(Role.ADMIN)
 def rollback():
-    ApplyForm().validate_on_submit()
+    form = ApplyForm()
+    if not form.validate_on_submit():
+        flash("Invalid network rollback request.", "error")
+        return redirect(url_for(SYSTEM_NETWORK))
+    reason = _submitted_configuration_reason()
+    if reason is None:
+        return redirect(url_for(SYSTEM_NETWORK))
     try:
         rollback_config(current_app, commit=False)
     except NetApplyError as exc:

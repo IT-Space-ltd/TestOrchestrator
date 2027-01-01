@@ -31,27 +31,34 @@ _SNAPSHOT_KEYS = (
 )
 
 
-def apply_config(_app, settings: dict, *, commit: bool = True) -> dict:
+def network_config_snapshot(settings: dict) -> dict:
+    """Snapshot the listener/certificate keys used for apply and rollback."""
+    return {key: settings[key] for key in _SNAPSHOT_KEYS if key in settings}
+
+
+def apply_config(_app, settings: dict, *, commit: bool = True,
+                 previous_settings: dict | None = None) -> dict:
     """Record the new network configuration as applied.
 
     Returns a result dict for the UI/audit log. ``restart_required``
     flags that listener settings only bind at service start — the
     Network page prompts a restart; certificates reload live."""
-    # previous-good = the config the running service was last started
-    # with (the prior applied snapshot). The routes store the candidate
-    # BEFORE apply runs, so the candidate itself can't seed it — first
-    # apply falls back to current stored settings (the running config
-    # until proven otherwise).
-    prev = settings_mod.get("applied_network_config") or {
-        key: settings_mod.get(key) for key in _SNAPSHOT_KEYS
-    }
+    # previous-good = the config the running service was last started with.
+    # Mutation routes pass the exact pre-change snapshot because the
+    # candidate is committed before apply is reported; reading current
+    # settings here would make first-save rollback restore the candidate.
+    pre_mutation = (
+        network_config_snapshot(previous_settings)
+        if previous_settings is not None
+        else {key: settings_mod.get(key) for key in _SNAPSHOT_KEYS}
+    )
+    prev = dict(settings_mod.get("applied_network_config") or pre_mutation)
     prev["network_config_version"] = settings_mod.get(
         "network_config_version", 0)
     settings_mod.set("previous_good_config", prev)
     settings_mod.set(
         "applied_network_config",
-        {key: settings[key] for key in _SNAPSHOT_KEYS
-         if key in settings})
+        network_config_snapshot(settings))
     settings_mod.set(
         "network_config_version",
         int(settings.get("network_config_version", 0)) + 1,

@@ -164,7 +164,7 @@ def _stub_network_save_dependencies(monkeypatch):
         lambda: candidates)
     monkeypatch.setattr(
         "testorchestrator.system.routes.apply_config",
-        lambda app, settings, commit=False: {"version": 1})
+        lambda app, settings, commit=False, **_kwargs: {"version": 1})
     return candidates
 
 

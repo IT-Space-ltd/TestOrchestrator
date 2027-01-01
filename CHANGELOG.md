@@ -561,7 +561,10 @@
   identity, Cheroot host gating and redirects, hot certificate reload,
   listener fallback and shutdown, TLS abort resilience and production
   backend-failure handling are covered by unit and operator-facing regression
-  tests.
+  tests. Network address and port changes, certificate generation/import,
+  certificate-chain validation, rollback recovery, public CA export, deployed
+  revision metadata and product naming now have the same behavior-focused
+  administrator and unit regression coverage.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan
@@ -996,13 +999,18 @@
   with `/healthz` and the About page, instead of an empty version on exactly
   the installs whose identity matters. Installers now treat the stamped release
   metadata as a required payload file.
-- **Product naming in generated certificates and the HTTP Server header.** The
+- **Network certificate naming and rollback recovery.** The
   locally generated certificate authority and leaf are issued as "Arktos
   Cryosphere Local CA" / "Arktos Cryosphere", and the HTTPS listener identifies
   itself as Arktos Cryosphere. Existing installations keep their already-issued
   certificates — they remain valid, and the identity rolls over the next time
   the certificate is deliberately regenerated or replaced (documented in the
   Administrator Manual).
+  Saving the first changed network configuration now snapshots the pre-change
+  listener and certificate settings for rollback instead of the just-saved
+  candidate, so rollback can restore the previous configuration. Network
+  apply and rollback actions also validate the request and mandatory audit
+  reason before changing settings.
 - **Windows worker tray status dot.** The tray status refresh no longer exits
   during the startup window before the icon becomes visible, which froze the
   dot red while the worker was running; the controller now polls through the

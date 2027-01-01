@@ -1453,3 +1453,79 @@ scheduled-task/service-manager or live systemd rehearsal. The service-manager
 subprocess contract is pinned with controlled command fakes, while live
 TLS accept/abort behavior remains covered by the existing local Cheroot
 socket integration tests.
+
+## T149G network settings, certificate, provenance and naming coverage
+
+Implementation slice: `tests/test_tm_network_cert_coverage.py` adds 53
+behavior-first unit tests; `tests/bdd/test_bdd_network_certificate.py` and
+`tests/bdd/features/network_certificate.feature` add 6 administrator
+pytest-bdd scenarios. Shared real RSA certificate builders live in
+`tests/certificate_helpers.py`. The focused measurement also runs
+pre-existing `tests/test_network.py`, `tests/test_certs.py`,
+`tests/test_cert_akid.py` and `tests/test_tm_minor_regressions.py`.
+
+The tests pin invalid/URL-like address rejection, unknown candidates,
+disabling external access, missing mandatory reasons, interface-address
+filtering, effective allowed hosts, privileged ports, invalid and conflicting
+port combinations, insecure HTTP mode wording, first-save rollback recovery,
+apply/rollback audit and failure handling, wildcard/IP SAN matching,
+malformed and encrypted PEM input, private-key validation, mismatched keys,
+chain completeness and separate-intermediate behavior, certificate
+preservation on rejected imports, public CA export, upgrade-backup inclusion of existing certificate material,
+`/api/v1/ping` provenance, release metadata fallback and diagnostics, product
+naming facts, and Administrator/Operator permission boundaries.
+
+Two real network-administration defects were fixed while writing the tests:
+network mutation routes now capture the pre-change listener/certificate
+configuration before committing a candidate, so first-save rollback restores
+that earlier configuration rather than the candidate itself; standalone apply
+and rollback requests now validate CSRF and the submitted mandatory audit
+reason before invoking mutation helpers.
+
+Focused implementation evidence:
+
+- changed Python files compile with `py_compile`;
+- `tests/test_tm_network_cert_coverage.py`: 53 passed;
+- `tests/bdd/test_bdd_network_certificate.py`: 6 passed;
+- pre-existing focused measurements: `tests/test_network.py` 24 passed,
+  `tests/test_certs.py` 10 passed, `tests/test_cert_akid.py` 1 passed and
+  `tests/test_tm_minor_regressions.py` 11 passed;
+- six sequential memory-capped coverage-instrumented focused files passed
+  105 tests total in the pre-finalize collection; the finalize correction
+  described below preserved the same final count while replacing one duplicate
+  collection artifact with the genuine sixth scenario.
+
+Coverage evidence: all 29 measured behavior-scope functions — the 23
+canonical row-named inventory targets plus `deploy_info.deployed_revision`,
+`netconf.network_config_snapshot`/`apply_config`/`rollback_config`,
+`system/routes.save_address` and `system/routes.download_ca` — measure 100%
+focused combined line/branch coverage in
+`.devin/verification/t149g-coverage/target-summary.csv`. No uncovered
+in-scope remainder needs justification. The SQLAlchemy-shadow measurement
+limitation documented in earlier rows applies only to the
+coverage-instrumented runs.
+
+External heavyweight verification PASSED 2027-01-01T19:00:17+01:00:
+py_compile of the six changed Python files, all-template Jinja parse,
+fresh-SQLite migration chain, memory-capped regression core 1640 passed/7
+skipped/348 warnings in 1236.98s, and memory-capped SonarLint over 551 files
+with 0 file errors/0 diagnostics, gate scope six changed Python files.
+
+Finalize review found one test-collection honesty defect in the original
+implementation evidence: a pytest-bdd step helper whose Python name started
+with `tester` was collected as a sixth test even though the feature then had
+only five scenarios. Finalize added the missing administrator journey for a
+rejected import preserving existing certificate material and renamed the
+helper, so the six collected tests are now exactly the six feature scenarios.
+Product code and coverage-target behavior were unchanged. Post-correction
+checks passed py_compile and `tests/bdd/test_bdd_network_certificate.py` with
+6 tests in 5.79s; collect-only shows exactly the six scenario tests. The
+full heavyweight regression was not rerun for this test-only correction, so
+the 1640-count external result is the pre-correction suite count in which one
+duplicate unasserted collection artifact was replaced by one real scenario
+test.
+
+Limits: Linux-hosted Flask-test-client/unit evidence rather than a packaged
+installer, native Windows service, live network listener or browser/pixel
+rehearsal; focused measurement rather than a refreshed full-suite baseline;
+no schema migration or permission-model change.
