@@ -636,7 +636,12 @@
   generated-byte retrieval. Generated document browser routes are covered for
   administrator branding settings, malformed generation requests,
   plan-restricted document visibility, safe downloads, storage outages and
-  one-shot artifact cleanup.
+  one-shot artifact cleanup. CSV case import/export is covered for explicit
+  preview-confirm behavior, duplicate policies, atomic failure rollback,
+  keyword, relation and script-link round trips, extension format validation
+  and fault isolation, permission and private-project visibility negatives.
+  CSV case exports now enforce the fixed import/export permission and write
+  export audit evidence.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan

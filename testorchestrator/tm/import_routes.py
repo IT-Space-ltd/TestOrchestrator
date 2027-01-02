@@ -221,15 +221,23 @@ def _extension_export_response(project, contribution, suite_id, user):
 def export_cases(project_id):
     """IMP-01/PLG-03: CSV or enabled extension format case export."""
     project = _get_project_or_404(project_id)
+    if not can(current_user, project, "import_export"):
+        abort(403)
     suite_id = request.args.get("suite") or None
     format_key = request.args.get("format") or "csv"
     if format_key == "csv":
-        return _csv_export_response(project, suite_id)
-    contribution = extension_export_formats().get(format_key)
-    if contribution is None:
-        abort(404)
-    return _extension_export_response(project, contribution, suite_id,
-                                      current_user)
+        response = _csv_export_response(project, suite_id)
+    else:
+        contribution = extension_export_formats().get(format_key)
+        if contribution is None:
+            abort(404)
+        response = _extension_export_response(project, contribution, suite_id,
+                                              current_user)
+    if response.status_code == 200:
+        scope = f"suite {suite_id}" if suite_id else "all suites"
+        record_audit(current_user.username, "tm.spec.exported",
+                     f"{project.code}: {format_key} export, {scope}")
+    return response
 
 
 def _parse_step_lines(text):

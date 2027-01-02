@@ -2638,3 +2638,79 @@ documented host compiled-Cython tracer workaround while tests use the real
 installed SQLAlchemy build. Only `document_routes.py` is complete in this row;
 the remaining 10 copy/exchange/document modules are explicitly queued as
 T149K7, so no whole-area completion is claimed.
+
+## T149K7 Test Management CSV import/export route coverage
+
+Implementation slice: T149K7 completes only the next coherent CSV-order
+interactive-route module, `testorchestrator/tm/import_routes.py`. Plan and
+requirement copying plus the XML export/import/mapping/session surface remain
+queued as T149K8 rather than being superficially claimed.
+
+`tests/test_tm_import_routes_coverage.py` adds 23 behavior-first tests using
+real Flask requests, database rows, users, memberships, immutable case versions,
+keywords, typed relations, repository script links and audit rows. Coverage
+includes CSV formula-cell neutralization and keyword escaping; suite, step,
+relation, signature and missing-version export serialization; safe download
+names; duplicate create/update/skip planning; atomic case creation and update
+with generated identifiers, immutable version history, keyword inheritance or
+explicit replacement, minute parsing fallback, second-pass relation mapping and
+rollback without partial rows; malformed CSV, malformed confirm payloads,
+missing uploads, unsupported formats, read-only projects, fixed-permission 403s
+and private-project non-member 404s; extension import row normalization,
+structured list conversion, parser result validation and fault isolation; and
+extension export byte-stream validation, size/type refusal, safe filenames and
+failure redirects. `tests/bdd/test_bdd_tm_import_routes.py` plus
+`tests/bdd/features/tm_import_routes.feature` adds exactly two browser-free
+Flask-client journeys: a Test Manager previews, confirms and exports two
+related CSV cases with audit evidence, and a Tester receives 403 in a member
+project while a private non-member project answers 404 for both exchange
+routes. `tests/tm_import_route_helpers.py` shares deterministic real-database
+setup.
+
+The behavior-first pass exposed and fixed one real security/audit defect in
+`testorchestrator/tm/import_routes.py`: case export now enforces the fixed
+`import_export` capability instead of only project visibility, and successful
+CSV or extension case exports write `tm.spec.exported` audit evidence with the
+format and suite scope. No schema migration or permission-matrix change was
+made.
+
+Focused implementation evidence: `py_compile` passed for the changed product,
+test, helper, pytest-bdd and measurement files; `pyflakes` passed for the new
+test/helper/pytest-bdd files (the product module retains its pre-existing
+deliberately ignored pre-existing `_editable` import). The uninstrumented
+memory-capped unit file passed 23 tests in 16.57 seconds and the uninstrumented
+pytest-bdd file passed exactly its 2 scenario tests in 2.45 seconds. Sequential
+memory-capped instrumented measurements passed the new unit file with 23 tests
+in 27.88 seconds, the pytest-bdd file with 2 tests in 4.27 seconds, existing
+`tests/test_tm_import.py` with 6 tests in 10.30 seconds and existing
+`tests/test_tm_repository_links.py` with 13 tests in 16.58 seconds. Additional
+memory-capped regression feedback passed `tests/test_tm_extensions.py` with 18
+tests in 15.63 seconds, `tests/test_tm_keywords.py` with 16 tests in 17.54
+seconds, `tests/test_tm_case_relations.py` with 15 tests in 12.52 seconds,
+`tests/test_tm_delta_case_additions.py` with 5 tests in 5.46 seconds and
+`tests/test_tm_changelog.py` with 4 tests in 0.18 seconds.
+`.devin/verification/t149k7-import-routes-coverage/target-summary.csv` reports
+all 19 row-named `testorchestrator/tm/import_routes.py` targets at 100%
+combined line/branch coverage, with the focused module at 99.83% combined
+coverage; the only unexecuted branch is the defensive missing-relation-endpoint
+branch in `_case_relations_export`. Measurement primes representative SQLAlchemy
+cache-key generation before tracing only to avoid the host compiled-Cython
+lazy-generation tracer incompatibility while using the real installed SQLAlchemy
+build. This focused measurement is not a refreshed full-suite baseline.
+External heavyweight verification PASSED at 2027-01-02T19:36:35+01:00:
+py_compile of 23 changed Python files, all-template Jinja parse,
+fresh-SQLite migration chain, memory-capped regression core 2066 passed/7
+skipped/350 warnings in 1468.46 seconds, and memory-capped SonarLint over
+578 files with 0 file errors/0 diagnostics, gate scope 23 changed Python
+files. Finalize review found no implementation gap and made no code
+correction, so heavyweight verification was not rerun.
+
+Caveats: this is Linux-hosted unit/database and browser-free Flask-client
+evidence rather than browser pixel comparison, a live background-worker
+deployment or packaged-install rehearsal. The fresh migration-chain gate used
+SQLite rather than live PostgreSQL. Focused measurement is not a refreshed
+full-suite baseline, and SQLAlchemy cache-key priming is only the documented
+host compiled-Cython tracer workaround while tests use the real installed
+SQLAlchemy build. Only `import_routes.py` is complete in this row; the
+remaining nine plan/requirement-copy and XML modules are explicitly queued as
+T149K8, so no whole-area completion is claimed.
