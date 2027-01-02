@@ -175,7 +175,8 @@ Statuses: pending | in_progress | verify | finalize | done | blocked | blocked-m
 | T149J1 | COVERAGE P1-1 remainder: reporting chart rendering, exports, queries, rollups and TM report surfaces | done | 3 | Done: server-side report chart rendering coverage finalized as the next honest CSV-order reporting slice. tests/test_tm_reporting_chart_render_coverage.py adds 34 behavior-first tests using real Pillow raster output and PNG/font artifacts for markup sanitization, text measurement and wrapping, Plotly colors and numeric coercion, axis ranges/ticks/legends, dashed scatter segments, vertical and horizontal grouped/stacked bars with signed values and null gaps, dense scatter marker suppression, heatmap scales/ragged cells/thinned labels, box quartiles/outliers, pie colors/nonpositive slices, empty-data output, malformed/unsupported/mixed/oversized input refusal, resource limits, null export slots, unexpected-renderer error wrapping, deterministic PNG bytes and packaged-font missing/unreadable/invalid/host-fallback failures. No product code, schema migration or permission surface changed; this non-interactive renderer is a unit-type item, so no pytest-bdd journey is claimed. Implementation evidence: py_compile and pyflakes passed, uninstrumented focused pytest passed 34 tests in 2.61s, memory-capped instrumented measurement passed 34 tests in 3.68s, and .devin/verification/t149j1-chart-render-coverage/target-summary.csv reports all 75 row-named chart_render.py targets at least 85 percent combined line/branch coverage, with 72 at 100 percent, lowest _ticks 89.66 percent and module coverage 99.56 percent. External heavyweight verification PASSED 2027-01-02T01:05:00+01:00: py_compile, all-template Jinja parse, fresh-SQLite migration chain, regression core 1823 passed/7 skipped/349 warnings in 1308.31s, and SonarLint 555 files with 0 file errors/0 diagnostics, gate scope one changed Python file. Finalize review found no implementation gap and made no code correction, so heavyweight verification was not rerun. CHANGELOG, coverage plan, implementation tracker and WORKLOG updated. Caveats: Linux-hosted unit/raster evidence rather than browser pixel comparison against plotly.js; focused measurement is not a refreshed full-suite or whole-program baseline; report routes, export-file assembly, queries, rollups, scheduling and TM report surfaces remain queued as T149J2, so no whole-area completion is claimed. |
 | T149J2 | COVERAGE P1-2 remainder: reporting core, exports, queries, rollups, scheduling and TM report surfaces | done | 2 | Done: local evidence-report core coverage finalized as the next honest CSV-order reporting slice. tests/test_tm_reporting_core_coverage.py adds 15 behavior-first tests for component-wise path containment and escape refusal, missing/ready/partial assessment, native-entry preference and HTML fallback, persisted status refresh, failed-collection commit semantics without outcome mutation, idempotent artifact registration with known-row preservation, artifact metadata, KRE-log collection and nested report bundle roots. No product code, schema migration or permission surface changed; unit-type row, so no pytest-bdd journey claimed. Focused implementation evidence: memory-capped py_compile/pyflakes passed, uninstrumented focused pytest passed 15 tests in 7.92s, memory-capped instrumented measurement passed 15 tests in 12.50s, and target-summary.csv reports all five row-named core.py targets at 100 percent combined line/branch coverage. External heavyweight verification PASSED 2027-01-02T02:02:16+01:00: py_compile, all-template Jinja parse, fresh-SQLite migration chain, regression core 1838 passed/7 skipped/349 warnings in 1239.93s, and SonarLint 556 files with 0 file errors/0 diagnostics, gate scope one changed Python file. Finalize review found no implementation gap and made no code correction, so heavyweight verification was not rerun. Caveats: Linux-hosted unit/database evidence with real temporary evidence trees rather than live Katalon, browser or packaged-install rehearsal; focused measurement is not a refreshed full-suite baseline; export, query, rollup, scheduling and TM report surfaces remain queued as T149J3. |
 | T149J3 | COVERAGE P1-3 remainder: reporting exports, queries, rollups, scheduling and TM report surfaces | done | 3 | Done: report export format coverage finalized for testorchestrator/reporting/exports.py only. tests/test_tm_reporting_exports_coverage.py adds 28 behavior-first tests using real PNG/PDF/DOCX/XLSX artifacts for canonical CSV metadata separation, bounded PNG validation and re-encoding, font resource failures, PDF/DOCX tables and charts, XLSX formula escaping, Plotly bar/scatter normalization, native charts, keyed/positional PNG fallbacks and incomplete-chart refusal. No product code, schema migration, route behavior or permission surface changed; unit-type item, so no pytest-bdd journey is claimed. Focused implementation evidence passed py_compile/pyflakes, uninstrumented focused pytest 28 passed in 2.05s, memory-capped instrumented measurement 28 passed in 2.18s, and tests/test_tm_changelog.py 4 passed. target-summary.csv reports 14 of 15 row targets at 100 percent combined line/branch coverage and _plotly_trace_values at 92.86 percent with only the logically unreachable defensive empty-category guard remainder; module focused coverage 97.37 percent. External heavyweight verification PASSED 2027-01-02T03:30:53+01:00: py_compile, all-template Jinja parse, fresh-SQLite migration chain, regression core 1866 passed/7 skipped/349 warnings in 1262.50s, and SonarLint 557 files with 0 file errors/0 diagnostics, gate scope one changed Python file. Finalize review found no implementation gap and made no code correction, so heavyweight verification was not rerun. CHANGELOG, coverage plan, implementation tracker and WORKLOG updated. Caveats: Linux-hosted unit/document artifact evidence rather than browser pixel comparison, packaged-install or live report-route/e-mail rehearsal; focused measurement is not a refreshed full-suite baseline; query correctness, rollups, scheduling and TM report surfaces remain queued as T149J4. |
-| T149J4 | COVERAGE P1-4 remainder: reporting queries, rollups, scheduling and TM report surfaces | pending | 0 |  |
+| T149J4 | COVERAGE P1-4 remainder: reporting queries, rollups, scheduling and TM report surfaces | done | 2 | Done: scoped report query coverage finalized for reporting/queries.py only. tests/test_tm_reporting_queries_coverage.py adds 17 behavior-first tests for custom report windows, collection keys, framework attribution, immutable identity filters, grouped failure rows, permission-scoped release traceability, rollup compatibility and utilization clipping. Malformed or non-list runner/runtime project-scope JSON now fails closed rather than wildcarding; no schema migration, route behavior, permission role or pytest-bdd journey changed. Focused evidence passed py_compile/pyflakes, 17 uninstrumented tests in 2.14s, memory-capped instrumented measurement 17 passed in 3.59s, tests/test_tm_changelog.py 4 passed in 0.14s, and all 17 row targets measure 100 percent combined line/branch coverage. External heavyweight verification PASSED 2027-01-02T04:22:55+01:00: py_compile, all-template Jinja parse, fresh-SQLite migration chain, regression core 1883 passed/7 skipped/349 warnings in 1256.47s, and SonarLint 558 files with 0 file errors/0 diagnostics, gate scope two changed Python files. Finalize review found no implementation gap and made no code correction, so heavyweight verification was not rerun. CHANGELOG, coverage plan, implementation tracker and WORKLOG updated. Caveats: Linux-hosted unit/database evidence rather than browser or packaged-install rehearsal; focused measurement is not a refreshed full-suite baseline; rollups, scheduling and TM report surfaces remain queued as T149J5. |
+| T149J5 | COVERAGE P1-5 remainder: reporting rollups, scheduling and TM report surfaces | pending | 0 |  |
 | T149K | COVERAGE P1: TM copying, import/export, XML and generated documents | pending | 0 |  |
 | T149L | COVERAGE P1: TM requirements, ERS, intake and automation link bridge | pending | 0 |  |
 | T149M | COVERAGE P1: TM manual execution, evidence, corrections and assignments | pending | 0 |  |
@@ -4301,6 +4302,76 @@ Continuation of T149J3. T149J3 completed only
 local evidence-report core. This row owns the remaining P1 reporting/export
 modules in CSV order: `testorchestrator/reporting/queries.py`,
 `testorchestrator/reporting/rollup.py`,
+`testorchestrator/reporting/scheduled.py`, `testorchestrator/tm/charts.py`,
+`testorchestrator/tm/report_routes.py`,
+`testorchestrator/tm/workspace_report_routes.py` and
+`testorchestrator/tm/workspace_reports.py`.
+
+Implement the next coherent chunk in that order; do not claim the whole
+remainder unless every named target is either at least 85% combined line/branch
+coverage or explicitly justified. If the scope is still too large, complete the
+next honest module/chunk and queue another continuation row through
+taskfile.sh. Preserve the custom-report row semantics pinned in T149J: every
+selected metric/chart/table section contributes labelled backing rows to
+composite CSV/export data, while table sections remain the visible tabular
+representation in the report page.
+
+Implementation outcome: completed only the next honest CSV-order module,
+`testorchestrator/reporting/queries.py`; rollups, scheduling and TM report
+surfaces are queued as T149J5. `tests/test_tm_reporting_queries_coverage.py`
+adds 17 behavior-first tests for viewer-local custom report windows and invalid
+fallback, durable collection-key canonicalization and malformed-key refusal,
+explicit/legacy/unknown framework attribution, null/exact optional query
+filters, immutable plan/environment/user/source identity matching, absent and
+dual-zone report generation display, exact rollup-filter compatibility,
+case-status severity and display-name fallbacks, real grouped failure-result
+rows without scope widening, resource scope wildcard/intersection behavior,
+permission-scoped and ordered release traceability items,
+direct/inferred/ambiguous/unresolved traceability links, utilization-row
+reuse/creation/omission, window-clipped busy time, unassigned attempts and
+unknown resource IDs.
+
+The behavior-first pass exposed and fixed one permission-scope hardening defect
+in `_scope_allows`: malformed or non-list runner/runtime `allowed_projects`
+JSON was treated like an empty scope and therefore as wildcard access. Invalid
+scope data now fails closed while a valid empty list remains the documented
+wildcard. No schema migration, route behavior or permission role changed. The
+extension CSV classifies this item as unit coverage, so no pytest-bdd journey is
+claimed.
+
+Implementation-phase evidence: `py_compile` and `pyflakes` passed for the
+changed query module and new test file; the uninstrumented memory-capped focused
+file passed 17 tests in 2.14 seconds; the memory-capped coverage-instrumented
+focused measurement passed 17 tests in 3.59 seconds and combined one coverage
+data file. `.devin/verification/t149j4-queries-coverage/target-summary.csv`
+reports all 17 row-named `reporting/queries.py` target functions at 100%
+combined line/branch coverage with no missing lines or branches, leaving no
+uncovered target remainder to justify for this module slice.
+`tests/test_tm_changelog.py` passed 4 tests in 0.14 seconds after the release
+note update.
+
+Finalize outcome: external heavyweight verification PASSED at
+2027-01-02T04:22:55+01:00. The gates passed py_compile for the changed query
+module and coverage test, all-template Jinja parsing, the fresh-SQLite migration
+chain, the memory-capped regression core with 1883 passed, 7 skipped and 349
+warnings in 1256.47 seconds, and memory-capped SonarLint over 558 files with 0
+file errors and 0 diagnostics; the Sonar gate scope was two changed Python
+files. Finalize review found no implementation gap and made no code correction,
+so heavyweight verification was not rerun. CHANGELOG.md, the coverage plan, the
+implementation tracker and WORKLOG were updated.
+
+Caveats remain Linux-hosted unit/database evidence rather than a browser or
+packaged-install rehearsal; the focused measurement is not a refreshed
+full-suite baseline. Only `reporting/queries.py` is complete in this row;
+rollups, scheduling and TM report surfaces remain queued as T149J5, so no
+whole-area completion is claimed.
+
+### T149J5
+
+Continuation of T149J4. T149J4 completed only
+`testorchestrator/reporting/queries.py`, the next CSV-order module after report
+export formats. This row owns the remaining P1 reporting/export modules in CSV
+order: `testorchestrator/reporting/rollup.py`,
 `testorchestrator/reporting/scheduled.py`, `testorchestrator/tm/charts.py`,
 `testorchestrator/tm/report_routes.py`,
 `testorchestrator/tm/workspace_report_routes.py` and

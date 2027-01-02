@@ -1897,3 +1897,59 @@ pixel comparison, packaged-install rehearsal or live e-mail/report-route
 rehearsal. Only the fourth CSV-order reporting/export module is complete in
 this row; query correctness, rollups, scheduling and TM report surfaces are
 explicitly queued as T149J4, so no whole-area completion is claimed.
+
+## T149J4 scoped report query coverage
+
+Implementation slice: T149J4 owns the reporting/export remainder after report
+export formats. That remainder is still too large for one honest row, so this
+slice completes only the next CSV-order module,
+`testorchestrator/reporting/queries.py`. Rollups, scheduling and the browser/TM
+report surfaces remain queued as T149J5 rather than being silently dropped or
+superficially claimed.
+
+`tests/test_tm_reporting_queries_coverage.py` adds 17 behavior-first tests for
+viewer-local custom report windows and invalid-range fallback, durable
+collection-key canonicalization and malformed-key refusal, explicit/legacy/
+unknown framework attribution, null/exact optional query filters, immutable
+plan/environment/user/source identity matching, absent and dual-zone report
+generation display, exact rollup-filter compatibility, case-status severity and
+display-name fallbacks, real grouped failure-result rows without scope widening,
+resource scope wildcard/intersection behavior, permission-scoped and ordered
+release traceability items, direct/inferred/ambiguous/unresolved traceability
+links, utilization-row reuse/creation/omission, window-clipped busy time,
+unassigned attempts and unknown resource IDs. Database-backed tests use real
+SQLAlchemy rows for the optional-column, grouped-result and release-item query
+behavior; narrow value/aggregation helpers use controlled object shapes. The
+extension CSV classifies this item as unit coverage, so no pytest-bdd journey is
+claimed for this non-interactive query slice.
+
+The behavior-first pass exposed and fixed one permission-scope hardening defect
+in `_scope_allows`: malformed or non-list runner/runtime `allowed_projects`
+JSON was treated like an empty scope and therefore as wildcard access. Invalid
+scope data now fails closed while a valid empty list remains the documented
+wildcard. No schema migration, route behavior or permission role changed.
+
+Focused implementation evidence: `py_compile` and `pyflakes` passed for the
+changed query module and new test file; the uninstrumented memory-capped focused
+file passed 17 tests in 2.14 seconds; the memory-capped coverage-instrumented
+focused measurement passed 17 tests in 3.59 seconds and combined one coverage
+data file. `.devin/verification/t149j4-queries-coverage/target-summary.csv`
+reports all 17 row-named `reporting/queries.py` target functions at 100%
+combined line/branch coverage with no missing lines or branches, leaving no
+uncovered target remainder to justify for this module slice. The focused
+measurement intentionally runs only this new file; pre-existing report route,
+menu and rollup tests remain part of the external regression core rather than
+this target summary. This measurement is not a refreshed full-suite baseline.
+`tests/test_tm_changelog.py` passed 4 tests in 0.14 seconds after the release
+note update. External heavyweight verification PASSED 2027-01-02T04:22:55+01:00:
+py_compile of the changed Python files, all-template Jinja parse, fresh-SQLite
+migration chain, memory-capped regression core 1883 passed/7 skipped/349
+warnings in 1256.47 seconds, and memory-capped SonarLint over 558 files with 0
+file errors/0 diagnostics; the Sonar gate scope was two changed Python files.
+Finalize review found no implementation gap and made no code correction, so
+heavyweight verification was not rerun.
+
+Caveats: this is Linux-hosted unit/database evidence rather than a browser or
+packaged-install rehearsal. Only the fifth CSV-order reporting/export module is
+complete in this row; rollups, scheduling and TM report surfaces are explicitly
+queued as T149J5, so no whole-area completion is claimed.

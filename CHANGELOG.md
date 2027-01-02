@@ -589,7 +589,13 @@
   construction is covered for canonical CSV consistency, bounded PNG validation
   and re-encoding, packaged-font failures, PDF and Word table/chart behavior,
   spreadsheet formula escaping, native Excel chart conversion, PNG fallbacks
-  and explicit incomplete-chart refusal.
+  and explicit incomplete-chart refusal. Report query construction is covered
+  for viewer-local custom windows, durable repository collection keys, legacy
+  framework attribution, immutable identity filters, grouped failure rows,
+  permission-scoped release traceability ordering, dual-zone generation
+  timestamps, rollup-filter compatibility and window-clipped resource
+  utilization; malformed execution-resource project scopes now fail closed
+  rather than being treated as wildcard access.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan

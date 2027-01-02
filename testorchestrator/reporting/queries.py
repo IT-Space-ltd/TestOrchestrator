@@ -981,12 +981,17 @@ def failure_analysis_csv(report):
 
 
 def _scope_allows(scope_json, visible_ids):
-    """Empty scope is a wildcard; otherwise intersect with visible projects."""
+    """Empty scope is a wildcard; malformed scope data fails closed."""
+    if not visible_ids:
+        return False
     try:
-        allowed = set(json.loads(scope_json or "[]"))
+        raw_scope = json.loads(scope_json or "[]")
     except (TypeError, ValueError):
-        allowed = set()
-    return bool(visible_ids) and (not allowed or bool(allowed.intersection(visible_ids)))
+        return False
+    if not isinstance(raw_scope, list):
+        return False
+    allowed = set(raw_scope)
+    return not allowed or bool(allowed.intersection(visible_ids))
 
 
 def _traceability_release_items(ids, project_id):
