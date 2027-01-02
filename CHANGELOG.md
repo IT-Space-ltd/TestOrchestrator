@@ -610,7 +610,12 @@
   feature-gated report availability, configurable query metrics and matching
   CSV exports, issue visibility and fallback rows, platform matrices,
   execution-history presentation, remaining assigned time, saved filter
-  validation, export delivery and chart downloads.
+  validation, export delivery and chart downloads. Specification copy
+  reports now distinguish missing stored attachment objects from invalid
+  file references, and specification copy-engine behavior is covered for
+  dry-run conflict and reuse outcomes, dependency portability, template
+  copying, automation and coverage-link reconnection, atomic cancellation
+  and cleanup.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan

@@ -2173,3 +2173,88 @@ full-suite baseline. Coverage outside the 28 named report-route targets is
 still inherited from the pre-existing full-suite evidence; the focused module
 percentage is lower because unrelated already-covered report kinds are not the
 target of this slice.
+
+## T149K Test Management specification copy-engine coverage
+
+Implementation slice: T149K owns the P1 copy, exchange and documents area in
+CSV item order. The full 20-module area is still too large for one honest row,
+so this slice completes only the first CSV-order module,
+`testorchestrator/tm/copy_engine.py`. Copy jobs/routes, copy support models,
+document builders/exports/jobs/routes, CSV import routes, plan and requirement
+copying, and the complete XML export/import/mapping/session surface remain
+queued as T149K1 rather than being silently dropped or superficially claimed.
+
+`tests/test_tm_copy_engine_coverage.py` adds 25 behavior-first tests for
+copy-option defaults and bounded object counts; suite/case name-conflict
+resolution and target-parent keying; attachment copy refusal reasons for
+disabled copies, missing or invalid stored objects, unavailable backends,
+oversize files and disallowed types; custom-field applicability, validation
+and target enablement; keyword creation/reuse and unsupported object types;
+exact-title coverage matching, ambiguous matches and disabled requirement
+support; shared automation bridge activation and duplicate/previously copied
+link reuse; version pinning and fallbacks; suite/case dry-run outcomes,
+descendant-copy refusal, wrapper suites and preserved hierarchy; atomic-copy
+refusal when any selected object would be skipped; project-template copy
+planning, default conflicts, execution and reuse; relation endpoint planning,
+duplicate detection, cycle refusal and execution reporting; dependency
+processing for attachments, custom fields, keywords, coverage and automation
+links; terminal reused/skipped rows without inventing target objects; written
+file compensation; and immediate/background cancellation without partial
+copies. The tests use real projects, versions, templates, keywords, links,
+relations and database rows rather than substituting the copy planner or
+transactional executor.
+
+One product defect exposed by the new behavior tests was corrected in
+`testorchestrator/tm/copy_engine.py`: a missing stored attachment object is
+now classified before generic `OSError` handling, so copy reports distinguish
+an absent object (`stored file is missing`) from an invalid object reference
+instead of unreachable exception ordering masking the specific reason. No
+schema migration, route behavior or permission surface changed. The extension
+CSV classifies this item as unit coverage, so no pytest-bdd journey is claimed
+for the non-interactive planner/executor internals.
+
+Focused implementation evidence: `py_compile` passed for the changed product
+and test files; the uninstrumented memory-capped focused file passed 25 tests
+in 15.48 seconds. Four focused copy-engine test files were measured
+sequentially with branch coverage: `tests/test_tm_copy_engine.py` passed 10
+tests in 13.09 seconds, `tests/test_tm_copy_cross_project.py` passed 13 tests
+in 19.44 seconds, `tests/test_tm_copy_automation_links.py` passed 3 tests in
+3.83 seconds, and `tests/test_tm_copy_engine_coverage.py` passed 25 tests in
+24.67 seconds.
+`.devin/verification/t149k-copy-engine-coverage/target-summary.csv` reports
+all 94 row-named `testorchestrator/tm/copy_engine.py` target functions at or
+above 85% combined line/branch coverage: 78 measure 100%, and the lowest is
+`SpecCopyPlanner._resolve_case_copy_name` at 86.67%. The focused module
+measurement is 98% combined line/branch coverage. This focused measurement is
+not a refreshed full-suite baseline.
+
+Coverage tracing currently trips SQLAlchemy's compiled Cython cache-key path
+on this host when that extension performs lazy per-class traversal generation
+under the tracer (`TypeError: 'InternalTraversal' object is not callable`).
+The measurement runner therefore primes representative SQLAlchemy select,
+join, filter, grouping, insert, update and delete cache-key generation once
+before coverage starts, then runs the real installed SQLAlchemy build normally.
+This does not substitute a pure-Python SQLAlchemy tree and does not measure or
+change application copy behavior; it only avoids the tracer/compiler lazy-
+initialization incompatibility. Ordinary uninstrumented tests used the real
+installation without that runner.
+
+External verification outcome: the first heavyweight run completed the
+regression core but failed its final static-analysis gate on one
+`python:S9073` composite assertion in `tests/test_tm_copy_engine_coverage.py`.
+The composite assertion was split without changing any expectation. The final
+external verification passed at 2027-01-02T10:15:14+01:00: `py_compile` of the
+seven changed Python coverage/product files, all-template Jinja parsing and the
+fresh-SQLite alembic migration chain succeeded; the memory-capped regression
+core passed 1,961 tests with 7 skipped and 350 warnings in 1,721.69 seconds;
+and memory-capped SonarLint scanned 565 files with 0 file errors and 0
+diagnostics, with the gate covering 7 changed Python files. Finalize review
+found no implementation gap and made no code correction, so heavyweight
+verification was not rerun.
+
+Caveats: this is Linux-hosted unit/database evidence with the Flask test
+application rather than a browser journey, packaged-install rehearsal or live
+background-worker deployment. Only the first of the 20 copy/exchange/document
+CSV modules is complete in this row; the remaining 19 modules are explicitly
+queued as T149K1, so no whole-area completion is claimed. Focused coverage
+measurement is not a refreshed full-suite baseline.

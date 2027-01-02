@@ -296,10 +296,10 @@ def _attachment_copy_outcome(row, copy_files, limit):
         if row.file_state != "stored" or not object_exists(
                 row, PURPOSE_ATTACHMENT):
             outcome, note = "dropped", "stored file is missing"
-    except (AttachmentValidationError, OSError):
-        outcome, note = "dropped", "stored file reference is invalid"
     except TMStorageObjectMissing:
         outcome, note = "dropped", "stored file is missing"
+    except (AttachmentValidationError, OSError):
+        outcome, note = "dropped", "stored file reference is invalid"
     except TMStorageError as exc:
         outcome, note = "dropped", f"stored file is unavailable: {exc}"
         emit_operational(
