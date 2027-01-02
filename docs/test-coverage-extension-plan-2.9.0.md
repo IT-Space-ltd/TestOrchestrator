@@ -2403,3 +2403,72 @@ compiled-Cython tracer workaround while using the real installed SQLAlchemy
 build. Only `copy_routes.py` is complete in this row; the remaining 15
 copy/exchange/document modules are explicitly queued as T149K3, so no
 whole-area completion is claimed.
+
+## T149K3 Test Management generated-document builder coverage
+
+Implementation slice: T149K3 completes only the first coherent CSV-order
+module in the remaining document/import/XML area,
+`testorchestrator/tm/document_builders.py`. Document format exporters, document
+job/model/route surfaces, CSV import, plan and requirement copying, and the XML
+export/import/mapping/session surface remain queued as T149K4 rather than being
+superficially claimed.
+
+`tests/test_tm_document_builders_coverage.py` adds six behavior-first tests
+using real projects, suites, cases, versions, steps, keywords, custom fields,
+attachments, requirement trees, traceability links, typed relations and
+electronic-signature rows. Coverage includes multivalue selection normalization;
+empty attachment/custom-field/coverage inputs; stored versus pruned attachment
+lines; revision-pinned coverage labels; optional estimated-duration and
+signature rows; selected-suite exclusion versus whole-project unsuited cases;
+suite details, attachment and copy-origin paragraphs; step action/expected
+result/attachment composition; hidden custom-field exclusion; invalid suite
+refusal; grouped and ungrouped requirement sections; scope and acceptance
+criteria; outgoing and inverse typed-relation labels; outdated covering-case
+revision disclosure; report filter redaction of reserved control fields;
+empty-filter fallback; header/row preservation; and metadata truncation. The
+tests exercise the real content builders rather than substituting their HTML,
+office-format or route layers.
+
+No product defect was exposed in this slice. No product code, schema migration,
+route behavior or permission surface changed. This CSV row is unit-classified,
+so no pytest-bdd journey is claimed for the non-interactive content-builder
+internals.
+
+Focused implementation evidence: `py_compile` and `pyflakes` passed for the new
+test file. The uninstrumented memory-capped focused file passed six tests in
+2.24 seconds. Branch-coverage measurement files were run sequentially under the
+memory cap: the new focused file passed six tests in 3.59 seconds and the
+existing `tests/test_tm_documents.py` measurement passed eight tests in 12.37
+seconds. `tests/test_tm_changelog.py` passed four tests in 0.15 seconds.
+`.devin/verification/t149k3-document-builders-coverage/target-summary.csv`
+reports all 15 row-named `testorchestrator/tm/document_builders.py` targets at
+or above 85% combined line/branch coverage: 11 measure 100%, and the lowest is
+`_requirement_document_context` at 92.00%. In that focused combined measurement
+the module is 97.48% covered and every coverage.py-reported function in it is at
+least 85.19%. This focused measurement is not a refreshed full-suite baseline.
+
+As in the previous copy slices, the measurement runner primes representative
+SQLAlchemy select, join, filter, grouping, insert, update and delete cache-key
+generation once before coverage starts to avoid the host's compiled-Cython
+lazy-generation tracer incompatibility. It uses the real installed SQLAlchemy
+build and does not substitute application code. Ordinary uninstrumented tests
+did not need that runner.
+
+External heavyweight verification PASSED at 2027-01-02T14:24:48+01:00. The
+passing gate compiled the 12 changed Python files, parsed every Jinja template,
+applied the fresh-SQLite alembic migration chain, completed the memory-capped
+regression core with 2,006 passed, 7 skipped and 350 warnings in 1,363.68
+seconds, and scanned 570 files with memory-capped SonarLint producing 0 file
+errors and 0 diagnostics; the Sonar gate scope was 12 changed Python files.
+Finalize review found no implementation gap and made no code correction, so
+heavyweight verification was not rerun.
+
+Caveats: evidence is Linux-hosted unit/database behavior with the Flask test
+application rather than browser pixel comparison, a live background-worker
+deployment or packaged install. The focused measurement combines the new test
+file with the existing generated-document test file; it is not a refreshed
+full-suite baseline. SQLAlchemy cache-key priming is only the documented host
+compiled-Cython tracer workaround while using the real installed SQLAlchemy
+build. Only `document_builders.py` is complete in this row; the remaining 14
+copy/exchange/document modules are explicitly queued as T149K4, so no
+whole-area completion is claimed.

@@ -622,6 +622,10 @@
   preview fingerprints, target rights and lifecycle checks, validation and
   atomic-failure feedback, queued-copy handoff, administrator copy defaults,
   report visibility, spreadsheet formula escaping and cancellation states.
+  Generated document content assembly is covered for suite selection and
+  unsuited cases, optional text, steps, attachments and custom fields,
+  copy provenance, revisioned requirement traceability, typed relations,
+  electronic signatures and report filter metadata.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan
