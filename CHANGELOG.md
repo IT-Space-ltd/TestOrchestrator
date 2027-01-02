@@ -618,6 +618,10 @@
   and cleanup. Background copy-job execution is covered for durable queued
   selections, permission re-checks, malformed-job refusal, progress and
   cancellation sidecars, worker claiming and atomic failure handling.
+  Browser copy routes are covered for push/pull wizard entry, mandatory
+  preview fingerprints, target rights and lifecycle checks, validation and
+  atomic-failure feedback, queued-copy handoff, administrator copy defaults,
+  report visibility, spreadsheet formula escaping and cancellation states.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan

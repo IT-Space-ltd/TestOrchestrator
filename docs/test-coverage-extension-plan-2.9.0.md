@@ -2324,3 +2324,82 @@ SQLAlchemy cache-key priming is only the documented host compiled-Cython
 tracer workaround while using the real installed SQLAlchemy build. Only the
 first three of the 19 T149K1-scope modules are complete; the remaining 16
 modules are queued as T149K2, so no whole-area completion is claimed.
+
+## T149K2 Test Management copy route coverage
+
+Implementation slice: T149K2 completes only the first coherent CSV-order
+interactive-route module, `testorchestrator/tm/copy_routes.py`. Generated
+document builders/exports/jobs/routes, CSV import routes, plan and requirement
+copying, and the complete XML export/import/mapping/session surface remain
+queued as T149K3 rather than being silently dropped or superficially claimed.
+
+`tests/test_tm_copy_routes_coverage.py` adds 16 behavior-first tests using real
+projects, memberships, suites, cases, requirement structures, plans, copy runs
+and database rows. Coverage includes specification-tree ancestor and suite-name
+filtering; wizard preselection and target preselection; empty selection
+validation; same-project default target-suite fallback for case and suite
+selections, including invalid candidates; target loading and same-project versus
+cross-project status defaults; inactive-target redirection; mandatory dry-run
+fingerprints; validation-error preview cleanup; rebuilt validation failures;
+background-threshold queueing; atomic execution failure feedback without a copy
+report; requirement and plan wizard selection/options/bad-step handling; copy
+settings authorization, validation, mandatory audit reason and persisted
+defaults; pull-entry kind/source/target validation; report visibility for
+involved-project users and creators; foreign-run isolation; CSV formula
+escaping; and cancellation behavior for finished, running, unknown, queued and
+permission-refused copy runs.
+
+`tests/bdd/test_bdd_tm_copy_routes.py` plus
+`tests/bdd/features/tm_copy_routes.feature` adds two browser-free Flask-client
+pytest-bdd journeys: a Test Manager pulls a source case through the target-side
+entry into the preselected specification wizard, reviews the mandatory dry run,
+confirms it and sees the stored report/source mapping; and a designer who can
+read the source but only view the target is refused at preview with no copy run
+or target object. `tests/tm_copy_route_helpers.py` shares deterministic real
+database setup between the unit and journey tests.
+
+No product defect was exposed in this slice. No product code, schema migration,
+route behavior or permission surface changed.
+
+Focused implementation evidence: `py_compile` and `pyflakes` passed for the
+new/changed Python files. The uninstrumented memory-capped focused unit file
+passed 16 tests in 15.32 seconds and the uninstrumented memory-capped
+pytest-bdd file passed 2 scenario tests in 2.46 seconds. Branch-coverage
+measurement files were run sequentially under the memory cap: the new unit file
+passed 16 tests in 22.99 seconds, the pytest-bdd file passed 2 tests in 4.11
+seconds, `tests/test_tm_copy_engine.py` passed 10 tests in 14.23 seconds,
+`tests/test_tm_copy_cross_project.py` passed 13 tests in 19.41 seconds and
+`tests/test_tm_plan_copy.py` passed 16 tests in 20.74 seconds.
+`tests/test_tm_changelog.py` passed 4 tests in 0.27 seconds.
+`.devin/verification/t149k2-copy-routes-coverage/target-summary.csv` reports
+all 31 row-named `testorchestrator/tm/copy_routes.py` target functions at or
+above 85% combined line/branch coverage: 28 measure 100%, and the lowest is
+`_copy_plan_options` at 93.75%. The focused module measurement is 98.04%
+combined line/branch coverage. This focused measurement is not a refreshed
+full-suite baseline.
+
+As in the previous copy slices, the measurement runner primes representative
+SQLAlchemy select, join, filter, grouping, insert, update and delete cache-key
+generation once before coverage starts to avoid the host's compiled-Cython
+lazy-generation tracer incompatibility. It uses the real installed SQLAlchemy
+build and does not substitute application code. Ordinary uninstrumented tests
+did not need that runner.
+
+External heavyweight verification PASSED at 2027-01-02T13:26:54+01:00. The
+passing gate compiled the 12 changed Python files, parsed every Jinja template,
+applied the fresh-SQLite alembic migration chain, completed the memory-capped
+regression core with 2,000 passed, 7 skipped and 350 warnings in 1,448.92
+seconds, and scanned 569 files with memory-capped SonarLint producing 0 file
+errors and 0 diagnostics; the Sonar gate scope was 12 changed Python files.
+Finalize review found no implementation gap and made no code correction, so
+heavyweight verification was not rerun.
+
+Caveats: evidence is Linux-hosted unit/database and browser-free Flask-client
+journey behavior rather than browser pixel comparison, a live background-worker
+deployment or packaged install. The fresh migration-chain gate used SQLite
+rather than live PostgreSQL. The focused measurement is not a refreshed
+full-suite baseline. SQLAlchemy cache-key priming is only the documented host
+compiled-Cython tracer workaround while using the real installed SQLAlchemy
+build. Only `copy_routes.py` is complete in this row; the remaining 15
+copy/exchange/document modules are explicitly queued as T149K3, so no
+whole-area completion is claimed.
