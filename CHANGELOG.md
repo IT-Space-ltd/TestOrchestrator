@@ -626,6 +626,10 @@
   unsuited cases, optional text, steps, attachments and custom fields,
   copy provenance, revisioned requirement traceability, typed relations,
   electronic signatures and report filter metadata.
+  Generated document output formatting is covered for content-option
+  normalization, spreadsheet formula neutralization, plain-text Excel
+  sections, numeric export cells, branded metadata, PDF text fitting and
+  explicit missing-dependency or packaged-font failure behavior.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan

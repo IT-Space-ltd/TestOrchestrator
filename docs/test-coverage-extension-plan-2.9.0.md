@@ -2472,3 +2472,54 @@ compiled-Cython tracer workaround while using the real installed SQLAlchemy
 build. Only `document_builders.py` is complete in this row; the remaining 14
 copy/exchange/document modules are explicitly queued as T149K4, so no
 whole-area completion is claimed.
+
+## T149K4 Test Management generated-document export coverage
+
+Implementation slice: T149K4 completes only the next coherent CSV-order module,
+`testorchestrator/tm/document_exports.py`. Document job/model/route surfaces,
+CSV import, plan and requirement copying, and the XML export/import/mapping/
+session surface remain queued as T149K5 rather than being superficially claimed.
+
+`tests/test_tm_document_exports_coverage.py` adds 15 behavior-first tests for
+explicit checkbox normalization from both HTML multi-value form data and plain
+mappings, unchecked-option absence, default retention when no option payload is
+present, document-language fallback, spreadsheet formula-prefix neutralization
+and control-character stripping in CSV/Excel cells, preservation of numeric
+Excel export values, section-based workbook composition with Markdown rendered
+as plain text, branding/generated metadata and print header/footer propagation,
+export-table freeze/filter behavior, explicit openpyxl/fpdf dependency failure
+messages, deterministic PDF text fitting for empty, fitting, truncated and
+impossible strings, real-font PDF generation for a wide table-of-contents
+document, propagation of packaged-font validation failures and wrapping of
+unexpected font-loading errors. The tests inspect real XLSX workbooks and real
+PDF bytes rather than substituting the output builders. No product code, schema
+migration, route behavior or permission surface changed. The CSV item is
+unit-classified and non-interactive, so no pytest-bdd journey is claimed.
+
+Focused implementation evidence: `py_compile` and `pyflakes` passed for the new
+test and measurement scripts. The uninstrumented memory-capped focused file
+passed 15 tests in 0.61 seconds; the instrumented memory-capped focused file
+passed 15 tests in 1.39 seconds; the existing instrumented
+`tests/test_tm_documents.py` file passed 8 tests in 13.53 seconds.
+`.devin/verification/t149k4-document-exports-coverage/target-summary.csv`
+reports all six row-named `testorchestrator/tm/document_exports.py` targets at
+100% combined line/branch coverage. In that combined focused measurement the
+module measures 95.19% combined line/branch coverage (97.48% statements and
+88.36% branches). This focused measurement is not a refreshed full-suite
+baseline. External heavyweight verification PASSED at
+2027-01-02T15:17:41+01:00: py_compile of 14 changed Python files,
+all-template Jinja parse, fresh-SQLite migration chain, memory-capped
+regression core 2021 passed/7 skipped/350 warnings in 1367.61s, and
+memory-capped SonarLint over 571 files with 0 file errors/0 diagnostics, gate
+scope 14 changed Python files. Finalize review found no implementation gap and
+made no code correction, so heavyweight verification was not rerun.
+
+Caveats: this is Linux-hosted unit/document-artifact evidence rather than a
+browser pixel comparison, live worker deployment or packaged-install rehearsal.
+The fresh migration-chain gate used SQLite rather than live PostgreSQL. The
+dependency-import failures use narrowly scoped import hooks to prove the
+product's explicit operational error shape; successful XLSX/PDF generation uses
+the real installed openpyxl, fpdf2 and packaged-font validation path. Only
+`document_exports.py` is complete in this row; the remaining 13
+copy/exchange/document modules are explicitly queued as T149K5, so no
+whole-area completion is claimed.
