@@ -633,7 +633,10 @@
   document jobs and metadata are covered for safe background-threshold
   settings, artifact-path containment, permission revalidation, worker claim
   races, failure logging and cleanup, storage-outage handling and real
-  generated-byte retrieval.
+  generated-byte retrieval. Generated document browser routes are covered for
+  administrator branding settings, malformed generation requests,
+  plan-restricted document visibility, safe downloads, storage outages and
+  one-shot artifact cleanup.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan

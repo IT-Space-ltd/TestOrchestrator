@@ -2578,3 +2578,63 @@ while tests use the real installed SQLAlchemy build. Only
 `document_jobs.py` and `document_models.py` are complete in this row; the
 remaining 11 copy/exchange/document modules are explicitly queued as T149K6,
 so no whole-area completion is claimed.
+
+## T149K6 Test Management generated-document route coverage
+
+Implementation slice: T149K6 completes only the next coherent CSV-order
+interactive-route module, `testorchestrator/tm/document_routes.py`. CSV import,
+plan and requirement copying, and the XML export/import/mapping/session surface
+remain queued as T149K7 rather than being superficially claimed.
+
+`tests/test_tm_document_routes_coverage.py` adds eight behavior-first tests
+using real Flask requests, database rows, users, memberships, restricted plans,
+audit rows and locally stored generated-document bytes. Coverage includes
+administrator document-setting rendering, invalid background-threshold refusal,
+mandatory audit-reason enforcement, bounded branding persistence with structured
+change audit, non-administrator refusal, specification-document form rendering,
+GET export refusal, invalid format and foreign-suite refusal, selected-suite
+HTML delivery with safe attachment headers and excluded-suite omission,
+generated-document list/detail filtering for ordinary, visible-plan,
+hidden-plan, missing-plan and foreign rows, private-project non-member 404s,
+incomplete or missing-byte download refusal, configured-storage outage 503 and
+operational-log evidence, one-shot delete-failure delivery with cleanup retry
+metadata, and retained repeated downloads. `tests/bdd/test_bdd_tm_document_routes.py`
+plus `tests/bdd/features/tm_document_routes.feature` adds exactly two
+browser-free Flask-client journeys: a Test Manager generates a selected-suite
+HTML specification document and receives only the selected case with safe
+download headers, and a plan-restricted member sees only the visible generated
+document while direct access to the hidden document answers 404.
+`tests/tm_document_route_helpers.py` shares deterministic real-database setup.
+No product code, schema migration, route behavior or permission surface changed.
+
+Focused implementation evidence: `py_compile` and `pyflakes` passed for the new
+test/helper/pytest-bdd files and measurement scripts. The uninstrumented
+memory-capped unit file passed 8 tests in 6.57 seconds; the uninstrumented
+memory-capped pytest-bdd file passed exactly its 2 scenario tests in 2.73
+seconds. Sequential memory-capped instrumented measurements passed the new unit
+file with 8 tests in 10.38 seconds, the pytest-bdd file with 2 tests in 3.44
+seconds, and existing `tests/test_tm_documents.py` with 8 tests in 12.53
+seconds. `tests/test_tm_changelog.py` passed 4 tests in 0.17 seconds.
+`.devin/verification/t149k6-document-routes-coverage/target-summary.csv`
+reports all seven row-named `testorchestrator/tm/document_routes.py` targets at
+100% combined line/branch coverage, with the focused module at 100% statements
+and branches in the combined measurement. Measurement primes representative
+SQLAlchemy cache-key generation before tracing only to avoid the host
+compiled-Cython lazy-generation tracer incompatibility while using the real
+installed SQLAlchemy build. This focused measurement is not a refreshed
+full-suite baseline. External heavyweight verification PASSED at
+2027-01-02T17:10:13+01:00: py_compile of 20 changed Python files,
+all-template Jinja parse, fresh-SQLite migration chain, memory-capped
+regression core 2041 passed/7 skipped/350 warnings in 1368.43 seconds, and
+memory-capped SonarLint over 575 files with 0 file errors/0 diagnostics,
+gate scope 20 changed Python files. Finalize review found no implementation
+gap and made no code correction, so heavyweight verification was not rerun.
+
+Caveats: this is Linux-hosted unit/database and browser-free Flask-client
+evidence rather than browser pixel comparison, a live background-worker
+deployment or packaged-install rehearsal. The fresh migration-chain gate used
+SQLite rather than live PostgreSQL. SQLAlchemy cache-key priming is only the
+documented host compiled-Cython tracer workaround while tests use the real
+installed SQLAlchemy build. Only `document_routes.py` is complete in this row;
+the remaining 10 copy/exchange/document modules are explicitly queued as
+T149K7, so no whole-area completion is claimed.
