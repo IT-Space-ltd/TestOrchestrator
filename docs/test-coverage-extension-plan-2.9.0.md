@@ -1839,3 +1839,61 @@ baseline. Only the third CSV-order reporting/export module is complete in this
 row; export formats, query correctness, rollups, scheduling and TM report
 surfaces are explicitly queued as T149J3, so no whole-area completion is
 claimed.
+
+## T149J3 report export format coverage
+
+Implementation slice: T149J3 owns the reporting/export remainder after the
+local evidence-report core. That remainder is still too large for one honest
+row, so this slice completes only the next CSV-order module,
+`testorchestrator/reporting/exports.py`. Query correctness, rollups,
+scheduling and the browser/TM report surfaces remain queued as T149J4 rather
+than being silently dropped or superficially claimed.
+
+`tests/test_tm_reporting_exports_coverage.py` adds 28 behavior-first tests for
+canonical CSV table extraction, PNG data-url/base64 decoding and byte budgets,
+single-frame/dimension/parser validation and metadata-stripping re-encode,
+chart count and total-size refusal, packaged-font missing/unreadable/invalid
+resource failure translation, PDF filter snapshots, empty/wide/paginated
+tables, chart failure notes and multi-image layout, DOCX XML-safe text,
+empty/populated tables, chart width selection, XLSX formula escaping, scalar
+numeric coercion, supported Plotly bar/scatter reconstruction, malformed and
+inconsistent figure refusal, horizontal/vertical orientation normalization,
+native chart source generation, keyed and ordered PNG fallback selection,
+omitted-chart accounting and explicit chart-representation mismatch refusal.
+The tests use real Pillow PNG input, real fpdf PDF output, real python-docx
+documents and real openpyxl workbooks. Only image-probe/parser failure and
+font-read failure boundaries are substituted to exercise documented failure
+translation; ordinary success and corruption behavior uses real artifacts. No
+product code, schema migration, route behavior or permission surface changed.
+The extension CSV classifies this item as unit coverage, so no pytest-bdd
+journey is claimed for this non-interactive export slice.
+
+Focused implementation evidence: `py_compile` and `pyflakes` passed for the
+new test file; the uninstrumented memory-capped focused file passed 28 tests
+in 2.05 seconds; the memory-capped coverage-instrumented focused measurement
+passed 28 tests in 2.18 seconds and combined one coverage data file.
+`.devin/verification/t149j3-exports-coverage/target-summary.csv` reports 14 of
+the 15 row-named `reporting/exports.py` target functions at 100% combined
+line/branch coverage. `_plotly_trace_values` measures 92.86%; its only
+remainder is the defensive empty-category guard at line 528, which is
+logically unreachable after the earlier non-empty `x`/`y` shape guard, so all
+targets meet the 85% row threshold and no unexamined remainder remains. The
+module-level focused measurement is 97.37% combined line/branch coverage. The
+focused measurement intentionally runs only this new file; pre-existing route
+and export tests remain part of the external regression core rather than this
+target summary. This measurement is not a refreshed full-suite baseline.
+
+External heavyweight verification PASSED at 2027-01-02T03:30:53+01:00:
+`py_compile` passed for the new test file, all-template Jinja parsing passed,
+the fresh-SQLite migration chain passed, the memory-capped regression core
+passed 1866 tests with 7 skipped and 349 warnings in 1262.50 seconds, and
+memory-capped SonarLint scanned 557 files with 0 file errors and 0
+diagnostics; the gate scope was one changed Python file. Finalize review found
+no implementation gap and made no code correction, so heavyweight verification
+was not rerun.
+
+Caveats: this is Linux-hosted unit/document artifact evidence, not a browser
+pixel comparison, packaged-install rehearsal or live e-mail/report-route
+rehearsal. Only the fourth CSV-order reporting/export module is complete in
+this row; query correctness, rollups, scheduling and TM report surfaces are
+explicitly queued as T149J4, so no whole-area completion is claimed.

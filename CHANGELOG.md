@@ -585,7 +585,11 @@
   deterministic PNG output. Local evidence-report assessment and artifact
   collection are covered for component-wise path containment, missing, ready
   and partial status decisions, failure-state persistence, idempotent evidence
-  rescans, KRE log registration and nested report bundle roots.
+  rescans, KRE log registration and nested report bundle roots. Report export
+  construction is covered for canonical CSV consistency, bounded PNG validation
+  and re-encoding, packaged-font failures, PDF and Word table/chart behavior,
+  spreadsheet formula escaping, native Excel chart conversion, PNG fallbacks
+  and explicit incomplete-chart refusal.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan
