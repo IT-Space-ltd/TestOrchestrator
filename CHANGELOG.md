@@ -603,7 +603,10 @@
   decoding and clamping, generated-file disk accounting with transient I/O
   failure tolerance, saved-report configuration parsing, comparison, custom and
   standard report dispatch, generated-download path containment and
-  once-per-transition disk-cap warnings.
+  once-per-transition disk-cap warnings. Test Management chart figure
+  construction is covered for fixed status ordering and colours, zero-data
+  null figures, grouped stacked bars, burn-up scope lines and milestone
+  goal/completion pairs.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan

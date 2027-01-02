@@ -2043,3 +2043,54 @@ filesystem-error boundaries rather than a live worker tick, browser or
 packaged-install rehearsal. Only the seventh CSV-order reporting/export module
 is complete in this row; TM chart/report route and workspace report surfaces
 are explicitly queued as T149J7, so no whole-area completion is claimed.
+
+## T149J7 Test Management chart figure coverage
+
+Implementation slice: T149J7 owns the reporting/export remainder after
+scheduled report generation. That remainder is still too large for one honest
+row, so this slice completes only the next CSV-order module,
+`testorchestrator/tm/charts.py`. Project report route computation and
+cross-project workspace report surfaces remain queued as T149J8 rather than
+being silently dropped or superficially claimed.
+
+`tests/test_tm_charts_coverage.py` adds 10 behavior-first tests for
+export-safe layout margins and extra axis merging; empty and zero-only null
+figures; fixed latest-result status ordering, colours, labels and numeric count
+coercion in the overall pie; positive-total filtering, missing-status zeroes,
+fixed horizontal stacked-bar ordering, custom axis titles and dynamic height in
+grouped metrics; empty-row and zero-scope burn-up refusal plus cumulative
+execution against the dashed total-scope line and inclusive y-axis range; and
+milestone rows with absent goals omitted, zero-valued goals retained, paired
+completion/goal bars, fixed colours, percent axis and grouped layout. The tests
+operate directly on already permission-scoped aggregate representations, which
+is the module's documented boundary. No product code, schema migration, route
+behavior or permission surface changed. The extension CSV classifies this item
+as unit coverage, so no pytest-bdd journey is claimed for these non-interactive
+figure builders.
+
+Focused implementation evidence: `py_compile` and `pyflakes` passed for the
+new test file; the uninstrumented memory-capped focused file passed 10 tests in
+1.29 seconds; the memory-capped coverage-instrumented focused measurement
+passed 10 tests in 0.46 seconds and combined one coverage data file;
+`tests/test_tm_changelog.py` passed 4 tests in 0.14 seconds after the release
+note update.
+`.devin/verification/t149j7-charts-coverage/target-summary.csv` reports all
+five row-named `testorchestrator/tm/charts.py` target functions at 100%
+combined line/branch coverage with no missing lines or branches; the module
+itself also measures 100% statements and branches in the focused run. The
+focused measurement intentionally runs only this new file and is not a
+refreshed full-suite baseline.
+
+External heavyweight verification PASSED at 2027-01-02T07:17:20+01:00: the
+gates passed py_compile for the new coverage test, all-template Jinja parsing,
+the fresh-SQLite migration chain, the memory-capped regression core with 1917
+passed, 7 skipped and 350 warnings in 1288.79 seconds, and memory-capped
+SonarLint over 561 files with 0 file errors and 0 diagnostics; the Sonar gate
+scope was one changed Python file. Finalize review found no implementation gap
+and made no code correction, so heavyweight verification was not rerun.
+
+Caveats: this is Linux-hosted unit evidence over JSON figure representations,
+not a browser pixel comparison or packaged-install rehearsal. Only the eighth
+CSV-order reporting/export module is complete in this row; project report
+route computation and workspace report surfaces are explicitly queued as
+T149J8, so no whole-area completion is claimed.
