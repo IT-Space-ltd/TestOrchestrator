@@ -615,7 +615,9 @@
   file references, and specification copy-engine behavior is covered for
   dry-run conflict and reuse outcomes, dependency portability, template
   copying, automation and coverage-link reconnection, atomic cancellation
-  and cleanup.
+  and cleanup. Background copy-job execution is covered for durable queued
+  selections, permission re-checks, malformed-job refusal, progress and
+  cancellation sidecars, worker claiming and atomic failure handling.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan

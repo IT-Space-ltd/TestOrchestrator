@@ -2258,3 +2258,69 @@ background-worker deployment. Only the first of the 20 copy/exchange/document
 CSV modules is complete in this row; the remaining 19 modules are explicitly
 queued as T149K1, so no whole-area completion is claimed. Focused coverage
 measurement is not a refreshed full-suite baseline.
+
+## T149K1 Test Management copy job backend coverage
+
+Implementation slice: T149K1 owns the continuation of the P1 copy, exchange
+and documents area after `copy_engine.py`. The full 19-module remainder is
+still too large for one honest row, so this slice completes the first coherent
+CSV-order backend group: `testorchestrator/tm/copy_jobs.py`,
+`testorchestrator/tm/copy_models.py` and
+`testorchestrator/tm/copy_progress.py`. Copy wizard/history routes, generated
+documents, CSV import, plan and requirement copying, and the XML surface are
+explicitly queued as T149K2 rather than being superficially claimed.
+
+`tests/test_tm_copy_jobs_coverage.py` adds 21 behavior-first tests for
+background threshold and object-count decisions, durable queued payload and
+report metadata, commit boundaries, malformed copy-run JSON refusal,
+cancellation marker/database fallback and error tolerance, progress-sidecar
+round trips and malformed/unwritable-file fail-closed behavior, worker
+rebuild permission and source-visibility rechecks, exact dispatch across
+specification/requirement/plan copy kinds, missing or foreign source-plan
+refusal, unknown copy kinds, claim ordering and races, real worker rebuilding
+and atomic execution of a specification copy, terminal execution-error
+preservation, unexpected pre-execution failure marking, operational-log
+evidence, disappearing-row tolerance and cancellation-marker cleanup. The
+tests use real database rows, projects, users and one real specification copy
+execution; controlled executor/builder probes are used only where the worker
+orchestration boundary itself is the behavior under test.
+
+No product defect was exposed in this slice. No product code, schema
+migration, route behavior or permission surface changed. These three CSV rows
+are unit-classified, so no pytest-bdd journey is claimed for the
+non-interactive job backend.
+
+Focused implementation evidence: `py_compile` and `pyflakes` passed for the
+new/changed Python files; the uninstrumented memory-capped focused file
+passed 21 tests in 14.82 seconds; the memory-capped instrumented focused
+measurement passed 21 tests in 20.43 seconds.
+`.devin/verification/t149k1-copy-jobs-coverage/target-summary.csv` reports
+all 22 row-named targets in `copy_jobs.py`, `copy_models.py` and
+`copy_progress.py` at 100% combined line/branch coverage; the measured
+modules are also at 100%. This focused measurement is not a refreshed
+full-suite baseline.
+
+As in T149K, the measurement runner primes representative SQLAlchemy select,
+join, filter, grouping, insert, update and delete cache-key generation once
+before coverage starts to avoid the host's compiled-Cython lazy-generation
+tracer incompatibility. It uses the real installed SQLAlchemy build and does
+not substitute application code. Ordinary uninstrumented tests did not need
+that runner.
+
+External heavyweight verification PASSED at 2027-01-02T12:14:22+01:00 after
+one repair for four `python:S8997` major monkeypatch-scope findings in the new
+test. The passing rerun completed `py_compile` for 8 changed Python files,
+all-template Jinja parsing, the fresh-SQLite migration chain, the memory-capped
+regression core with 1982 passed, 7 skipped and 350 warnings in 1441.96
+seconds, and memory-capped SonarLint over 566 files with 0 file errors and 0
+diagnostics; the Sonar gate scope was 8 changed Python files. Finalize review
+found no implementation gap and made no code correction, so heavyweight
+verification was not rerun.
+
+Caveats: evidence is Linux-hosted unit/database behavior with the Flask test
+application rather than a live background-worker deployment or packaged
+install. The focused measurement is not a refreshed full-suite baseline, and
+SQLAlchemy cache-key priming is only the documented host compiled-Cython
+tracer workaround while using the real installed SQLAlchemy build. Only the
+first three of the 19 T149K1-scope modules are complete; the remaining 16
+modules are queued as T149K2, so no whole-area completion is claimed.
