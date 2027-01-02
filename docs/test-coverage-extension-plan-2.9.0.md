@@ -2523,3 +2523,58 @@ the real installed openpyxl, fpdf2 and packaged-font validation path. Only
 `document_exports.py` is complete in this row; the remaining 13
 copy/exchange/document modules are explicitly queued as T149K5, so no
 whole-area completion is claimed.
+
+## T149K5 Test Management generated-document job and metadata coverage
+
+Implementation slice: T149K5 completes only the next coherent CSV-order
+generated-document backend slice, `testorchestrator/tm/document_jobs.py`
+together with its directly coupled metadata model
+`testorchestrator/tm/document_models.py`. Document routes, CSV import, plan
+and requirement copying, and the XML export/import/mapping/session surface
+remain queued as T149K6 rather than being superficially claimed.
+
+`tests/test_tm_document_jobs_coverage.py` adds 10 behavior-first tests for
+malformed and wrong-shape generated-document payload refusal,
+background-threshold defaults, invalid-value fallback and minimum clamping,
+local-only generated-document path resolution with portable separator
+normalization and root-escape refusal, durable payload user/project existence
+plus private-project visibility revalidation, requirement-specification
+content rebuilding with preserved timezone, missing/foreign
+requirement-specification and unknown-kind refusal, worker claim-race loss,
+failed rebuild terminal state with operational-log evidence and partial-byte
+cleanup, configured-storage outage recording and terminal failure, successful
+worker rebuild of a requirement-specification HTML artifact with real byte
+reading, and tolerance of stream-close failure. No product code, schema
+migration, route behavior or permission surface changed. Both CSV items are
+unit-classified and non-interactive, so no pytest-bdd journey is claimed.
+
+Focused implementation evidence: `py_compile` and `pyflakes` passed for the
+new test. The uninstrumented memory-capped focused file passed 10 tests in
+8.83 seconds; the instrumented memory-capped focused file passed 10 tests in
+10.81 seconds; the existing instrumented `tests/test_tm_documents.py` file
+passed 8 tests in 12.38 seconds.
+`.devin/verification/t149k5-document-jobs-coverage/target-summary.csv`
+reports all seven row-named `testorchestrator/tm/document_jobs.py` and
+`testorchestrator/tm/document_models.py` targets at least 93.02% combined
+line/branch coverage, six at 100%. `_process_document_candidate` is 93.02%
+with only the defensive cleanup-exception/disappearing-row path unexecuted.
+In the combined focused measurement `document_jobs.py` measures 91.54% and
+`document_models.py` measures 100% combined line/branch coverage. This focused
+measurement is not a refreshed full-suite baseline. External heavyweight
+verification PASSED at 2027-01-02T16:09:49+01:00: py_compile of 16 changed
+Python files, all-template Jinja parse, fresh-SQLite migration chain,
+memory-capped regression core 2031 passed/7 skipped/350 warnings in
+1342.70s, and memory-capped SonarLint over 572 files with 0 file errors/0
+diagnostics, gate scope 16 changed Python files. Finalize review found no
+implementation gap and made no code correction, so heavyweight verification
+was not rerun.
+
+Caveats: this is Linux-hosted unit/database evidence with the Flask test
+application rather than a live worker deployment, browser pixel comparison or
+packaged-install rehearsal. The fresh migration-chain gate used SQLite rather
+than live PostgreSQL. SQLAlchemy cache-key priming is used only in the
+measurement runner to avoid the host compiled-Cython tracer incompatibility
+while tests use the real installed SQLAlchemy build. Only
+`document_jobs.py` and `document_models.py` are complete in this row; the
+remaining 11 copy/exchange/document modules are explicitly queued as T149K6,
+so no whole-area completion is claimed.

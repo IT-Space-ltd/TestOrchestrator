@@ -629,7 +629,11 @@
   Generated document output formatting is covered for content-option
   normalization, spreadsheet formula neutralization, plain-text Excel
   sections, numeric export cells, branded metadata, PDF text fitting and
-  explicit missing-dependency or packaged-font failure behavior.
+  explicit missing-dependency or packaged-font failure behavior. Generated
+  document jobs and metadata are covered for safe background-threshold
+  settings, artifact-path containment, permission revalidation, worker claim
+  races, failure logging and cleanup, storage-outage handling and real
+  generated-byte retrieval.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan
