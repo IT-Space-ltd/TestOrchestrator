@@ -2094,3 +2094,82 @@ not a browser pixel comparison or packaged-install rehearsal. Only the eighth
 CSV-order reporting/export module is complete in this row; project report
 route computation and workspace report surfaces are explicitly queued as
 T149J8, so no whole-area completion is claimed.
+
+## T149J8 Test Management project report route coverage
+
+Implementation slice: T149J8 completes the reporting/export remainder. The
+only unresolved refreshed full-suite row in that remainder was
+`testorchestrator/tm/report_routes.py`. The two cross-project workspace
+surfaces have no remaining numeric gap in the refreshed reconciliation: all
+four `testorchestrator/tm/workspace_report_routes.py` targets measure 100% in
+the full-suite inventory, while seven `testorchestrator/tm/workspace_reports.py`
+targets measure 100% and `_result_scope_by_project` measures 93.10%. Those rows
+carried only stratified-sample candidate evidence, so they are already closed
+as `already-covered-full-suite`; no continuation row is queued.
+
+`tests/test_tm_report_routes_coverage.py` adds 17 behavior-first tests for
+feature-gated extension, automation and release report availability with
+fail-closed extension-registry and link-bridge failures; detached plan entries
+and broken suite-parent chains; invalid saved query-metric filter values plus
+keyword and custom-field exclusion edges; signature labels; empty and populated
+burn-up row generation; build-filtered issue links, visibility filtering and
+cross-project fallback suppression in issues-per-case; CSV row shape,
+outdated-requirement revision flags, platform-matrix cells and execution-history
+inclusion/header combinations; remaining assigned time for executed and
+not-run entries; report-kind dispatch; preset lookup, export argument
+whitelisting/truncation, request validation, export method/format/delivery
+payloads, link-report permission gates and chart PNG downloads. The shared
+`tests/tm_report_helpers.py` fixture builds a real permission-visible project,
+plan, executions, assignments, signatures and deliberately inconsistent issue
+rows rather than substituting the aggregation database. No product code,
+schema migration, route behavior or permission surface changed, and custom
+report composition remains untouched, preserving the labelled backing-row
+semantics pinned by the report-builder slice.
+
+`tests/bdd/test_bdd_tm_report_routes.py` and
+`tests/bdd/features/tm_report_routes.feature` add two genuine pytest-bdd
+user journeys required by the unit + pytest-bdd classification: a Test Manager
+filters query metrics in the browser and receives the same beta-only rows in
+the CSV export, and downloads a real PNG chart for an empty milestone chart.
+The second journey exercises the response content type, PNG signature and
+attachment disposition rather than merely the route status.
+
+Focused implementation evidence: `py_compile` and `pyflakes` passed for the
+three new Python test/helper files; the uninstrumented memory-capped unit file
+passed 17 tests in 10.44 seconds and the uninstrumented memory-capped pytest-bdd
+file passed exactly its two scenario tests in 2.67 seconds; the memory-capped
+coverage-instrumented measurements passed 17 unit tests in 18.41 seconds and
+two pytest-bdd tests in 4.16 seconds and combined those two focused data files;
+`tests/test_tm_changelog.py` passed 4 tests in 0.18 seconds after the release
+note update.
+`.devin/verification/t149j8-report-routes-coverage/target-summary.csv` reports
+all 28 row-named `testorchestrator/tm/report_routes.py` targets at 100%
+combined line/branch coverage with no missing lines or branches. The focused
+measurement intentionally runs only these new files and is not a refreshed
+full-suite baseline.
+
+Coverage tracing currently trips SQLAlchemy's compiled Cython cache-key path
+on this host when that extension performs lazy per-class traversal generation
+under the tracer (`TypeError: 'InternalTraversal' object is not callable`).
+The measurement runner therefore primes representative SQLAlchemy select,
+join, filter, grouping, insert, update and delete cache-key generation once
+before coverage starts, then runs the real installed SQLAlchemy build normally.
+This does not substitute a pure-Python SQLAlchemy tree and does not measure or
+change application report behavior; it only avoids the tracer/compiler lazy-
+initialization incompatibility. Ordinary uninstrumented tests used the real
+installation without that runner.
+
+External heavyweight verification PASSED at 2027-01-02T08:21:02+01:00:
+py_compile of the new/changed Python coverage files, all-template Jinja parse,
+fresh-SQLite migration chain, memory-capped regression core 1936 passed/7
+skipped/350 warnings in 1277.80 seconds, and memory-capped SonarLint over 564
+files with 0 file errors/0 diagnostics; the gate scope was 5 changed Python
+files. Finalize review found no implementation gap and made no code correction,
+so heavyweight verification was not rerun.
+
+Caveats: this is Linux-hosted Flask-test-client/unit and pytest-bdd evidence,
+not a browser pixel comparison, packaged-install rehearsal or refreshed
+full-suite baseline. Coverage outside the 28 named report-route targets is
+still inherited from the pre-existing full-suite evidence; the focused module
+percentage is lower because unrelated already-covered report kinds are not the
+target of this slice.

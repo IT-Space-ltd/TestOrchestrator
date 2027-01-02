@@ -606,7 +606,11 @@
   once-per-transition disk-cap warnings. Test Management chart figure
   construction is covered for fixed status ordering and colours, zero-data
   null figures, grouped stacked bars, burn-up scope lines and milestone
-  goal/completion pairs.
+  goal/completion pairs. Project report computation is covered for
+  feature-gated report availability, configurable query metrics and matching
+  CSV exports, issue visibility and fallback rows, platform matrices,
+  execution-history presentation, remaining assigned time, saved filter
+  validation, export delivery and chart downloads.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan
