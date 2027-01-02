@@ -599,7 +599,11 @@
   is covered for retry-chain resolution, stale derived-row removal,
   same-project partition aggregation, watermark rewinding, same-timestamp
   batch boundaries, corrupt-watermark recovery and bounded catch-up failure
-  behavior.
+  behavior. Scheduled report generation helpers are covered for retention-setting
+  decoding and clamping, generated-file disk accounting with transient I/O
+  failure tolerance, saved-report configuration parsing, comparison, custom and
+  standard report dispatch, generated-download path containment and
+  once-per-transition disk-cap warnings.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan

@@ -2000,3 +2000,46 @@ packaged-install or live worker-tick rehearsal. Only the sixth CSV-order
 reporting/export module is complete in this row; scheduling and TM report
 surfaces are explicitly queued as T149J6, so no whole-area completion is
 claimed.
+
+## T149J6 scheduled report generation coverage
+
+Implementation slice: T149J6 owns the reporting/export remainder after report
+run rollups. That remainder is still too large for one honest row, so this
+slice completes only the next CSV-order module,
+`testorchestrator/reporting/scheduled.py`. TM chart/report route and workspace
+report surfaces remain queued as T149J7 rather than being silently dropped or
+superficially claimed.
+
+`tests/test_tm_reporting_scheduled_coverage.py` adds 11 behavior-first tests
+for missing, malformed and clamped retention settings; real generated-file disk
+accounting that ignores partial files and directories; tolerance of entry and
+root filesystem metadata failures; well-formed, non-object, malformed and
+non-text saved-report configuration handling; comparison, custom, standard and
+unsupported report-type dispatch with owner timezone, filters, secondary filters
+and builder-section propagation; generated-download confinement inside the
+instance directory; and disk-cap warning creation, once-per-transition auditing
+and clearing when usage falls below the cap. Database-backed assertions use real
+settings and audit rows, while filesystem-error boundaries use controlled path
+objects because ordinary writable temporary trees cannot reliably reproduce
+those host failures. No product code, schema migration, route behavior or
+permission surface changed. The extension CSV classifies this item as unit
+coverage, so no pytest-bdd journey is claimed for this non-interactive scheduling
+helper slice.
+
+Focused implementation evidence: `py_compile` and `pyflakes` passed for the
+new test file; the uninstrumented memory-capped focused file passed 11 tests
+in 2.92 seconds; the memory-capped coverage-instrumented focused measurement
+passed 11 tests in 5.81 seconds and combined one coverage data file.
+`.devin/verification/t149j6-scheduled-coverage/target-summary.csv` reports all
+six row-named `reporting/scheduled.py` target functions at 100% combined
+line/branch coverage with no missing lines or branches. The focused measurement
+intentionally runs only this new file; pre-existing report-retention and
+Reports-menu scheduling tests remain part of the external regression core
+rather than this target summary. This measurement is not a refreshed full-suite
+baseline. External heavyweight verification PASSED 2027-01-02T06:31:44+01:00: py_compile of the new coverage test, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1907 passed/7 skipped/350 warnings in 1230.60 seconds, and memory-capped SonarLint over 560 files with 0 file errors/0 diagnostics; the Sonar gate scope was one changed Python file. The first verification attempt exposed one python:S5778 major in the new exception test; the repair refactored that assertion shape before the passing rerun. Finalize review found no implementation gap and made no code correction, so heavyweight verification was not rerun.
+
+Caveats: this is Linux-hosted unit/database evidence with controlled
+filesystem-error boundaries rather than a live worker tick, browser or
+packaged-install rehearsal. Only the seventh CSV-order reporting/export module
+is complete in this row; TM chart/report route and workspace report surfaces
+are explicitly queued as T149J7, so no whole-area completion is claimed.
