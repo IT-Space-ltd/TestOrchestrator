@@ -1953,3 +1953,50 @@ Caveats: this is Linux-hosted unit/database evidence rather than a browser or
 packaged-install rehearsal. Only the fifth CSV-order reporting/export module is
 complete in this row; rollups, scheduling and TM report surfaces are explicitly
 queued as T149J5, so no whole-area completion is claimed.
+
+## T149J5 report rollup coverage
+
+Implementation slice: T149J5 owns the reporting/export remainder after scoped
+report queries. That remainder is still too large for one honest row, so this
+slice completes only the next CSV-order module,
+`testorchestrator/reporting/rollup.py`. Scheduled reporting and the browser/TM
+report surfaces remain queued as T149J6 rather than being silently dropped or
+superficially claimed.
+
+`tests/test_tm_reporting_rollup_coverage.py` adds 13 behavior-first tests for
+explicit and legacy framework attribution, retry-chain backward/forward
+resolution and corrupted-cycle termination, numeric and malformed attempt
+ordering inputs, same-project parent/unit result sources, grouped case-status
+counts, timezone-normalized and negative duration handling, stale derived-row
+removal, idempotent rollup upsert into the final retry state, watermark no-op
+and inclusive rewind boundaries, mixed naive/aware database timestamp
+comparison, chain deduplication, corrupt-watermark full rebuilds,
+same-timestamp batch-cut id ordering, bounded synchronous catch-up and failure
+rollback. Database-backed tests use real SQLAlchemy execution, result, project,
+settings and rollup rows; no product code, schema migration, route behavior or
+permission surface changed. The extension CSV classifies this item as unit
+coverage, so no pytest-bdd journey is claimed for this non-interactive rollup
+maintenance slice.
+
+Focused implementation evidence: `py_compile` and `pyflakes` passed for the
+new test file; the uninstrumented memory-capped focused file passed 13 tests
+in 5.50 seconds; the memory-capped coverage-instrumented focused measurement
+passed 13 tests in 9.03 seconds and combined one coverage data file.
+`tests/test_tm_changelog.py` passed 4 tests in 0.16 seconds after the release
+note update. `.devin/verification/t149j5-rollup-coverage/target-summary.csv`
+reports 10 of 11 row-named `reporting/rollup.py` target functions at 100%
+combined line/branch coverage. `_rollup_case_counts` measures 93.33%, with
+only the defensive unknown-status branch unexecuted; raw unsupported enum
+values cannot hydrate through the current SQLAlchemy `CaseStatus` type in a
+supported database, so every target meets the 85% threshold and the remainder
+is explicitly justified rather than behaviorally meaningful. The focused
+measurement intentionally runs only this new file; pre-existing rollup and
+trend-report parity tests remain part of the external regression core rather
+than this target summary. This measurement is not a refreshed full-suite
+baseline. External heavyweight verification PASSED 2027-01-02T05:15:36+01:00: py_compile of the new coverage test, all-template Jinja parse, fresh-SQLite migration chain, memory-capped regression core 1896 passed/7 skipped/350 warnings in 1222.83 seconds, and memory-capped SonarLint over 559 files with 0 file errors/0 diagnostics; the Sonar gate scope was one changed Python file. Finalize review found no implementation gap and made no code correction, so heavyweight verification was not rerun.
+
+Caveats: this is Linux-hosted unit/database evidence rather than a browser,
+packaged-install or live worker-tick rehearsal. Only the sixth CSV-order
+reporting/export module is complete in this row; scheduling and TM report
+surfaces are explicitly queued as T149J6, so no whole-area completion is
+claimed.

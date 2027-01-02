@@ -595,7 +595,11 @@
   permission-scoped release traceability ordering, dual-zone generation
   timestamps, rollup-filter compatibility and window-clipped resource
   utilization; malformed execution-resource project scopes now fail closed
-  rather than being treated as wildcard access.
+  rather than being treated as wildcard access. Report-run rollup maintenance
+  is covered for retry-chain resolution, stale derived-row removal,
+  same-project partition aggregation, watermark rewinding, same-timestamp
+  batch boundaries, corrupt-watermark recovery and bounded catch-up failure
+  behavior.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan
