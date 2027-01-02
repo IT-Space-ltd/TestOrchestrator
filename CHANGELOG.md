@@ -578,7 +578,11 @@
   regression coverage for section normalization, administrator-only audit-section
   visibility, source caching, chart reconstruction, bounded previews, dropped
   invalid or disallowed sections, CSV formula escaping and timestamp/filter
-  metadata.
+  metadata. Server-side report chart rasterization is covered for figure
+  sanitization, labels and axes, signed or missing values across supported chart
+  types, heatmap scales, box statistics, pie slices, empty-data images,
+  malformed-input and resource-limit refusal, packaged-font failures and
+  deterministic PNG output.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan

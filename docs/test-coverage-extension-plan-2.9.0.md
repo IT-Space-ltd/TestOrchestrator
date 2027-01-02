@@ -1728,3 +1728,58 @@ controlled representation shapes while using real chart builders and real
 CSV/metadata assembly. Only the first of the eleven original reporting/export
 modules is complete; the remaining surfaces are explicitly queued as T149J1,
 so no whole-area completion is claimed.
+
+## T149J1 server-side report chart rendering coverage
+
+Implementation slice: T149J1 owns the reporting/export remainder after the
+custom report builder. That remainder is still too large for one honest row, so
+this slice completes only the next CSV-order module,
+`testorchestrator/reporting/chart_render.py`. Core report artifact handling,
+export formats, queries, rollups, scheduling and the browser/TM report surfaces
+remain queued as T149J2 rather than being silently dropped or superficially
+claimed.
+
+`tests/test_tm_reporting_chart_render_coverage.py` adds 34 behavior-first tests
+for the server-side Plotly rasterizer. Coverage includes markup sanitization,
+text measurement/ellipsizing and label wrapping, Plotly color and numeric
+coercion, explicit/reversed axis ranges, readable ticks, wrapped legends, dash
+segments, vertical/horizontal grouped and stacked bars with signed values and
+null gaps, dense scatter marker suppression and dashed/solid line gaps,
+colorscale interpolation and heatmap ragged-cell/scale/label behavior, box
+quartiles/outliers, pie slice color fallback and nonpositive slice handling,
+empty-data images, malformed/unsupported/mixed/oversized figure refusal,
+null figure slots, unexpected-renderer error wrapping, deterministic PNG bytes
+and explicit missing/unreadable/invalid/host-fallback packaged-font failures.
+The tests use real Pillow raster output and real font/PNG artifacts. Only the
+renderer entrypoint is substituted in one error-propagation test, and filesystem
+or font-loader boundaries are substituted only to exercise documented failure
+translation. The extension CSV classifies this item as unit coverage, so no
+pytest-bdd journey is claimed for this non-interactive renderer slice.
+
+Focused implementation evidence: `py_compile` passed for the new test file;
+the uninstrumented focused file passed 34 tests in 2.61 seconds; the
+memory-capped coverage-instrumented focused measurement passed 34 tests in
+3.68 seconds and combined one coverage data file.
+`.devin/verification/t149j1-chart-render-coverage/target-summary.csv` reports
+all 75 row-named `reporting/chart_render.py` target functions at or above 85%
+combined line/branch coverage. Seventy-two measure 100%; the lowest is
+`_ticks` at 89.66%, so no uncovered target remainder requires justification.
+The module-level focused measurement is 99.56% combined line/branch coverage.
+This measurement is not a refreshed full-suite baseline.
+
+External heavyweight verification PASSED at 2027-01-02T01:05:00+01:00:
+`py_compile` passed for the changed Python file, all-template Jinja parsing
+passed, the fresh-SQLite migration chain passed, the memory-capped regression
+core passed 1823 tests with 7 skipped and 349 warnings in 1308.31 seconds,
+and memory-capped SonarLint scanned 555 files with 0 file errors and 0
+diagnostics; the gate scope was one changed Python file. Finalize review
+found no implementation gap and made no code correction, so the heavyweight
+verification was not rerun.
+
+Caveats: this is Linux-hosted unit/raster evidence for the export renderer,
+not a browser pixel-comparison rehearsal against plotly.js and not coverage of
+report routes, export-file assembly, query correctness, rollups or scheduling.
+No product code, schema migration or permission surface changed in this slice.
+Only the second CSV-order reporting/export module is complete; the remaining
+surfaces are explicitly queued as T149J2, so no whole-area completion is
+claimed.
