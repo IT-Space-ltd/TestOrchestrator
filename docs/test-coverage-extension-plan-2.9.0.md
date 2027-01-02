@@ -1783,3 +1783,59 @@ No product code, schema migration or permission surface changed in this slice.
 Only the second CSV-order reporting/export module is complete; the remaining
 surfaces are explicitly queued as T149J2, so no whole-area completion is
 claimed.
+
+## T149J2 local evidence-report core coverage
+
+Implementation slice: T149J2 owns the reporting/export remainder after the
+server-side chart rasterizer. That remainder is still too large for one honest
+row, so this slice completes only the next CSV-order module,
+`testorchestrator/reporting/core.py`. Export-file assembly, queries, rollups,
+scheduling and the browser/TM report surfaces remain queued as T149J3 rather
+than being silently dropped or superficially claimed.
+
+`tests/test_tm_reporting_core_coverage.py` adds 15 behavior-first tests for
+local evidence-report safety and collection semantics. Coverage includes
+component-wise containment for existing and not-yet-existing nested paths,
+rejection of the root itself plus relative, sibling-prefix and absolute-path
+escapes, missing-root assessment, native `report.html` entry preference,
+first-HTML fallback, empty-root missing status, and partial status when result
+rows, registered artifacts or unregistered evidence exist without report HTML.
+The tests also pin persisted report-status refresh without outcome mutation,
+failed-collection status commit/no-commit behavior, idempotent missing-artifact
+registration on empty and absent roots, preservation of already registered
+rows, artifact kind/checksum/size/MIME/mapped metadata, inclusion of
+`kre-*.log` workspace logs with unrelated logs excluded, and report bundle
+roots for top-level versus nested report entries. No product code, schema
+migration or permission surface changed. The extension CSV classifies this
+item as unit coverage, so no pytest-bdd journey is claimed for this
+non-interactive evidence-core slice.
+
+Focused implementation evidence: `py_compile` and `pyflakes` passed for the
+new test file; the uninstrumented memory-capped focused file passed 15 tests
+in 7.92 seconds; the memory-capped coverage-instrumented focused measurement
+passed 15 tests in 12.50 seconds and combined one coverage data file.
+`.devin/verification/t149j2-core-coverage/target-summary.csv` reports all five
+row-named `reporting/core.py` target functions — `safe_under`, `assess`,
+`refresh_failed`, `register_missing_artifacts` and `entry_dir` — at 100%
+combined line/branch coverage with no missing lines or branches, leaving no
+uncovered target remainder to justify for this module slice. The focused
+measurement intentionally runs only this new file; pre-existing route and
+archive tests remain part of the external regression core rather than this
+target summary. This measurement is not a refreshed full-suite baseline.
+
+External heavyweight verification PASSED at 2027-01-02T02:02:16+01:00:
+`py_compile` passed for the new test file, all-template Jinja parsing passed,
+the fresh-SQLite migration chain passed, the memory-capped regression core
+passed 1838 tests with 7 skipped and 349 warnings in 1239.93 seconds, and
+memory-capped SonarLint scanned 556 files with 0 file errors and 0
+diagnostics; the gate scope was one changed Python file. Finalize review found
+no implementation gap and made no code correction, so heavyweight verification
+was not rerun.
+
+Caveats: this is Linux-hosted unit/database evidence using real temporary
+evidence trees, not a live Katalon run, browser rehearsal or packaged-install
+rehearsal. The focused target measurement is not a refreshed full-suite
+baseline. Only the third CSV-order reporting/export module is complete in this
+row; export formats, query correctness, rollups, scheduling and TM report
+surfaces are explicitly queued as T149J3, so no whole-area completion is
+claimed.

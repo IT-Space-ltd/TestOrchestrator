@@ -582,7 +582,10 @@
   sanitization, labels and axes, signed or missing values across supported chart
   types, heatmap scales, box statistics, pie slices, empty-data images,
   malformed-input and resource-limit refusal, packaged-font failures and
-  deterministic PNG output.
+  deterministic PNG output. Local evidence-report assessment and artifact
+  collection are covered for component-wise path containment, missing, ready
+  and partial status decisions, failure-state persistence, idempotent evidence
+  rescans, KRE log registration and nested report bundle roots.
 
 - **Test coverage extension plan.** Release engineering documentation now
   includes a point-in-time coverage baseline inventory and a prioritized plan
